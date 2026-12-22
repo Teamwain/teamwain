@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "b": {
+    "paths": [
+      ".github/**",
+      "deploy/*.json",
+      "teamwain.config.json",
+      "deploy/public-endpoints.json",
+      ".claude/**",
+      ".semgrep/**",
+      "CLAUDE.md",
+      "**/CLAUDE.md",
+      "**/.npmrc",
+      "**/package*.json",
+      "**/.env*",
+      "**/auth/**",
+      "**/secrets/**"
+    ],
+    "accounts": []
+  }
+}

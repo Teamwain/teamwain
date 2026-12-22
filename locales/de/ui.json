@@ -1,0 +1,17 @@
+{
+  "changes.one": "Diese Änderung betrifft 1 Datei.",
+  "changes.many": "Diese Änderung betrifft {n} Dateien.",
+  "changes.unknown": "Die Fabrik konnte die Dateien dieser Änderung nicht zählen. Öffne sie auf GitHub, um sie zu sehen.",
+  "ask.summary": "Ich baue das Projekt {name} (App-Typ: {profile}) mit dem AI-Harness Teamwain auf GitHub ({repo}). Ich hätte gern einen Rat, was ich als Nächstes bauen soll.",
+  "rules.cause.stop-missing-info": "Aufgaben bleiben immer wieder stehen, weil im Aufgabentext etwas fehlt, was die KI wissen muss.",
+  "rules.cause.stop-out-of-touches": "Aufgaben bleiben immer wieder stehen, weil die KI Dateien braucht, die die Aufgabe nicht aufführt.",
+  "rules.cause.ci-failure": "Die automatischen Prüfungen scheitern immer wieder aus demselben Grund.",
+  "rules.cause.review-rounds": "Die Prüfung schickt Änderungen immer wieder wegen derselben Punkte zurück.",
+  "rules.cause.guessed-returned": "Die KI rät immer wieder etwas, das nicht in der Aufgabe stand, und der Tipp wird zurückgeschickt.",
+  "rules.cause.merge-conflict": "Änderungen kollidieren immer wieder, weil mehrere Aufgaben dieselben Dateien berühren.",
+  "rules.cause.timeout": "Aufgaben werden immer wieder nicht rechtzeitig fertig.",
+  "rules.cause.budget": "Aufgaben verbrauchen immer wieder ihr Budget, bevor sie fertig sind.",
+  "rules.cause.slop-guard": "Die Prüfung gegen überflüssige Dokumentation stoppt Änderungen immer wieder.",
+  "rules.cause.ui-tokens": "Die Prüfung der Design-Tokens scheitert immer wieder.",
+  "waitlist.line": "Warteliste: Hosted/Team {hosted}, bestehende App {existing}, Sterne {stars}"
+}

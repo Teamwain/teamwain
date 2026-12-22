@@ -1,0 +1,8 @@
+{
+  "scanDirs": ["."],
+  "scanExclude": ["node_modules", ".next", ".nuxt", ".svelte-kit", ".output", ".vercel", ".netlify", ".expo", "/out", "/coverage"],
+  "configDir": ".semgrep",
+  "fixturesDir": ".semgrep/fixtures",
+  "expectedRuleCount": 6,
+  "selfHostedMissing": "warn"
+}

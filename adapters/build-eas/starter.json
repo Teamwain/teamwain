@@ -1,0 +1,10 @@
+{
+  "adapterOptions": {
+    "build-eas": {
+      "tokenEnv": "EXPO_TOKEN",
+      "projectId": "SET-EAS-PROJECT-ID",
+      "profile": "preview",
+      "platform": "android"
+    }
+  }
+}

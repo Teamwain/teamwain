@@ -1,0 +1,21 @@
+{
+  "close.mergedInPr": "Gemergt in PR #{pr}.",
+  "close.mergedInPrSha": "Gemergt in PR #{pr} ({sha}).",
+  "close.merged": "Gemergt.",
+  "close.verification": "Betriebsprüfung: Verdrahtungsregister.",
+  "sweep.title": "### Aufräumen von Prompt-Issues und Branches",
+  "sweep.titleDry": "### Aufräumen von Prompt-Issues und Branches (Probelauf – nichts wird geschrieben)",
+  "sweep.closedIssues": "- geschlossene Issues {label}: {count} ({list})",
+  "sweep.syncedIssues": "- aus einem gemergten PR synchronisierte Issues: {count} ({list})",
+  "sweep.deletedBranches": "- gelöschte Branches: {count} ({list})",
+  "sweep.deletedBranchesDry": "- Branches, die gelöscht würden: {count} ({list})",
+  "sweep.skippedBranches": "- übersprungene Branches: {count} ({list})",
+  "sweep.capped": "- ⚠️ Limit erreicht: {list}",
+  "sweep.errors": "- ⚠️ Fehler: {count}",
+  "sweep.cappedMergedIssues": "Issues im Status „gemergt“ {count}>{max}",
+  "sweep.cappedOpenPulls": "Offene PRs konnten nicht vollständig geladen werden – in diesem Lauf werden keine Branches gelöscht",
+  "sweep.cappedBranches": "Branches {count}>{max}",
+  "sweep.skipGone": "{ref} (existiert nicht)",
+  "sweep.skipHeadDiffers": "{ref} (Head weicht vom PR ab)",
+  "sweep.branchError": "Branch {ref}: {message}"
+}

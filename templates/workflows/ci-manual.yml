@@ -1,0 +1,20 @@
+name: CI manual
+
+# Caller of the teamwain reusable workflow (build + tests on a chosen runner). ONLY workflow_dispatch: never pull_request / push
+# (a self-hosted runner must not run code from a foreign branch).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-ci-manual.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_GATE__'
+      install-command: '__INSTALL_COMMAND__'

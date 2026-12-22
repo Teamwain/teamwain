@@ -1,0 +1,483 @@
+name: teamwain ship one
+
+# Reusable workflow (workflow_call), port of upstream release-ship-one.yml: ONE PR from preparation to merge. Called only by teamwain-captain-after.yml (slots, workflows path).
+# Least privilege - PR code may run ONLY where there is no token with write access:
+#   prepare / prepare_wf  GitHub-hosted, write to PR / branch (ready from draft, [docs-skip], update-branch, resolved conflict push). They never run PR code (API only).
+#   gate                  the gate runner (runners.gate), `contents: read`, NO github.token and NO secret in the steps: checkout of the PR head and `local-checks --full` from a
+#                         TRUSTED copy of the teamwain scripts (actions/gate-run: copy from the pinned action ref, digest verified after the only PR-controlled step).
+#   finish                squash merge through the API only when prepare.master == gate.master == the current default branch; otherwise nothing merges (never an untested tree).
+# Workflows path (input `workflows: true`, only from the job `workflows` of the captain): route (workflows environment exists + deploys only from the default branch, who needs the
+# workflows identity), prepare_wf (WORKFLOWS_TOKEN, only here), await_wf (the PR changes workflows and the gate is green -> NOT merged: approval request + notification button;
+# the merge is a separate run after the approval, T2g2b #83). A red gate -> ship-blocked by the plain `finish` (github.token).
+# SHIP-SHA-1: `verify` BEFORE the preparation - the head must be the reviewed SHA (status with an HMAC fingerprint from a trusted actor) or derived from it by a merge of the
+# default branch; otherwise ready-to-ship is removed + comment ("changed after review"). Environment + HMAC key; PR code is NOT checked out there (objects only).
+# Not carried over: the dependency cache (`actions/cache` v4 is not pinned to a SHA upstream and the path list is product specific; speed only), the sibling checkout of the app
+# repository (`--no-sibling`, as T2g1), the PM `check:full` runner path (the pinned teamwain copy replaces it).
+# Security: explicit events (`schedule` / `workflow_dispatch` of the caller), `github.repository == inputs.repo` on every job, no expression in `run:`.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the other GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch).', type: string, required: true }
+      runs-on: { description: 'JSON of the control-runner label(s) (runners.control).', type: string, required: false, default: '"ubuntu-24.04"' }
+      gate-runs-on: { description: 'JSON of the gate-runner label(s) (runners.gate).', type: string, required: false, default: '"ubuntu-24.04"' }
+      workflows-environment: { description: 'Environment of the workflows token and the approval HMAC key (names.environment).', type: string, required: true }
+      install-command: { description: 'Dependency install command of the gate (no secrets).', type: string, required: false, default: 'npm ci --ignore-scripts --no-audit --no-fund' }
+      prepare-command: { description: 'Optional project command before the digest check of the trusted copy (actions/gate-run).', type: string, required: false, default: '' }
+      gate-node: { description: 'Root-owned Node on a self-hosted gate runner (actions/gate-run).', type: string, required: false, default: '' }
+      pr:
+        description: 'PR number'
+        type: number
+        required: true
+      risk:
+        description: 'SHIP-SHA-1: JSON { PR number: A|B } - risk from the captain plan; verify compares it with the risk recomputed over the verified SHA'
+        type: string
+        required: false
+        default: '{}'
+      slot:
+        description: 'DLUH-173 (#1303): number of the slot "PR no. N in order" (1-8) to classify an infrastructure failure of the own gate; 0 = no slot (no filter)'
+        type: number
+        required: false
+        default: 0
+      workflows:
+        description: 'CAPTAIN-WF-1: the workflows path (route, prepare_wf, await_wf with the approval); only from the job workflows of the captain'
+        type: boolean
+        default: false
+    secrets:
+      DOCS_VERIFY_TOKEN: { required: false }
+      # CAPTAIN-WF-1: both belong to the workflows ENVIRONMENT; WORKFLOWS_TOKEN is read by prepare_wf only, APPROVAL_HMAC_KEY by verify and await_wf only.
+      WORKFLOWS_TOKEN: { required: false }
+      APPROVAL_HMAC_KEY: { required: false }
+      NOTIFY_BOT_TOKEN: { required: false }
+      EVENT_HMAC: { required: false }
+      NOTIFY_CHAT_ID: { required: false }
+    outputs:
+      result:
+        description: 'JSON with n (PR number), status (merged, blocked, deferred, awaiting or skipped) and reason'
+        value: ${{ jobs.await_wf.outputs.result || jobs.finish.outputs.result || jobs.prepare_wf.outputs.result || jobs.prepare.outputs.result || jobs.verify.outputs.result || jobs.route.outputs.result }}
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # CAPTAIN-WF-1: the workflows path only. Token of the run (no workflows right), PR code does not run.
+  route:
+    name: Workflows path - who needs approval
+    if: ${{ inputs.workflows && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      # GET of the workflows environment and its branch list.
+      actions: read
+    outputs:
+      proceed: ${{ steps.r.outputs.proceed }}
+      prepare: ${{ steps.r.outputs.prepare }}
+      finish: ${{ steps.r.outputs.finish }}
+      result: ${{ steps.r.outputs.result }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch (scripts and data are trusted; never the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+      - name: Environment and identity for prepare / finish
+        id: r
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: captain-workflows
+          args: --route --pr ${{ inputs.pr }}
+
+  # SHIP-SHA-1: review bound to the SHA BEFORE the preparation (update-branch). The output `result` is empty when the head passed; only a rejection / deferral fills it.
+  verify:
+    name: Review bound to SHA
+    needs: route
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && (!inputs.workflows || needs.route.outputs.proceed == 'true') }}
+    environment: ${{ inputs.workflows-environment }}
+    # GitHub-hosted (NOT the control runner): a job with an environment and the HMAC key must not run on a shared server, and it processes PR objects (read only).
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # statuses: the review record; pull-requests / issues: comment and removal of ready-to-ship from a rejected PR
+      statuses: read
+      pull-requests: write
+      issues: write
+    outputs:
+      proceed: ${{ steps.v.outputs.proceed }}
+      sha: ${{ steps.v.outputs.sha }}
+      result: ${{ steps.v.outputs.result }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch (not the PR): the captain scripts are trusted, PR code is never run nor read into a working tree here.
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+      - name: Reviewed SHA, trusted actor, derived head
+        id: v
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          PLAN_RISK: ${{ inputs.risk }}
+          # SHIP-B-1: the own tap (Approve for workflows = also the B approval) only for a PR that CHANGES workflows itself (`route.finish == workflows`, goes to await_wf).
+          # A PR that master only brought a workflow change into is merged by the plain `finish` and passes the B gate like the others.
+          WORKFLOWS_PATH: ${{ inputs.workflows && needs.route.outputs.finish == 'workflows' }}
+        with:
+          task: captain-review
+          args: --pr ${{ inputs.pr }} --github-output
+
+  prepare:
+    name: Prepare PR
+    needs: [route, verify]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.verify.outputs.proceed == 'true' && (!inputs.workflows || (needs.route.outputs.proceed == 'true' && needs.route.outputs.prepare == 'default')) }}
+    # STAYS GitHub-hosted: on a conflict it clones the PR branch and runs generators over its tree - the PR tree is an input of tools that cannot be verified from here.
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      proceed: ${{ steps.p.outputs.proceed }}
+      sha: ${{ steps.p.outputs.sha }}
+      result: ${{ steps.p.outputs.result }}
+      resolved: ${{ steps.p.outputs.resolved }}
+      kind: ${{ steps.c.outputs.kind }}
+      # CAPTAIN-STALE-WF-1: SHA of the default branch for the local merge in the gate (empty = the head is current / after update-branch as before)
+      master: ${{ steps.p.outputs.master }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch (not the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+      - name: Prepare PR
+        id: p
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # PR-CONFLICT-1b: only on a conflict in generated blocks - read of the generators. PR code does not run here.
+          DOCS_VERIFY_TOKEN: ${{ secrets.DOCS_VERIFY_TOKEN }}
+          # SHIP-SHA-1: the head verified by the job verify; another head at preparation = label down, new review
+          VERIFIED_SHA: ${{ needs.verify.outputs.sha }}
+        with:
+          task: captain-prepare
+          args: --pr ${{ inputs.pr }}
+      # TRAIN-FAST-1: PR class (docs/code) from the API for the head the captain prepared. An error = no output `kind` = the gate takes the PR as code (fail closed).
+      - name: PR class (docs / code)
+        id: c
+        if: ${{ steps.p.outputs.proceed == 'true' && steps.p.outputs.sha != '' }}
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: gate-classify
+          args: --pr ${{ inputs.pr }} --sha ${{ steps.p.outputs.sha }} --github-output
+
+  # CAPTAIN-WF-1: master brings a workflow change -> update-branch (and a push of a resolved conflict) only with the workflows identity. Environment (default branch only)
+  # because of the secret; WORKFLOWS_TOKEN is read only here.
+  prepare_wf:
+    name: Prepare PR (workflows identity)
+    needs: [route, verify]
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.route.outputs.proceed == 'true' && needs.route.outputs.prepare == 'workflows' && needs.verify.outputs.proceed == 'true' }}
+    environment: ${{ inputs.workflows-environment }}
+    # STAYS GitHub-hosted: WORKFLOWS_TOKEN (the workflows right) must not reach a shared server.
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    outputs:
+      proceed: ${{ steps.p.outputs.proceed }}
+      sha: ${{ steps.p.outputs.sha }}
+      result: ${{ steps.p.outputs.result }}
+      resolved: ${{ steps.p.outputs.resolved }}
+      kind: ${{ steps.c.outputs.kind }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch (not the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+      - name: Prepare PR (workflows identity)
+        id: p
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          # only for the "deferred" comment, should the secret be missing in the environment.
+          GH_TOKEN: ${{ github.token }}
+          CAPTAIN_WORKFLOWS_TOKEN: ${{ secrets.WORKFLOWS_TOKEN }}
+          DOCS_VERIFY_TOKEN: ${{ secrets.DOCS_VERIFY_TOKEN }}
+          VERIFIED_SHA: ${{ needs.verify.outputs.sha }}
+        with:
+          task: captain-prepare
+          args: --pr ${{ inputs.pr }} --workflows
+      - name: PR class (docs / code)
+        id: c
+        if: ${{ steps.p.outputs.proceed == 'true' && steps.p.outputs.sha != '' }}
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: gate-classify
+          args: --pr ${{ inputs.pr }} --sha ${{ steps.p.outputs.sha }} --github-output
+
+  gate:
+    name: Gate check:full
+    # CAPTAIN-WF-1: the head from prepare OR prepare_wf; no environment, no WORKFLOWS_TOKEN, no approval key and NO secret at all here.
+    needs: [prepare, prepare_wf]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && (needs.prepare.outputs.proceed == 'true' || needs.prepare_wf.outputs.proceed == 'true') }}
+    runs-on: ${{ fromJSON(inputs.gate-runs-on) }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    # RUN Y: gate class (docs / code) for the stamp `brana/check-full`, which only `finish` writes (no write token here). The output `kind` is made BEFORE the step with PR code;
+    # later steps cannot overwrite it (GITHUB_OUTPUT is per step).
+    outputs:
+      kind: ${{ steps.kind.outputs.kind }}
+      # CAPTAIN-STALE-WF-1: SHA of the default branch the gate merged locally (written BEFORE the PR code); finish compares it with prepare and the current default branch
+      master: ${{ steps.merge.outputs.master }}
+    steps:
+      # T24n (#816): own server only - a per-job TMPDIR under RUNNER_TEMP (emptied by the runner at the start and the end of each job) and an early
+      # warning when the disk is nearly full. Same two steps in every job that runs project code (scripts/workflows/__tests__/job-tmp.test.mjs).
+      - name: Job temp folder and free disk space (own runner)
+        id: twtmp
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          # A runner with a TMPDIR of its own (the JIT pool removes it itself) keeps it; an empty one, the shared /tmp and ~/tmp of the install script (core/server/simple-runner.mjs, nobody empties it) are replaced.
+          use=${TMPDIR:-/tmp}
+          make=
+          if [ "${use%/}" = /tmp ] || [ "${use%/}" = "${HOME:-}/tmp" ]; then
+            # Unix socket paths are limited to about 107 characters; a long RUNNER_TEMP keeps the TMPDIR of the runner.
+            if [ $((${#RUNNER_TEMP} + 8)) -le 70 ]; then use=$RUNNER_TEMP; make=1
+            else echo "::warning::RUNNER_TEMP is too long for a per-job TMPDIR; temporary files of this job are not removed."; fi
+          fi
+          [ -d "$use" ] || use=$RUNNER_TEMP
+          free_mb=$(df -Pm "$use" | awk 'NR==2 {print $4}') || true # an unknown value never stops the job
+          inodes=$(df -Pi "$use" | awk 'NR==2 {print ($2+0 > 0) ? $4 : "unlimited"}') || true
+          low() { [ "$free_mb" -lt "$1" ] || { [ "$inodes" != unlimited ] && [ "$inodes" -lt "$2" ]; }; } 2>/dev/null
+          advice="Delete old files of the runner user on the server (Teamwain docs/servery.md)."
+          if low 200 5000; then
+            echo "::error::The disk of this runner is full (free: $free_mb MB, $inodes inodes; needed: 200 MB, 5000 inodes). $advice Then run the job again."
+            exit 1
+          fi
+          if low 2048 100000; then echo "::warning::The disk of this runner is almost full (free: $free_mb MB, $inodes inodes). $advice"; fi
+          if [ -n "$make" ]; then
+            dir=$(mktemp -d "$RUNNER_TEMP/tXXXXXX")
+            chmod 0711 "$dir" # tests that switch to another user (sudo -u) must be able to pass through, as in /tmp
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      # actions/checkout v5.0.1 - the head the captain prepared, full history (merge base, local merge)
+      - name: Checkout PR (the head prepared by the captain)
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ needs.prepare.outputs.sha || needs.prepare_wf.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      # CAPTAIN-STALE-WF-1: master brings a workflow change, the PR does not change it itself -> prepare did not update the branch; the exact tree that the merge creates is tested.
+      # Local only: no push, no token (persist-credentials: false), hooks off; the master SHA must be an ancestor of origin/<default branch>. A conflict or anything odd = a red step =
+      # a red gate (finish -> ship-blocked), never a test of another tree.
+      - name: Local merge with the default branch (no update-branch)
+        id: merge
+        if: ${{ needs.prepare.outputs.master != '' }}
+        env:
+          MERGE_MASTER: ${{ needs.prepare.outputs.master }}
+          HEAD_SHA: ${{ needs.prepare.outputs.sha }}
+          BASE_BRANCH: ${{ inputs.default-branch }}
+        run: |
+          set -euo pipefail
+          case "$BASE_BRANCH" in ''|-*|*[!A-Za-z0-9_./-]*|*..*) echo "::error::invalid default branch"; exit 1;; esac
+          [[ "$MERGE_MASTER" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::invalid default-branch SHA from prepare"; exit 1; }
+          [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] || { echo "::error::the checkout is not the head from prepare"; exit 1; }
+          git cat-file -e "$MERGE_MASTER^{commit}" || { echo "::error::commit $MERGE_MASTER is missing in the checkout"; exit 1; }
+          git merge-base --is-ancestor "$MERGE_MASTER" "origin/$BASE_BRANCH" || { echo "::error::$MERGE_MASTER is not an ancestor of origin/$BASE_BRANCH"; exit 1; }
+          git -c core.hooksPath=/dev/null -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            merge --no-ff --no-edit -m "Merge branch '$BASE_BRANCH' into captain-local (CAPTAIN-STALE-WF-1)" "$MERGE_MASTER"
+          echo "master=$MERGE_MASTER" >> "$GITHUB_OUTPUT"
+          echo "### Local merge: head ${HEAD_SHA:0:8} + base ${MERGE_MASTER:0:8} -> tree $(git rev-parse 'HEAD^{tree}' | cut -c1-8)" >> "$GITHUB_STEP_SUMMARY"
+
+      # TRAIN-FAST-1: a second, independent view of the PR class straight from git. The classifier and its configuration come from origin/<default branch> (trusted-classify:
+      # `git archive`), NOT from the PR checkout: a PR cannot change the rules it is judged by. The fast path only when prepare (API) AND this step (git) agree; anything else
+      # (no classifier, error, disagreement) = the full gate.
+      - name: PR class (check from git, classifier from the default branch)
+        id: cls
+        uses: teamwain/teamwain/actions/trusted-classify@v0.4.0
+        with:
+          default-branch: ${{ inputs.default-branch }}
+
+      - name: Gate class
+        id: kind
+        env:
+          PREPARED_KIND: ${{ needs.prepare.outputs.kind || needs.prepare_wf.outputs.kind }}
+          GIT_KIND: ${{ steps.cls.outputs.kind }}
+        run: |
+          KIND=code
+          if [ "$PREPARED_KIND" = docs ] && [ "$GIT_KIND" = docs ]; then KIND=docs; fi
+          echo "kind=$KIND" >> "$GITHUB_OUTPUT"
+          echo "### PR class: \`$KIND\` (prepare: ${PREPARED_KIND:-?}, git: ${GIT_KIND:-?})" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Environment diagnostics
+        run: |
+          node -v; npm -v; uname -m; df -h . | tail -1; nproc; free -m
+
+      # DLUH-163 (#1287): the verdict is the exit code of the TRUSTED copy (actions/gate-run), not of PR code. The install and the project's prepare command are the only steps before
+      # it that touch the PR tree; the digest of the copy is verified after them (mismatch = exit 5). `docs` (both views agree) = no heavy tests; otherwise the full check:full.
+      - name: check:full
+        uses: teamwain/teamwain/actions/gate-run@v0.4.0
+        with:
+          default-branch: ${{ inputs.default-branch }}
+          kind: ${{ steps.kind.outputs.kind }}
+          install-command: ${{ inputs.install-command }}
+          prepare-command: ${{ inputs.prepare-command }}
+          node-path: ${{ inputs.gate-node }}
+      # T24n (#816): a step output cannot be overwritten by a later step; a failure here never turns green tests red.
+      - name: Remove the job temp folder (own runner)
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        env:
+          JOB_TMP: ${{ steps.twtmp.outputs.dir }}
+        run: |
+          # The step shell has -e: a file of another user makes chmod fail and must not stop the removal of the rest.
+          if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ] && [ ! -L "$JOB_TMP" ]; then
+            chmod -R u+rwX -- "$JOB_TMP" 2>/dev/null || true
+            rm -rf -- "$JOB_TMP" || echo "::warning::Some temporary files of this job could not be removed."
+          fi
+
+  # On the workflows path a plain finish only when the PR does not change workflows itself, or the gate was not green (ship-blocked by the run token, no approval).
+  # The green gate of a PR that changes workflows is taken over by await_wf.
+  finish:
+    name: Merge
+    needs: [route, prepare, prepare_wf, gate]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && (needs.prepare.outputs.proceed == 'true' || needs.prepare_wf.outputs.proceed == 'true') && (!inputs.workflows || needs.route.outputs.finish == 'default' || needs.gate.result != 'success') }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 10
+    # RUN Y: statuses / checks = the stamp `brana/check-full` (+ Docs Verify when the head lacks it) - written HERE, not in the gate (PR code).
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      statuses: write
+      checks: read
+      # DLUH-131 (#1219): jobs of the run (GET /actions/runs/{id}/attempts/{n}/jobs) - a gate crash on infrastructure is not a PR fault.
+      actions: read
+    outputs:
+      result: ${{ steps.f.outputs.result }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+      # RUN Y: the stamp on the head the gate saw (`prepare.sha`). Green -> success (+ Docs Verify when the head lacks it: update-branch by GITHUB_TOKEN starts no workflow); red ->
+      # failure; gate did not run -> nothing. It must come BEFORE the merge: the ruleset rejects a merge without the stamp (captain-finish then marks the PR ship-blocked).
+      - name: Gate stamp (brana/check-full)
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATE_RESULT: ${{ needs.gate.result }}
+          GATE_KIND: ${{ needs.gate.outputs.kind }}
+        with:
+          task: gate-stamp
+          args: --sha ${{ needs.prepare.outputs.sha || needs.prepare_wf.outputs.sha }} --source captain
+      - name: Merge, or mark ship-blocked
+        id: f
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATE_RESULT: ${{ needs.gate.result }}
+          GATE_SLOT: ${{ inputs.slot }}
+          RESOLVED: ${{ needs.prepare.outputs.resolved || needs.prepare_wf.outputs.resolved }}
+          # CAPTAIN-STALE-WF-1: the gate tested a local merge with this master; finish merges only when it matches the gate and the current default branch.
+          GATE_MASTER: ${{ needs.gate.outputs.master }}
+        with:
+          task: captain-finish
+          args: --pr ${{ inputs.pr }} --sha ${{ needs.prepare.outputs.sha || needs.prepare_wf.outputs.sha }} ${{ inputs.workflows && '--up-to-date' || '' }} ${{ needs.prepare.outputs.master != '' && format('--master {0}', needs.prepare.outputs.master) || '' }}
+
+  # CAPTAIN-WF-1: the PR changes workflows itself and the gate is green -> approval request in the notification channel (does NOT merge). Merged by the ship-workflows workflow after the
+  # approval. Environment only for the secret APPROVAL_HMAC_KEY (default branch only); WORKFLOWS_TOKEN is not here.
+  await_wf:
+    name: Awaiting approval
+    needs: [route, prepare, prepare_wf, gate]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && (needs.prepare.outputs.proceed == 'true' || needs.prepare_wf.outputs.proceed == 'true') && needs.route.outputs.finish == 'workflows' && needs.gate.result == 'success' }}
+    environment: ${{ inputs.workflows-environment }}
+    # GitHub-hosted (NOT the control runner): a job with an environment and the approval nonce must not run on a shared server.
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    # #1267: with riskB.workflowVeto the veto step waits at most vetoMin + 5 minutes for the end of the period (without it a few seconds as before).
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      # commit statuses on the PR head: the gate stamp brana/check-full (RUN Y) and the approval request release-train/workflows-approval
+      statuses: write
+      # Docs Verify on the head (the stamp adds it when missing - the ruleset requires it at merge)
+      checks: read
+      pull-requests: write
+      issues: write
+      # VETO-WF-R2B-ZAPOJENI (#1267): ONLY the dispatch of the ship-workflows workflow (mode=veto) after the veto period; verify (code of the default branch) decides about the merge.
+      # The caller (teamwain-captain-after.yml > slot1-8, workflows) must give the same ceiling (#1242).
+      actions: write
+    outputs:
+      result: ${{ steps.w.outputs.result || steps.a.outputs.result }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+      # RUN Y: the gate stamp as in `finish` (that job does not take this path). Without it no approval request is created and the ruleset would reject the merge.
+      - name: Gate stamp (brana/check-full)
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATE_RESULT: ${{ needs.gate.result }}
+          GATE_KIND: ${{ needs.gate.outputs.kind }}
+        with:
+          task: gate-stamp
+          args: --sha ${{ needs.prepare.outputs.sha || needs.prepare_wf.outputs.sha }} --source captain
+      # #1267: a workflows PR without sensitive changes signed by the Reviewer B -> announcement /veto_N, after vetoMin a dispatch of the veto merge.
+      # Switched-off riskB.workflowVeto = decision tap without a single question (as before #1267). An error = tap (fail closed).
+      - name: Veto instead of a tap (riskB.workflowVeto)
+        id: w
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: wf-veto-verify
+          args: --plan --pr ${{ inputs.pr }} --sha ${{ needs.prepare.outputs.sha || needs.prepare_wf.outputs.sha }}
+      - name: Approval request and the notification button
+        id: a
+        if: ${{ steps.w.outputs.decision == 'tap' }}
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: captain-approval
+          args: --request --pr ${{ inputs.pr }} --sha ${{ needs.prepare.outputs.sha || needs.prepare_wf.outputs.sha }}

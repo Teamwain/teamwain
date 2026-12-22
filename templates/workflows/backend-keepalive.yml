@@ -1,0 +1,84 @@
+name: Backend · Keepalive
+
+# Profile workflow (T14e, #319; design docs/rozhodnuti/2026-12-14-poradce-a-profily.md § 6): a weekly touch of the free backend project so it is not paused after a week
+# without activity (profile `web-auth`: Supabase Free, T13a5). T14g5 (#410): the job `keepalive` sends ONE read request to the REST API of the project with the PUBLISHABLE key
+# (both values are repository VARIABLES, `vars.*`: they are public by design; no secret, no service key). A missing variable = a green run with a notice, an HTTP error = a red run.
+# The job `profile` (the profile gate of T14d, the literal pattern `profileGateJob` of core/init/workflows.mjs) reads `app.profile` of the DEFAULT branch at run time.
+# Weekly (Monday 03:17 UTC) and by hand. Fork guard: the payload repository is this repository and not a fork. A schedule event carries `repository` (docs/workflows.md,
+# fork guard); an event without it skips the job (fail closed), and GitHub does not run schedules of a fork anyway.
+
+on:
+  # SCHED-CRON-BEGIN (T69n2b: dropped with `schedules.trigger: worker`; the marker lines are never rendered)
+  schedule:
+    - cron: '17 3 * * 1'
+  # SCHED-CRON-END
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  profile:
+    # profile gate (T14d): the jobs below run only for the profiles web-auth; out of them the run is green and the jobs are skipped
+    if: ${{ vars.TEAMWAIN_PROFILE == '' || contains(fromJSON('["web-auth"]'), vars.TEAMWAIN_PROFILE) }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      'on': ${{ steps.gate.outputs.on }}
+      'profile': ${{ steps.gate.outputs.profile }}
+    steps:
+      # actions/checkout v5.0.1 - only the config of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Profile gate
+        id: gate
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        with:
+          task: profile-gate
+          args: --for=web-auth
+
+  keepalive:
+    # T14g5: one read request to the backend project (T13a5). Table `lists` is read as `anon`: it has no grant on purpose, so the answer is "permission denied" (42501) from the
+    # DATABASE itself - that is the proof the project is awake and a real database request (the thing the pausing rule counts). A paused project answers with another error.
+    needs: profile
+    if: ${{ needs.profile.outputs.on == 'true' && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - name: Touch the Supabase project (publishable key only)
+        shell: bash
+        run: |
+          set -u
+          if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_PUBLISHABLE_KEY:-}" ]; then
+            echo "::notice::Keepalive skipped: set the repository variables SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (Settings -> Secrets and variables -> Actions -> Variables) so the free project is not paused. Nothing is wrong with this run."
+            exit 0
+          fi
+          case "$SUPABASE_URL" in
+            https://*) ;;
+            *) echo "::error::SUPABASE_URL must start with https:// (the address of your project, e.g. https://abcdefghijklmnopqrst.supabase.co)."; exit 1 ;;
+          esac
+          url="${SUPABASE_URL%/}/rest/v1/lists?select=id&limit=1"
+          status=000
+          for attempt in 1 2; do
+            status=$(curl --silent --show-error --max-time 20 --output response.json --write-out '%{http_code}' --header "apikey: ${SUPABASE_PUBLISHABLE_KEY}" "$url" || true)
+            case "$status" in
+              2??) echo "Keepalive ok: the project answered (HTTP $status, attempt $attempt)."; exit 0 ;;
+              401|403) grep -q '42501' response.json && { echo "Keepalive ok: the database answered permission denied for anon, as designed (HTTP $status, attempt $attempt)."; exit 0; } ;;
+            esac
+            echo "Attempt $attempt: HTTP $status"
+            [ "$attempt" = 1 ] && sleep 10
+          done
+          echo "::error::The Supabase project did not answer correctly (last HTTP status: $status). Check: 1) the project is not paused (supabase.com -> your project -> Restore), 2) SUPABASE_URL is the project address, 3) SUPABASE_PUBLISHABLE_KEY is the publishable key (sb_publishable_...), 4) the migration was applied (table lists exists)."
+          exit 1

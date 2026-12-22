@@ -1,0 +1,23 @@
+name: Teamwain update auto-merge
+
+# T74e (#684): caller of the teamwain reusable workflow `teamwain-lib-update-automerge.yml`. Installed only with `updates.autoMerge: "on"` in teamwain.config.json. When Dependabot opens a pull request
+# that ONLY moves the pins of teamwain (nothing else, same major version), the pull request is set to merge by itself after the required checks are green. Needs "Allow auto-merge" in the repository
+# settings (otherwise the pull request waits for you and says so once). Owns the trigger. No code of the pull request is run.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  automerge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-update-automerge.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__

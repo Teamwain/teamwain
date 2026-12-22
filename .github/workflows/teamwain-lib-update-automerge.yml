@@ -1,0 +1,51 @@
+name: teamwain update auto-merge
+
+# Reusable workflow (workflow_call), T74e (#684): a Dependabot pull request that only moves the teamwain pins merges by itself after the required checks are green (native auto-merge, `gh pr merge --auto --squash`).
+# The decision is core/update/automerge.mjs (author Dependabot, same repository, not a draft, only `uses: teamwain/teamwain/...@ref` lines change, same major version, `updates.autoMerge: "on"`).
+# T24h (#737): the task also requires that Dependabot pushed the event and signed every commit, that each SHA pin is the commit of its teamwain tag, and binds the merge to the head SHA of the event.
+# The job condition stays on the PR author on purpose: after a push of someone else the job must still run, to turn auto-merge off.
+# SAFETY: no `pull_request_target`, no checkout of the head of the pull request (the config comes from the DEFAULT BRANCH), no secret, no token other than GITHUB_TOKEN. Everything of the PR is data.
+# Called from templates/workflows/update-automerge.yml, which owns the trigger and the Dependabot condition.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the GitHub-hosted jobs (runners.hosted).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch); its config decides, never the pull request.
+        type: string
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  automerge:
+    name: Auto-merge of a teamwain update
+    if: ${{ github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.event.pull_request.user.login == 'dependabot[bot]' }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Set the update to merge by itself
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          task: update-automerge

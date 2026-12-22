@@ -1,0 +1,261 @@
+name: teamwain run-task
+description: >-
+  Runs one allowlisted teamwain task (scripts/workflows/run-task.mjs) from the pinned ref of this action. Project data comes from
+  GITHUB_WORKSPACE (or TEAMWAIN_PROJECT_ROOT in the step env); secrets come only from the env of the calling step.
+inputs:
+  task:
+    description: Task name from the allowlist in scripts/workflows/run-task.mjs.
+    required: true
+  args:
+    description: Extra arguments separated by spaces, each `--flag` or `--flag=value` (validated, no shell).
+    required: false
+    default: ''
+  allow-failure:
+    description: >-
+      'true' = the step itself does not fail on a non-zero exit code; the code is the output `code` (for callers that must act on it, e.g. the probe).
+    required: false
+    default: 'false'
+  stdout-file:
+    description: >-
+      Optional file NAME in the working directory (letters, digits, `.`, `_`, `-`; not starting with `-` or `.`) that receives the stdout of the task (stderr stays in the log).
+      For tasks that print a document (the deploy plan as JSON, the step list). Empty = stdout stays in the log.
+    required: false
+    default: ''
+outputs:
+  code:
+    description: Exit code of the task.
+    value: ${{ steps.run.outputs.code }}
+  # T2g2b (port fix): a composite action passes to its caller ONLY the outputs it declares. The tasks write their outputs to $GITHUB_OUTPUT of the inner step `run`, so without these
+  # declarations `steps.<id>.outputs.proceed` / `ok` / `result` ... of the calling workflows were always empty (the captain chain never proceeded, fail closed). One entry per output name a
+  # workflow reads from a run-task step (ship.test.mjs fails for a name that is read but not declared here); a name a task does not write is an empty string.
+  any:
+    description: 'Output `any` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.any }}
+  approved:
+    description: 'Output `approved` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.approved }}
+  decision:
+    description: 'Output `decision` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.decision }}
+  deferred:
+    description: 'Output `deferred` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.deferred }}
+  dispatched:
+    description: 'Output `dispatched` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.dispatched }}
+  finish:
+    description: 'Output `finish` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.finish }}
+  go:
+    description: 'Output `go` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.go }}
+  kind:
+    description: 'Output `kind` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.kind }}
+  master:
+    description: 'Output `master` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.master }}
+  ok:
+    description: 'Output `ok` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.ok }}
+  order:
+    description: 'Output `order` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.order }}
+  prepare:
+    description: 'Output `prepare` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.prepare }}
+  proceed:
+    description: 'Output `proceed` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.proceed }}
+  regate:
+    description: 'Output `regate` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.regate }}
+  resolved:
+    description: 'Output `resolved` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.resolved }}
+  result:
+    description: 'Output `result` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.result }}
+  risk:
+    description: 'Output `risk` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.risk }}
+  riskb:
+    description: 'Output `riskb` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.riskb }}
+  sha:
+    description: 'Output `sha` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.sha }}
+  tap:
+    description: 'Output `tap` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.tap }}
+  target:
+    description: 'Output `target` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.target }}
+  test_merge:
+    description: 'Output `test_merge` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.test_merge }}
+  titles:
+    description: 'Output `titles` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.titles }}
+  tree:
+    description: 'Output `tree` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.tree }}
+  window:
+    description: 'Output `window` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.window }}
+  workflows:
+    description: 'Output `workflows` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.workflows }}
+  batch:
+    description: 'Output `batch` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.batch }}
+  manifest:
+    description: 'Output `manifest` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.manifest }}
+  push_wf:
+    description: 'Output `push_wf` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.push_wf }}
+  t0:
+    description: 'Output `t0` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.t0 }}
+  probe:
+    description: 'Output `probe` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.probe }}
+  state:
+    description: 'Output `state` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.state }}
+  verified:
+    description: 'Output `verified` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.verified }}
+  results:
+    description: 'Output `results` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.results }}
+  stop:
+    description: 'Output `stop` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.stop }}
+  issue:
+    description: 'Output `issue` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.issue }}
+  invariant:
+    description: 'Output `invariant` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.invariant }}
+  gates:
+    description: 'Output `gates` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.gates }}
+  skip:
+    description: 'Output `skip` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.skip }}
+  gate_run:
+    description: 'Link to the gate run that tested the tree, written by master-health-skip to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.gate_run }}
+  hunted:
+    description: 'Output `hunted` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.hunted }}
+  only:
+    description: 'Output `only` written by the task to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.only }}
+  # T2g4b0: outputs of the deploy tasks (window-plan, rollback-gate, rules-drift, records-merge; the deploy workflow #103 reads them; `only` and `deferred` are declared above).
+  rollback:
+    description: 'Output `rollback` written by the task rollback-gate to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.rollback }}
+  drill:
+    description: 'Output `drill` written by the task rollback-gate to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.drill }}
+  count:
+    description: 'Output `count` written by the task window-plan to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.count }}
+  manual:
+    description: 'Output `manual` written by the task window-plan to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.manual }}
+  alert:
+    description: 'Output `alert` written by the task window-plan to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.alert }}
+  warning:
+    description: 'Output `warning` written by the task window-plan to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.warning }}
+  deferred_steps:
+    description: 'Output `deferred_steps` written by the task window-plan to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.deferred_steps }}
+  drift:
+    description: 'Output `drift` written by the task rules-drift to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.drift }}
+  drift_error:
+    description: 'Output `drift_error` written by the task rules-drift to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.drift_error }}
+  merge:
+    description: 'Output `merge` written by the task records-merge to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.merge }}
+  pr_url:
+    description: 'Output `pr_url` written by the task records-merge to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.pr_url }}
+  sites:
+    description: 'Output `sites` written by the task hosting-config to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.sites }}
+  dirs:
+    description: 'Output `dirs` written by the task hosting-config to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.dirs }}
+  current:
+    description: 'Output `current` written by the task hosting-rollback to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.current }}
+  target_time:
+    description: 'Output `target_time` written by the task hosting-rollback to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.target_time }}
+  approval:
+    description: 'Output `approval` written by the task hosting-rollback to GITHUB_OUTPUT (empty when the task does not write it).'
+    value: ${{ steps.run.outputs.approval }}
+  names:
+    description: 'Output `names` written by the task newfn-request (the approved list of new functions, comma separated; empty when the task does not write it).'
+    value: ${{ steps.run.outputs.names }}
+  h:
+    description: 'Output `h` written by the task newfn-request (the list hash of the approved request; empty when the task does not write it).'
+    value: ${{ steps.run.outputs.h }}
+  reason:
+    description: 'Output `reason` written by the task deploy-precheck to GITHUB_OUTPUT (the unmet precondition; empty = fine, or when the task does not write it).'
+    value: ${{ steps.run.outputs.reason }}
+  # T14d (#318): outputs of the task profile-gate (the profile gate of the profile workflows; jobs pattern profileGateJob in core/init/workflows.mjs).
+  'on':
+    description: 'Output `on` written by the task profile-gate (`true` = the workflow is meant for the profile of the project; empty when the task does not write it).'
+    value: ${{ steps.run.outputs.on }}
+  profile:
+    description: 'Output `profile` written by the task profile-gate (the profile of the project the gate read; empty when the task does not write it).'
+    value: ${{ steps.run.outputs.profile }}
+  # Chat 18. 12. (nález #595): deploy-pages.yml reads `deploy` and `dir` from the run-task step `stage`; undeclared they were always empty and the Pages upload/deploy jobs were skipped.
+  deploy:
+    description: 'Output `deploy` written by the task pages-stage (`true` = upload and deploy the staged site; empty when the task does not write it).'
+    value: ${{ steps.run.outputs.deploy }}
+  dir:
+    description: 'Output `dir` written by the task pages-stage (the staged site directory; empty when the task does not write it).'
+    value: ${{ steps.run.outputs.dir }}
+  # T52b (#587): outputs of the task pr-preview (pr-preview.yml reads `status` of publish; pr-preview-cleanup.yml reads `changed`). `ok`, `sha` and `on` are declared above.
+  status:
+    description: 'Output `status` written by the task pr-preview publish (`published` = the branch teamwain-previews changed, `unchanged` = same files; empty when the task does not write it).'
+    value: ${{ steps.run.outputs.status }}
+  changed:
+    description: 'Output `changed` written by the task pr-preview remove / sweep (`true` = a folder was deleted from the branch teamwain-previews, the site must be deployed again; empty when the task does not write it).'
+    value: ${{ steps.run.outputs.changed }}
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        TASK: ${{ inputs.task }}
+        TASK_ARGS: ${{ inputs.args }}
+        ALLOW_FAILURE: ${{ inputs.allow-failure }}
+        STDOUT_FILE: ${{ inputs.stdout-file }}
+        ACTION_ROOT: ${{ github.action_path }}
+      run: |
+        # Inputs reach the script only through env and are validated there; nothing is interpolated into the command line.
+        case "$TASK_ARGS" in *$'\n'*) echo "::error::run-task: args must be one line"; exit 2;; esac
+        read -r -a extra <<< "$TASK_ARGS"
+        case "$STDOUT_FILE" in ''|[-.]*|*[!A-Za-z0-9._-]*) [ -z "$STDOUT_FILE" ] || { echo "::error::run-task: invalid stdout-file"; exit 2; } ;; esac
+        set +e
+        if [ -n "$STDOUT_FILE" ]; then
+          node "$ACTION_ROOT/../../scripts/workflows/run-task.mjs" "$TASK" "${extra[@]}" > "$STDOUT_FILE"
+        else
+          node "$ACTION_ROOT/../../scripts/workflows/run-task.mjs" "$TASK" "${extra[@]}"
+        fi
+        code=$?
+        set -e
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+        if [ "$ALLOW_FAILURE" != "true" ]; then exit "$code"; fi

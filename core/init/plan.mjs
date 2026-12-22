@@ -1,0 +1,162 @@
+// core/init/plan.mjs — the list of files `init` / `sync` install into a project: pure (reads only the template directory, never the project).
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { buildContext } from '#core/templates/context.mjs';
+import { pickLanguage } from '#core/i18n/index.mjs';
+import { TOKEN_IDS, emit } from '#core/protocol/tokens.mjs';
+import { render } from '#core/templates/render.mjs';
+import { isChatTaskMode } from '#core/dispatch/ai-mode.mjs';
+import { isWorkerTrigger } from '#core/dispatch/actions-config.mjs';
+import { prepareSched } from './sched-trigger.mjs';
+import { AGENT_CLI_WORKFLOWS, AUTOMERGE_WORKFLOWS, CHAT_TASK_WORKFLOWS, CODEX_WORKFLOWS, COMMAND_WORKFLOWS, DISPATCH_ACTIONS_WORKFLOWS, DISPATCH_WORKFLOWS, FIREBASE_WORKFLOWS, PAGES_WORKFLOWS, PROFILE_WORKFLOWS, TIMER_CRON_WORKFLOWS, stripOidcRelay, stripTickCron, hasCopilotRelay, TRAIN_FILE_NAMES, fillWorkflow, stripTimerCrons, workflowValues } from './workflows.mjs';
+import { trainNames } from '#core/train/names.mjs';
+import { AGENTS_FILE, agentsMd } from './agents-md.mjs';
+import { renderServerTemplates } from './server-render.mjs';
+import { renderRunnerTemplates } from './server-runners.mjs';
+import { renderTimerTemplates } from './server-timer.mjs';
+import { renderCodeRules, renderStarter } from './starter.mjs';
+import { reviewChecklistFile } from './review-file.mjs';
+import { renderPulseTemplates } from './server-pulse.mjs';
+import { blockFiles } from '#core/blocks/blocks.mjs';
+
+export const TEAMWAIN_ROOT = resolve(import.meta.dirname, '..', '..');
+export const TEMPLATES_DIR = join(TEAMWAIN_ROOT, 'templates');
+/** template directory -> directory in the project */
+const TARGETS = { routines: '.claude/routines', rules: '.claude/rules', hooks: '.claude/hooks' };
+/** Template directory of the issue forms (T10g2). */
+const FORMS_DIR = 'issue-forms';
+/** T74a: Dependabot config of the project (the pin of Teamwain moves by a pull request, no token): template file -> path in the project. */
+export const DEPENDABOT_TEMPLATE = 'dependabot.yml';
+export const DEPENDABOT_PATH = '.github/dependabot.yml';
+/** T91: the project's root CLAUDE.md (only with Claude): template file -> path in the project. */
+export const PROJECT_CLAUDE_TEMPLATE = 'project-claude.md';
+export const PROJECT_CLAUDE_PATH = 'CLAUDE.md';
+const FIREBASE_RULE = 'deploy-firebase.md';
+/** Template directories that exist once per language (`templates/<lang>/<dir>/`); `hooks`, `workflows`, `server`, `starter` are language-neutral. */
+export const LOCALIZED_DIRS = Object.freeze(['routines', 'rules', 'chat']);
+/** The language every template exists in: a file missing in `templates/<lang>/` falls back to it (T7g; the missing ones are listed in docs/sablony.md). */
+export const TEMPLATE_FALLBACK_LANGUAGE = 'cs';
+
+/**
+ * Files of a localized template directory for a language: `{ name -> absolute path }`. A file of `templates/<lang>/<dir>/` wins, any other name comes from the fallback language.
+ * @returns {Map<string, string>} sorted by name
+ */
+export function localizedFiles(templatesDir, dir, lang) {
+  const out = new Map();
+  for (const l of [...new Set([TEMPLATE_FALLBACK_LANGUAGE, lang])]) {
+    let names = [];
+    try { names = readdirSync(join(templatesDir, l, dir)); } catch { /* no such language folder yet */ }
+    for (const f of names) out.set(f, join(templatesDir, l, dir, f)); // the later language overrides the fallback
+  }
+  return new Map([...out].sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/** `{{tokens.<id>}}` for templates: the protocol token ids of the registry as a nested object in a language (`tokens.review.fix` -> `## REVIEW — changes requested`). */
+export function tokenContext(lang) {
+  const root = {};
+  for (const id of TOKEN_IDS) {
+    const keys = id.split('.');
+    let cur = root;
+    for (const k of keys.slice(0, -1)) cur = cur[k] ??= {};
+    cur[keys.at(-1)] = emit(id, lang);
+  }
+  return root;
+}
+
+const modeOf = (file) => (statSync(file).mode & 0o111 ? 0o755 : 0o644);
+
+/**
+ * @param {object} config validated config (defaults applied)
+ * @param {{ vars?: object, ref: string, releaseTrain?: object, dispatch?: object, templatesDir?: string }} input `dispatch` = the Dispatcher data (T6e): the canary workflow is rendered only when it names a canary (`label.canary`); undefined = unknown, as before
+ * @returns {{ files: { path: string, text: string, mode: number, template: string, starter?: true, keepExisting?: true, handover?: true }[], missing: string[], errors: string[] }}
+ *   `missing` = template variables without a value; `errors` = other render problems. Both empty = the plan is complete.
+ */
+export function buildPlan(config, { vars = {}, ref, releaseTrain, dispatch, templatesDir = TEMPLATES_DIR }) {
+  const withFirebase = config.adapters?.deploy === 'firebase';
+  const lang = pickLanguage({ config });
+  const built = buildContext(config, { vars, releaseTrain });
+  const context = { ...built.context, tokens: tokenContext(lang) };
+  const { missing } = built;
+  const agent = config.agent ?? 'claude';
+  const withClaude = agent !== 'agents-md';
+  const files = [];
+  const errors = [];
+  const rendered = []; // rules + routines for AGENTS.md
+  const add = (path, template, produce, file, { keep = true, kind } = {}) => {
+    try {
+      const text = produce(readFileSync(file, 'utf8'));
+      if (kind) rendered.push({ kind, name: template.split('/')[1], text });
+      if (keep) files.push({ path, text, mode: modeOf(file), template });
+    } catch (e) { errors.push(e.message); }
+  };
+  for (const [dir, target] of Object.entries(TARGETS)) {
+    const sources = LOCALIZED_DIRS.includes(dir) ? localizedFiles(templatesDir, dir, lang) : new Map(readdirSync(join(templatesDir, dir)).sort().map((f) => [f, join(templatesDir, dir, f)]));
+    for (const [f, file] of sources) {
+      if (f === FIREBASE_RULE && !withFirebase) continue;
+      const kind = { rules: 'rule', routines: 'routine' }[dir];
+      if (!withClaude && !kind) continue; // hooks belong to `.claude` only
+      add(`${target}/${f}`, `${dir}/${f}`, (text) => render(text, context, `${dir}/${f}`), file, { keep: withClaude, kind });
+    }
+  }
+  if (withClaude) {
+    add('.claude/settings.json', 'settings.json', (text) => render(text, context, 'settings.json'), join(templatesDir, 'settings.json'));
+    // T91: a CLAUDE.md the project already has is its own (`keepExisting`, as the Dependabot file below), and one the factory created becomes its own with the first edit (`handover`).
+    add(PROJECT_CLAUDE_PATH, PROJECT_CLAUDE_TEMPLATE, (text) => text, join(templatesDir, PROJECT_CLAUDE_TEMPLATE));
+    Object.assign(files.at(-1), { keepExisting: true, handover: true });
+  }
+  if (agent !== 'claude' && errors.length === 0) files.push({ path: AGENTS_FILE, text: agentsMd(rendered), mode: 0o644, template: 'AGENTS.md' });
+  // T10g2 (#264): issue forms (templates/<lang>/issue-forms/*.yml) -> .github/ISSUE_TEMPLATE/; one file per language (T10k #288: the en install gets an English form, cs keeps the bilingual one), no placeholders, installed for every agent.
+  for (const [f, file] of localizedFiles(templatesDir, FORMS_DIR, lang)) {
+    if (!f.endsWith('.yml')) continue;
+    add(`.github/ISSUE_TEMPLATE/${f}`, `${FORMS_DIR}/${f}`, (text) => render(text, context, `${FORMS_DIR}/${f}`), file);
+  }
+  // T74a: installed for every agent; a Dependabot file the project already has is its own (`keepExisting`: `init` / `sync` never overwrite or report it).
+  add(DEPENDABOT_PATH, DEPENDABOT_TEMPLATE, (text) => text, join(templatesDir, DEPENDABOT_TEMPLATE));
+  files.at(-1).keepExisting = true;
+  // T89a: building blocks, installed for every agent; `sync` handles them like any template file (an edited one is only reported).
+  try { files.push(...blockFiles(templatesDir, lang)); } catch (e) { errors.push(e.message); }
+  let values = null;
+  try { values = workflowValues(config, { ref, releaseTrain }); } catch (e) { errors.push(e.message); }
+  const trainKeys = trainNames(releaseTrain);
+  for (const f of readdirSync(join(templatesDir, 'workflows')).filter((x) => x.endsWith('.yml')).sort()) {
+    if (!withFirebase && FIREBASE_WORKFLOWS.includes(f)) continue;
+    if (config.adapters?.deploy !== 'command' && COMMAND_WORKFLOWS.includes(f)) continue;
+    if (config.adapters?.deploy !== 'pages' && PAGES_WORKFLOWS.includes(f)) continue; // T10d: an existing project never gets the Pages workflow
+    if (config.adapters?.deploy !== 'pages' && Object.hasOwn(PROFILE_WORKFLOWS, f)) continue; // T14e: the profile superset belongs to the BEGINNER template only (never a new file for an existing project)
+    if (config.adapters?.sessions !== 'codex' && CODEX_WORKFLOWS.includes(f)) continue;
+    if (config.adapters?.sessions !== 'agent-cli' && AGENT_CLI_WORKFLOWS.includes(f)) continue;
+    if (config.updates?.autoMerge !== 'on' && AUTOMERGE_WORKFLOWS.includes(f)) continue; // T74e: the auto-merge of the update pull request exists only when switched on
+    if (!config.files?.dispatch && DISPATCH_WORKFLOWS.includes(f)) continue;
+    if (dispatch !== undefined && !dispatch?.label?.canary && DISPATCH_WORKFLOWS.includes(f)) continue; // T6e: the canary producer throws without `dispatch.label.canary` - a fresh project has none, so it gets no daily failing run
+    if ((config.dispatch?.mode !== 'actions' || !config.files?.dispatch) && DISPATCH_ACTIONS_WORKFLOWS.includes(f)) continue; // T6c
+    if (!isChatTaskMode(config) && CHAT_TASK_WORKFLOWS.includes(f)) continue; // T50d: the instant ack exists only for the hourly chat task
+    if (!values) break;
+    const installedAs = TRAIN_FILE_NAMES[f] && trainKeys.ok ? trainKeys.names[TRAIN_FILE_NAMES[f]] : f;
+    const noCron = config.servers?.releaseTimer?.enabled === true && TIMER_CRON_WORKFLOWS.includes(f); // T4b: the server timer replaces the cron
+    const noTick = (isChatTaskMode(config) || isWorkerTrigger(config)) && DISPATCH_ACTIONS_WORKFLOWS.includes(f); // T50d: no scheduled tick for the chat task; T69g2: nor when the Worker starts it
+    const noOidc = DISPATCH_ACTIONS_WORKFLOWS.includes(f) && !hasCopilotRelay(config); // T71e2: `id-token: write` only with the Copilot relay
+    const shape = (text) => { const n = `workflows/${f}`; let t = noCron ? stripTimerCrons(text, n) : noTick ? stripTickCron(text, n) : text; if (noOidc) t = stripOidcRelay(t, n); return prepareSched(t, f, config, n); };
+    add(`.github/workflows/${installedAs}`, `workflows/${f}`, (text) => fillWorkflow(shape(text), values, `workflows/${f}`), join(templatesDir, 'workflows', f));
+  }
+  // T6e: the starter data files (deploy/*.json): part of the plan so the manifest fingerprints them; `sync` treats them as the project's own data (starter: true).
+  try { files.push(...renderStarter(config, { templatesDir, vars }), ...renderCodeRules(config, { templatesDir })); } catch (e) { errors.push(e.message); }
+  // T37 (#492): the reviewer's checklist (REVIEW.md) when the project names it (`files.reviewChecklist`); the starter list is the project's own file afterwards.
+  const review = reviewChecklistFile(context, lang, templatesDir);
+  if (review.file) files.push(review.file);
+  if (review.error) errors.push(review.error);
+  // The server templates of the Dispatcher: only when the project asks for them (`server` in the config, even `{}`); otherwise nothing changes.
+  if (config.server !== undefined) {
+    const server = renderServerTemplates(config, { templatesDir });
+    files.push(...server.files);
+    errors.push(...server.errors);
+  }
+  // The server templates of the self-hosted runners (T4a): only with `servers` in the config.
+  if (config.servers !== undefined) {
+    const runners = renderRunnerTemplates(config, { templatesDir });
+    files.push(...runners.files);
+    errors.push(...runners.errors);
+    // The release-train timer and the pulse probe (T4b): each only with its own section; both run the code of the Dispatcher snapshot.
+    for (const part of [renderTimerTemplates(config, { templatesDir }), renderPulseTemplates(config, { templatesDir })]) { files.push(...part.files); errors.push(...part.errors); }
+  }
+  return { files, missing, errors };
+}

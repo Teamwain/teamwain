@@ -1,0 +1,64 @@
+name: Dispatcher tick (without a server)
+
+# Caller of the teamwain reusable workflow `teamwain-lib-dispatch-tick.yml` (T6c, `dispatch.mode: actions`). Owns the triggers and `concurrency` (group `dispatch-tick`, one tick at a time, a started tick is never cancelled).
+# The cron is UTC and comes from `dispatch.actions.cron` (default every 15 minutes; every run costs Actions minutes - docs/servery.md has the estimate). Only the default branch (cron and a manual run from it).
+# `mode` (shadow / live) is read from `dispatch.actions.mode` of teamwain.config.json by the job itself. After a lost state the tick stays shadow until a person starts this workflow by hand with `confirm_state: true`.
+# The very FIRST run of the workflow (run number 1, no state ever saved) is a clean start and is trusted without that step (T50d). With `ai.mode: chat-task` the schedule above is not installed at all.
+
+on:
+  # TICK-CRON-BEGIN (T50d: dropped for `ai.mode: chat-task`, the hourly chat task picks the work itself, a scheduled tick would only burn minutes)
+  schedule:
+    - cron: '*/15 * * * *'
+  # TICK-CRON-END
+  workflow_dispatch:
+    inputs:
+      confirm_state:
+        description: "true = confirm that a lost / unclean state of the Dispatcher may be trusted again (first install: yes). Anything else = not confirmed, the tick stays shadow."
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: dispatch-tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    needs: gate
+    # T50g: with `ai.mode: chat-task` the tick does nothing (the hourly chat task picks the work); until `teamwain sync` drops the schedule it only costs the gate job
+    if: needs.gate.outputs.chat_task != 'true'
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      statuses: read
+      checks: read
+      actions: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-dispatch-tick.yml@v1.2.3
+    with:
+      repo: ${{ github.repository }}
+      runs-on-hosted: '"ubuntu-24.04"'
+      default-branch: main
+      dispatch-environment: 'teamwain-dispatch'
+      confirm-state: ${{ format('{0}', github.event_name == 'workflow_dispatch' && inputs.confirm_state || 'false') }}
+    secrets:
+      TEAMWAIN_DISPATCH_ENV: ${{ secrets.TEAMWAIN_DISPATCH_ENV }}
+      TEAMWAIN_DISPATCH_GITHUB_TOKEN: ${{ secrets.TEAMWAIN_DISPATCH_GITHUB_TOKEN }}
+
+  # T50g: the mode gate. A `--ci` installation cannot write workflows (the token of the job has no `workflows` permission), so the template carries this file for BOTH modes and the
+  # config decides at run time: `ai.mode` of teamwain.config.json on the default branch. A config that cannot be read counts as "not chat-task" (the classic behaviour).
+  gate:
+    runs-on: "ubuntu-24.04"
+    permissions:
+      contents: read
+    outputs:
+      chat_task: ${{ steps.mode.outputs.chat_task }}
+    steps:
+      - id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: main
+        run: |
+          mode=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/${GITHUB_REPOSITORY}/contents/teamwain.config.json?ref=${REF}" 2>/dev/null | jq -r '.ai.mode // ""' 2>/dev/null || true)
+          if [ "$mode" = "chat-task" ]; then echo "chat_task=true" >> "$GITHUB_OUTPUT"; else echo "chat_task=false" >> "$GITHUB_OUTPUT"; fi

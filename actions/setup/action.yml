@@ -1,0 +1,9 @@
+name: teamwain setup
+description: Node 22 for the teamwain scripts. Third-party action pinned to a full SHA.
+runs:
+  using: composite
+  steps:
+    # actions/setup-node v4.4.0
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22'

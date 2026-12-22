@@ -1,0 +1,40 @@
+// T84b (#811): the lock of the internal app and the company's list of people (templates/starter-app/web-internal, web-internal-people). OFFLINE, invented data.
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { STARTERS, createWorld } from './internal-helpers.mjs';
+import { SCENARIOS } from './internal-scenarios.mjs';
+
+const read = (rel) => readFileSync(join(STARTERS, rel), 'utf8');
+const code = (toml) => toml.split('\n').map((l) => l.replace(/\s*#.*$/, '')).filter(Boolean).join('\n');
+
+describe('internal app: behaviour', () => {
+  for (const [name, scenario] of Object.entries(SCENARIOS)) test(name, async () => scenario(await (await createWorld()).seed()));
+});
+
+describe('internal app: files', () => {
+  test('the lock runs before every file, previews are off, only public/ is served', () => {
+    const app = code(read('web-internal/wrangler.toml'));
+    assert.match(app, /^run_worker_first = true$/m);
+    assert.match(app, /^directory = "\.\/public"$/m);
+    assert.match(app, /^entrypoint = "PeopleList"$/m);
+    for (const file of ['web-internal/wrangler.toml', 'web-internal-people/wrangler.gate.toml', 'web-internal-people/wrangler.admin.toml']) assert.match(code(read(file)), /^preview_urls = false$/m, file);
+  });
+
+  test('the app has no way to change the list, the public Worker has no code that does', () => {
+    assert.doesNotMatch(code(read('web-internal/wrangler.toml')), /d1_databases/);
+    assert.match(read('web-internal-people/src/gate.mjs'), /^import \{ mayEnter \} from '\.\/people\.mjs';$/m);
+    assert.doesNotMatch(read('web-internal-people/src/admin.mjs'), /signing/);
+  });
+
+  test('shared files are the same in both folders; every language has the same texts', async () => {
+    for (const file of ['access-jwt.mjs', 'body.mjs', 'locked.mjs']) assert.equal(read(`web-internal/src/${file}`), read(`web-internal-people/src/${file}`), file);
+    const { TEXTS } = await import(pathToFileURL(join(STARTERS, 'web-internal-people/src/texts.mjs')).href);
+    assert.deepEqual(Object.keys(TEXTS), ['cs', 'en', 'de']);
+    for (const lang of ['en', 'de']) assert.deepEqual(Object.keys(TEXTS[lang]), Object.keys(TEXTS.cs), lang);
+    for (const dir of ['web-internal', 'web-internal-people']) assert.deepEqual(readdirSync(join(STARTERS, dir)).filter((f) => f.endsWith('.md')), ['README.cs.md', 'README.de.md', 'README.en.md']);
+    assert.ok(read('web-internal-people/README.cs.md').includes('Nepřišel kód? Požádej správce o přidání.'));
+  });
+});

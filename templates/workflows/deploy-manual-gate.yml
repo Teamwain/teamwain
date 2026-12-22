@@ -1,0 +1,52 @@
+name: Deploy manual gate
+
+# Caller of the teamwain reusable workflow `teamwain-lib-deploy-manual-gate.yml` (upstream manual gate workflow): the gate `check:full` and the stamp `brana/check-full` for ONE PR that the captain does not merge (for example a hotfix of
+# the captain's own path). Owns what a reusable workflow must not: the trigger (workflow_dispatch ONLY), the input, `run-name` and `concurrency`.
+#
+# It NEVER merges: the person merges after the stamp (the ruleset of the default branch asks for the stamp). The gate WAITS for the approval of the GitHub environment `__MANUAL_GATE_APPROVAL_ENVIRONMENT__` - set its required
+# reviewers in the repository settings (an environment that does not exist yet is created by GitHub WITHOUT reviewers: create it first; `teamwain doctor --online` checks it). The approver approves the head printed in the summary
+# of the job Guard (`<pr>-<sha12>`); a new push after that = no stamp. The optional input `expect` is that value: the run stops when the head is another one.
+# The file name starts with `deploy-` like the other callers of the deploy family (a project that binds a cloud identity by the name of the caller file keeps one rule); this workflow itself has NO cloud identity.
+# Its own concurrency group: two manual gates never run at once and the gate does not wait for the train or a deploy.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Number of the PR (digits only, no #)'
+        type: string
+        required: true
+      expect:
+        description: 'Optional: the approval target <pr>-<12 hex characters of the head> (the run stops when the head is another one)'
+        type: string
+        required: false
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: manual-gate
+  cancel-in-progress: false
+
+run-name: Manual gate PR #${{ inputs.pr }}
+
+jobs:
+  manual-gate:
+    # a called workflow may not ask for more than this job grants: the union of its jobs (guard: pull-requests read; stamp: statuses write, checks read); no id-token
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+      checks: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-deploy-manual-gate.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      gate-runs-on: '__RUNS_ON_GATE__'
+      approval-environment: '__MANUAL_GATE_APPROVAL_ENVIRONMENT__'
+      install-command: '__INSTALL_COMMAND__'
+      prepare-command: '__PREPARE_COMMAND__'
+      gate-node: '__GATE_NODE__'
+      pr: ${{ inputs.pr }}
+      expect: ${{ inputs.expect }}

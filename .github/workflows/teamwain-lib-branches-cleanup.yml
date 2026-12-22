@@ -1,0 +1,64 @@
+name: teamwain branches cleanup
+
+# Reusable workflow (workflow_call), port of upstream branches-cleanup.yml (VETVE-AUTO-1, #984): once a day it deletes the branches of merged PRs (a safeguard next to `delete_branch_on_merge`) and the branches of PRs closed without a merge / without
+# any PR (older than `workflows.branchesCleanup.minAgeH`): first it marks them with the tag `archiv/<name>`, then it deletes them. The tags `archiv/*` are never deleted.
+# Called from templates/workflows/branches-cleanup.yml, which owns the triggers (`schedule` = `workflows.branchesCleanup.cron`, `workflow_dispatch` with dry_run) and `concurrency` (group `branches-cleanup`).
+# Script: `core/ops/branches-cleanup.mjs` of the pinned teamwain ref (task `branches-cleanup`); the safeguards come from the config of the DEFAULT branch (the checkout below). Never: the default branch, a branch with an OPEN PR, a younger branch.
+# Runner: the control runner (runners.control; no PR code, only a checkout of the default branch). Token: contents: write (tag + delete of a branch) and pull-requests: read (GET /pulls in a private repository), nothing else. No secret.
+# A scheduled run is LIVE by design; a manual run is a dry run (only the plan in the run summary) unless the exact value `false`. Switch off: Actions > Branches cleanup > Disable workflow.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control); never runs PR code.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      dry-run:
+        description: "For workflow_dispatch: anything but the exact value 'false' = dry run (only the plan in the run summary, nothing is deleted). A schedule is live by design."
+        type: string
+        required: false
+        default: 'true'
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  cleanup:
+    name: Branches cleanup
+    # explicit events of the CALLER; a manual run only from the default branch
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Branches cleanup
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        with:
+          task: branches-cleanup
+          # fail closed: a manual run is a dry run unless the exact value false
+          args: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry-run != 'false') && '--dry-run' || '--ostre' }}

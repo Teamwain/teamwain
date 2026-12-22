@@ -1,0 +1,25 @@
+name: "Waitlist: hosted, team or existing app"
+description: "Tell us which branch interests you. No payment, no account data. Counts only, no prices or dates."
+title: "Waitlist: "
+labels:
+  - "waitlist"
+body:
+  - type: markdown
+    attributes:
+      value: "**Never paste a password, token or key here.** We only count interest; nothing is promised yet."
+  - type: dropdown
+    id: branch
+    attributes:
+      label: "Which branch are you interested in?"
+      options:
+        - "Hosted / Team"
+        - "Existing app"
+    validations:
+      required: true
+  - type: textarea
+    id: note
+    attributes:
+      label: "What would you use it for? (optional)"
+      description: "One or two sentences. Do not include personal data."
+    validations:
+      required: false

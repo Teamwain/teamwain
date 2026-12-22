@@ -1,0 +1,12 @@
+[Unit]
+Description=Factory - update of the Dispatcher every 15 min (:10, :25, :40, :55 @TIMEZONE@; outside the tick :03/:18/:33/:48)
+
+[Timer]
+OnCalendar=*-*-* *:10/15:00 @TIMEZONE@
+Persistent=false
+AccuracySec=1s
+RandomizedDelaySec=0
+Unit=@UNIT_PREFIX@-dispatch-update.service
+
+[Install]
+WantedBy=timers.target

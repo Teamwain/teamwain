@@ -1,0 +1,57 @@
+# Codemagic workflows for the Flutter starter (T16c, #399): an iPhone-simulator build without a Mac.
+# Start a build with `teamwain build start --workflow ios-simulator --ref <branch>` (the REST API ignores triggers in this file).
+# Docs checked 2026-12-15: https://docs.codemagic.io/yaml-code-signing/ios-simulator-builds/
+# NEVER write a key, certificate or password into this file or into the repository: signing keys live only in Codemagic.
+workflows:
+  ios-simulator:
+    name: iOS simulator build
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: 3.50.3 # same version as FLUTTER_VERSION in the app-build workflow (a test checks it)
+      xcode: latest
+      cocoapods: default
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+    scripts:
+      - name: Prepare the project
+        # the starter carries no ios/ folder: generate it only when it is missing (an existing one is never touched)
+        script: |
+          if [ ! -d ios ]; then flutter create --no-pub --platforms=ios .; fi
+      - name: Get packages
+        script: flutter pub get --enforce-lockfile
+      - name: Run tests
+        script: |
+          mkdir -p reports
+          flutter test --reporter expanded 2>&1 | tee reports/flutter-test.log
+          COUNT=$(grep -Ec '\+[0-9]+:' reports/flutter-test.log || true)
+          echo "test log lines: $COUNT"
+          if [ "$COUNT" -eq 0 ]; then echo "ERROR: 0 tests executed"; exit 1; fi
+      - name: Build iOS simulator app (no code signing)
+        script: flutter build ios --simulator --no-codesign
+    artifacts:
+      - build/ios/iphonesimulator/*.app
+
+  # ios-release is switched off on purpose: a signed build needs your Apple Developer account (paid, opened by a person).
+  # To turn it on: in Codemagic add the App Store Connect integration (Teams > Integrations), then remove the leading "# " below.
+  # The key stays in Codemagic; this file only names the integration.
+  # ios-release:
+  #   name: iOS release (signed)
+  #   max_build_duration: 90
+  #   instance_type: mac_mini_m2
+  #   integrations:
+  #     app_store_connect: <name of your integration in Codemagic>
+  #   environment:
+  #     flutter: 3.50.3
+  #     xcode: latest
+  #     ios_signing:
+  #       distribution_type: app_store
+  #       bundle_identifier: com.example.yourapp
+  #   scripts:
+  #     - name: Get packages
+  #       script: flutter pub get --enforce-lockfile
+  #     - name: Build signed ipa
+  #       script: flutter build ipa --release
+  #   artifacts:
+  #     - build/ios/ipa/*.ipa

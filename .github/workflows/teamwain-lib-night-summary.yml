@@ -1,0 +1,83 @@
+name: teamwain night-summary
+
+# Reusable workflow (workflow_call), port of upstream night-summary.yml: NOC-1 (P12): the night shift routines take tasks of risk A from the queue; this workflow sends ONE message in the morning (TG-1): how many tasks the night took, how many PRs wait for a review and which issues stayed without a PR (their running label is released after limits.stuckAfterHours). Nothing happened = no message.
+# Called from templates/workflows/night-summary.yml, which owns the triggers (two `schedule` crons because GitHub cron is UTC only and the project time zone changes time, `workflow_dispatch` with dry_run), `run-name` and
+# `concurrency` (group `night-summary`). The script lets through only the run that fell into the window of the project time zone; the second cron ends without work. A manual run only from the default branch.
+# Nothing here merges, deploys or pushes; it only reads the GitHub API and posts to the notification channel. The scripts are those of the pinned teamwain ref, the data of the project are the data of the
+# default branch (a checkout of it); no PR code runs. Secrets are NAMED secrets of the caller, read only by the step that sends the message; `secrets: inherit` nowhere. Without the notification secrets the summary
+# is only in the log and in the run summary.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control); never runs PR code.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      notify-environment:
+        description: GitHub environment of the notification secrets (names.notifyEnvironment).
+        type: string
+        required: true
+      dry-run:
+        description: "For workflow_dispatch: anything but the exact value 'false' = dry run (only a log and the run summary, nothing is sent). A schedule is live by design."
+        type: string
+        required: false
+        default: 'true'
+    secrets:
+      NOTIFY_BOT_TOKEN:
+        required: false
+      NOTIFY_CHAT_ID:
+        required: false
+      EVENT_HMAC:
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  summary:
+    name: Morning summary of the night
+    # explicit events of the CALLER; a manual run only from the default branch (the labels of the issues change only on the night work the night reserved itself: prompt:bezi -> released / prompt:review)
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      # AKCE-MINUTY-1 (#1143): reads runs and jobs to estimate the paid minutes (nothing more)
+      actions: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Summary of the night
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          # fail closed: a manual run is a dry run unless the exact value false
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run != 'false' && 'true' || 'false' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: night-summary

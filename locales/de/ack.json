@@ -1,0 +1,8 @@
+{
+  "at": "✓ Angenommen. Claude legt spätestens um {time} los.",
+  "within": "✓ Angenommen. Claude legt spätestens innerhalb einer Stunde los.",
+  "morning": "✓ Angenommen. Claude legt morgens um {time} los ({zone}).",
+  "zone.utc": "UTC",
+  "zone.yours": "deine Zeit",
+  "now": "Willst du es sofort? Öffne {url} und drücke bei der Aufgabe „Run now“."
+}

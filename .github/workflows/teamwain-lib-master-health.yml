@@ -1,0 +1,357 @@
+name: teamwain master health
+
+# Reusable workflow (workflow_call), port of upstream master-health.yml: the watcher of the default branch. After EVERY push to the default branch it runs the same full gate as the captain (`local-checks --full`,
+# NOT `--gate`: this is the default branch, no PR code) and reports a red result at once. Called from templates/workflows/master-health.yml, which owns the triggers (push of the default branch, workflow_dispatch),
+# `concurrency` (group `master-health`, cancel-in-progress: the last commit is enough, its tree contains all the previous ones) and the `paths-ignore` of commits that carry only the deploy records.
+# WHY (upstream, 12. 10. 2026): two PRs merged by hand collided semantically, the default branch was red and nobody knew until the captain fell on every PR.
+#
+# JOBS (separated like upstream):
+#   decide  CHECKFULL-DEDUP-1 (#914): a squash of ONE PR whose head tree (full tree SHA) is the tree of the pushed commit and whose head has the green stamp of the captain `brana/check-full` -> the gate
+#           skips check:full and runs only what is STRICTER on the default branch (Semgrep, dependency audit). Any doubt = the full gate (FAIL-SAFE). Read-only token; the script is the one of the pinned teamwain ref
+#           (a merged PR cannot change the skip rules by itself).
+#   gate    the runner of the checks (runners.gate; here only commits of the DEFAULT branch run - no PR code), `contents: read`, no secret, no token with write access. Checkout of the pushed commit, the project's install /
+#           prepare commands, the class of the commit (docs -> `--docs-only`), then check:full.
+#   report  the control runner, `contents: read` + `issues: write`, the only job with the notification secrets. NO project code: only the teamwain script of the pinned ref. Nothing is taken from the event payload (the author and the
+#           subject of the commit are asked from the API when red). Red -> notification + issue `master-red`; green and an open master-red -> close it; green without an issue -> nothing.
+#
+# Not carried over: the dependency cache (`actions/cache` without a SHA, product-specific paths; speed only), the sibling checkout of the app repository with DOCS_VERIFY_TOKEN, `vendor-core.mjs --prepare` (a script of
+# the product - the project passes it as `prepare-command`). The upstream switch "no CI_RUNS_ON variable = the gate does not run" is replaced by the project installing this template (runners.gate).
+# Nothing here deploys or changes IAM or secrets, and no secret is used beyond the notification ones.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control); never runs project code.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      gate-runs-on:
+        description: JSON of the runner label(s) of the checks (runners.gate); runs the checks of the default branch only.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      notify-environment:
+        description: GitHub environment of the notification secrets (names.notifyEnvironment).
+        type: string
+        required: true
+      install-command:
+        description: Dependency install command of the project (no secrets); empty = none.
+        type: string
+        required: false
+        default: 'npm ci --ignore-scripts --no-audit --no-fund'
+      prepare-command:
+        description: Optional project command run after the install and before the checks (e.g. build of a vendored package); empty = none.
+        type: string
+        required: false
+        default: ''
+    secrets:
+      NOTIFY_BOT_TOKEN:
+        required: false
+      NOTIFY_CHAT_ID:
+        required: false
+      EVENT_HMAC:
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  decide:
+    name: Was the tree already tested by the captain gate?
+    # A dispatch counts only from `github-actions[bot]` (after_merge after the captain / a batch, CI-KAPACITA-1 #2091); a manual run by a person = always the full gate (the script checks the actor again).
+    if: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]')) && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      statuses: read
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.skip.outputs.skip }}
+      gate_run: ${{ steps.skip.outputs.gate_run }}
+    steps:
+      # only the pushed commit (for teamwain.config.json); the decision uses the API, the script is the one of the pinned teamwain ref
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      # CI-KAPACITA-1 (#2091, upstream): a dispatch from after_merge after the captain / a batch has no `github.event.before`. THIS step finds the state before the batch ITSELF in the shell
+      # (`gh api`, no code from the repo; the code of github.sha is not run here): a first-parent walk from github.sha, max 8 commits, the end = the first commit whose PR does not carry a green
+      # `brana/check-full` stamp from github-actions[bot] with the same target_url as the tip. The skip script verifies `before` again (the same rules) and on a mismatch returns the full gate.
+      # An error = an empty BEFORE = the full gate.
+      - name: State before the batch (dispatch from after_merge, no code from the repo)
+        id: dispatchbefore
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          DEFAULT_BRANCH: ${{ inputs.default-branch }}
+        run: |
+          cur="$SHA"; url=""; before=""
+          for i in 1 2 3 4 5 6 7 8; do
+            parents=$(gh api "repos/$REPO/commits/$cur" --jq '[.parents[].sha] | join(" ")') || break
+            case "$parents" in *" "*|"") [ "$i" = 1 ] && break; before="$cur"; break;; esac
+            export CUR="$cur"
+            head=$(gh api "repos/$REPO/commits/$cur/pulls" --jq '[.[] | select(.merged_at != null and .merge_commit_sha == $ENV.CUR and .base.ref == $ENV.DEFAULT_BRANCH)] | if length == 1 then .[0] | .head | .sha else "" end' 2>/dev/null) || head=""
+            target=""
+            if printf '%s' "$head" | grep -Eq '^[0-9a-f]{40}$'; then
+              target=$(gh api "repos/$REPO/commits/$head/statuses?per_page=100" --jq '[.[] | select(.context == "brana/check-full")][0] | select(.state == "success" and .creator.login == "github-actions[bot]") | .target_url // ""' 2>/dev/null) || target=""
+            fi
+            if [ "$i" = 1 ]; then
+              [ -n "$target" ] || break
+              url="$target"
+            elif [ "$target" != "$url" ]; then
+              before="$cur"; break
+            fi
+            cur="$parents"
+          done
+          printf 'before=%s\n' "$before" >> "$GITHUB_OUTPUT"
+
+      # A manual run, an error or a failing job (continue-on-error) = the output skip is not `true` = the full gate as before (FAIL-SAFE).
+      - name: Decision (master-health-skip)
+        id: skip
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event_name == 'workflow_dispatch' && steps.dispatchbefore.outputs.before || github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+        with:
+          task: master-health-skip
+
+  gate:
+    name: Gate check:full (default branch)
+    needs: decide
+    # Only the default branch of this repository (a manual run from another branch would report "master-red" for foreign code). `!cancelled()`: runs also when `decide` was skipped (manual run) or failed - then the full gate.
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.gate-runs-on) }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      kind: ${{ steps.kind.outputs.kind == 'docs' && 'docs' || 'code' }}
+      # a skipped check:full (the tree was tested by the captain gate) -> the result of the binding security checks, so the report knows what failed
+      full: ${{ steps.res.outputs.full }}
+    steps:
+      # T24n (#816): own server only - a per-job TMPDIR under RUNNER_TEMP (emptied by the runner at the start and the end of each job) and an early
+      # warning when the disk is nearly full. Same two steps in every job that runs project code (scripts/workflows/__tests__/job-tmp.test.mjs).
+      - name: Job temp folder and free disk space (own runner)
+        id: twtmp
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          # A runner with a TMPDIR of its own (the JIT pool removes it itself) keeps it; an empty one, the shared /tmp and ~/tmp of the install script (core/server/simple-runner.mjs, nobody empties it) are replaced.
+          use=${TMPDIR:-/tmp}
+          make=
+          if [ "${use%/}" = /tmp ] || [ "${use%/}" = "${HOME:-}/tmp" ]; then
+            # Unix socket paths are limited to about 107 characters; a long RUNNER_TEMP keeps the TMPDIR of the runner.
+            if [ $((${#RUNNER_TEMP} + 8)) -le 70 ]; then use=$RUNNER_TEMP; make=1
+            else echo "::warning::RUNNER_TEMP is too long for a per-job TMPDIR; temporary files of this job are not removed."; fi
+          fi
+          [ -d "$use" ] || use=$RUNNER_TEMP
+          free_mb=$(df -Pm "$use" | awk 'NR==2 {print $4}') || true # an unknown value never stops the job
+          inodes=$(df -Pi "$use" | awk 'NR==2 {print ($2+0 > 0) ? $4 : "unlimited"}') || true
+          low() { [ "$free_mb" -lt "$1" ] || { [ "$inodes" != unlimited ] && [ "$inodes" -lt "$2" ]; }; } 2>/dev/null
+          advice="Delete old files of the runner user on the server (Teamwain docs/servery.md)."
+          if low 200 5000; then
+            echo "::error::The disk of this runner is full (free: $free_mb MB, $inodes inodes; needed: 200 MB, 5000 inodes). $advice Then run the job again."
+            exit 1
+          fi
+          if low 2048 100000; then echo "::warning::The disk of this runner is almost full (free: $free_mb MB, $inodes inodes). $advice"; fi
+          if [ -n "$make" ]; then
+            dir=$(mktemp -d "$RUNNER_TEMP/tXXXXXX")
+            chmod 0711 "$dir" # tests that switch to another user (sudo -u) must be able to pass through, as in /tmp
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      - name: Checkout of the pushed commit
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      # Class of the commit: the same classifier as the captain gate (fail closed = code), files since the state of the default branch before the push (github.event.before), for a manual run / an unavailable
+      # previous state since the parent. The base is validated here and handed to the classifier as a local ref, so no value of the event reaches an argument. A manual run = always the full gate (VLAK-DROBNE-1 (1)).
+      - name: Base of the classification
+        id: base
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            echo "classify=false" >> "$GITHUB_OUTPUT"
+            echo "### Commit class: \`code\` (manual run = always the full gate)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          BASE="$BEFORE"
+          if ! printf '%s' "$BASE" | grep -Eq '^[0-9a-f]{40}$' || printf '%s' "$BASE" | grep -Eq '^0{40}$' || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            BASE="HEAD~1"
+          fi
+          if SHA=$(git rev-parse --verify "$BASE^{commit}" 2>/dev/null) && git update-ref refs/teamwain/base "$SHA"; then
+            echo "classify=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "classify=false" >> "$GITHUB_OUTPUT"
+            echo "no base for the classification - the full gate"
+          fi
+
+      - name: Class of the commit (docs / code)
+        id: kind
+        if: ${{ steps.base.outputs.classify == 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        with:
+          task: gate-classify
+          args: --git refs/teamwain/base --github-output
+          allow-failure: 'true'
+
+      # Skipped -> only what is STRICTER than in the PR gate: Semgrep and the dependency audit are only warnings in the captain gate (a PR without a change of .semgrep/** and lockfiles),
+      # binding on the default branch. Seconds instead of the full suite.
+      - name: Binding security checks of the default branch (instead of check:full) - self-test of Semgrep
+        id: sec1
+        if: ${{ needs.decide.outputs.skip == 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          SEMGREP_STRICT: '1'
+        with:
+          task: semgrep-run
+          args: --self-test
+
+      - name: Binding security checks - Semgrep
+        id: sec2
+        if: ${{ needs.decide.outputs.skip == 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          SEMGREP_STRICT: '1'
+        with:
+          task: semgrep-run
+          args: --strict
+
+      - name: Binding security checks - self-test of the dependency audit
+        id: sec3
+        if: ${{ needs.decide.outputs.skip == 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        with:
+          task: deps-audit
+          args: --self-test
+
+      - name: Binding security checks - dependency audit
+        id: sec4
+        if: ${{ needs.decide.outputs.skip == 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        with:
+          task: deps-audit
+          args: --strict
+
+      - name: Diagnostics of the environment
+        run: |
+          node -v; npm -v; uname -m; df -h . | tail -1
+          nproc; free -m
+
+      # The commands are set by the caller template (the project), never by an event; they reach the shell through env only.
+      - name: Install the dependencies
+        if: ${{ needs.decide.outputs.skip != 'true' }}
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+          PREPARE_COMMAND: ${{ inputs.prepare-command }}
+        run: |
+          if [ -n "$INSTALL_COMMAND" ]; then bash -ec "$INSTALL_COMMAND"; fi
+          if [ -n "$PREPARE_COMMAND" ]; then bash -ec "$PREPARE_COMMAND"; fi
+
+      # `docs` -> without the function tests; otherwise the full check:full (FORCE_FULL = no stamp cache of the tree, it really runs). Semgrep on the default branch is binding explicitly (review #659).
+      # The argument is a literal chosen by an expression over the validated class, never a value of an output.
+      - name: check:full
+        id: full
+        if: ${{ needs.decide.outputs.skip != 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          FORCE_FULL: '1'
+          SEMGREP_STRICT: '1'
+        with:
+          task: local-checks
+          args: --full ${{ steps.kind.outputs.kind == 'docs' && '--docs-only' || '' }}
+
+      - name: Result of the gate
+        id: res
+        if: ${{ !cancelled() }}
+        env:
+          FULL: ${{ steps.full.outcome }}
+          SEC1: ${{ steps.sec1.outcome }}
+          SEC2: ${{ steps.sec2.outcome }}
+          SEC3: ${{ steps.sec3.outcome }}
+          SEC4: ${{ steps.sec4.outcome }}
+          GATE_RUN: ${{ needs.decide.outputs.gate_run }}
+        run: |
+          if [ "$FULL" != skipped ]; then out="$FULL"; else
+            out=skipped
+            for s in "$SEC1" "$SEC2" "$SEC3" "$SEC4"; do
+              case "$s" in failure|cancelled) out="$s"; break ;; success) out=success ;; esac
+            done
+            echo "### Tree tested by the captain gate $GATE_RUN - check:full is not run (CHECKFULL-DEDUP-1)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "full=$out" >> "$GITHUB_OUTPUT"
+      # T24n (#816): a step output cannot be overwritten by a later step; a failure here never turns green tests red.
+      - name: Remove the job temp folder (own runner)
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        env:
+          JOB_TMP: ${{ steps.twtmp.outputs.dir }}
+        run: |
+          # The step shell has -e: a file of another user makes chmod fail and must not stop the removal of the rest.
+          if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ] && [ ! -L "$JOB_TMP" ]; then
+            chmod -R u+rwX -- "$JOB_TMP" 2>/dev/null || true
+            rm -rf -- "$JOB_TMP" || echo "::warning::Some temporary files of this job could not be removed."
+          fi
+
+  report:
+    name: Report of the default branch gate
+    needs: gate
+    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      # No project code runs here: the checkout only gives the data of the project (teamwain.config.json), the script is the one of the pinned teamwain ref; no dependencies are installed.
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Report the result of the gate
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GATE_RESULT: ${{ needs.gate.result }}
+          FULL_OUTCOME: ${{ needs.gate.outputs.full }}
+          GATE_KIND: ${{ needs.gate.outputs.kind }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: master-health-report

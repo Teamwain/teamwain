@@ -1,0 +1,17 @@
+[Unit]
+Description=Release train - merge captain every hour at :@SLOT_MINUTE@ (@TIMEZONE@)
+
+[Timer]
+# The time zone is part of OnCalendar: the change of summer / winter time is handled by systemd, no two UTC times.
+# VLAK-HODINY-1 + VLAK-NOC-1 (#1151): hourly captain slots 00:..-23:.. ; release-timer-cli.mjs recognises the slot by time and does NOT dispatch an hourly slot while the window
+# or the merge of workflow PRs runs (HOURLY_BLOCKER_KEYS in core/ops/release-timer-config.mjs). At night the captain only merges (risk A without a tap).
+OnCalendar=*-*-* 00..23:@SLOT_MINUTE@:00 @TIMEZONE@
+# A missed run (the server was off) is NOT made up: the guard would drop it after the windows anyway; the backup is the event timer and the next slot.
+Persistent=false
+# The default accuracy of systemd is 1 minute; the window has a tolerance of -2 min only, hence one second.
+AccuracySec=1s
+RandomizedDelaySec=0
+Unit=@UNIT_PREFIX@-release-captain.service
+
+[Install]
+WantedBy=timers.target

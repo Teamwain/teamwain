@@ -1,0 +1,118 @@
+name: teamwain newfn request
+
+# Reusable workflow (workflow_call), port of the upstream release-newfn-request.yml (T2g4b3w / #123, DEPLOY-AUTO-3 #958 upstream). Not run on its own. The new functions according to the registry of the default branch (the optional
+# `newFunctions` function of the deploy adapter) -> a pending status `release-train/newfn-approval` on the SHA of the branch with an HMAC fingerprint and ONE message with the buttons "Deploy all / Reject" through the approve
+# adapter (`newfn-request --request`). The tap is written by the workflow `teamwain-lib-newfn-tap.yml`. Pattern: teamwain-b-request.yml (SHIP-B-1). The approval HMAC key is a secret of the workflows ENVIRONMENT (default branch only),
+# so the job `request` runs GitHub-hosted with that environment; PR code does not run here (the checkout is the default branch).
+#
+# Differences from upstream: the repository, the branch, the environment and the secret NAMES are inputs (project data); the message goes through the notify / approve ADAPTERS of the project (no fixed channel); the upstream
+# event hook (`FACTORY_EVENT_HMAC` of the product pulpit) is not ported - the optional secret EVENT_HMAC is passed on like in teamwain-b-request.yml, for the adapters that read it.
+# The captain calls it after its merges (job `newfn_request` of teamwain-captain-after.yml, T34 / #489) when the repository variable CAPTAIN_NEWFN_REQUEST=true; by hand through the template newfn-request.yml.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch).', type: string, required: true }
+      runs-on: { description: 'JSON of the control-runner label(s) (runners.control); the job `check` only (no secret, no environment).', type: string, required: false, default: '"ubuntu-24.04"' }
+      workflows-environment: { description: 'Environment of the approval HMAC key (names.environment).', type: string, required: true }
+    secrets:
+      # the first one belongs to the workflows ENVIRONMENT (in a job with an environment the environment secret wins)
+      APPROVAL_HMAC_KEY: { required: false }
+      NOTIFY_BOT_TOKEN: { required: false }
+      EVENT_HMAC: { required: false }
+      NOTIFY_CHAT_ID: { required: false }
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GUARD_REPO: ${{ inputs.repo }}
+  GUARD_REF: refs/heads/${{ inputs.default-branch }}
+
+jobs:
+  # AKCE-MINUTY-1 upstream (#1143): the check beforehand on the control runner - no secret, no environment, a read of the default branch only. The hosted job `request` (the environment, the HMAC key) starts only when the
+  # registry has some new function; an empty list = no paid minute. A failed check = has=true (fail safe: the job `request` decides itself).
+  check:
+    name: Are there new functions?
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      has: ${{ steps.c.outputs.has }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: New functions according to the registry of the default branch
+        id: names
+        continue-on-error: true
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        with:
+          task: newfn-request
+          args: --names-at HEAD
+          stdout-file: names.txt
+
+      - name: Decide
+        id: c
+        env:
+          NAMES_OUTCOME: ${{ steps.names.outcome }}
+        run: |
+          echo "has=true" >> "$GITHUB_OUTPUT"
+          if [ "$NAMES_OUTCOME" != success ]; then echo "The check failed - has=true (fail safe)."; exit 0; fi
+          names=$(cat names.txt)
+          if [ "$names" = "(žádné)" ] || [ -z "$names" ]; then echo "has=false" >> "$GITHUB_OUTPUT"; echo "New functions: none - the request does not start."; else echo "New functions: $names"; fi
+
+  request:
+    name: Request for the tap (notification)
+    needs: check
+    if: ${{ needs.check.outputs.has != 'false' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    environment: ${{ inputs.workflows-environment }}
+    # GitHub-hosted (NOT the control runner): a job with an environment and the HMAC key must not run on a shared server.
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # the pending status of the request on the SHA of the branch
+      statuses: write
+      # the list of the runs of the tap workflow (a running / waiting tap = no new request)
+      actions: read
+    steps:
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The request only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      # The fresh default branch (after the merges of the captain). The full history: the list of a settled request is counted from git at its SHA (dedup, review #986 upstream).
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Request for the tap on the new functions
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: newfn-request
+          args: --request

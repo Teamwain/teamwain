@@ -1,0 +1,465 @@
+name: teamwain captain after
+
+# Reusable workflow (workflow_call), port of upstream release-captain-after.yml: the second half of the captain (limit 350 lines per file). Slots 1-8, the workflows path,
+# b_request, after_merge and report. Called ONLY by teamwain-lib-captain.yml (job `after`); the guard / plan outputs arrive as inputs and the condition
+# `needs.plan.result == 'success'` is held by the calling job. Triggers, run-name and concurrency belong to the caller template.
+# The job `batch` (teamwain-batch.yml, CAPTAIN_BATCH, T2g3a #80) is the batch gate: with `inputs.batch == 'true'` (output of the plan, never the repository variable here) no slot runs
+# and the batch posts its own summary; without it no batch job runs and the behaviour is the serial flow as before.
+# newfn_request (T34 / #489): ONE request for the tap on new functions (Firebase deploy adapter only), after the merges. Switched on by the repository variable CAPTAIN_NEWFN_REQUEST=true (exact value; the captain reads it and passes `newfn-request`).
+# Secrets: `secrets: inherit` into ship-one / b-request as upstream (POUCENI(#1134)). The approval HMAC key and the workflows token are read only by the jobs with the
+# workflows environment in teamwain-ship-one.yml (verify, prepare_wf, await_wf) and in teamwain-b-request.yml; the gate never gets them.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the other GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo: { type: string, required: true }
+      default-branch: { type: string, required: true }
+      runs-on: { type: string, required: false, default: '"ubuntu-24.04"' }
+      gate-runs-on: { type: string, required: false, default: '"ubuntu-24.04"' }
+      workflows-environment: { type: string, required: true }
+      notify-environment: { type: string, required: true }
+      install-command: { type: string, required: false, default: 'npm ci --ignore-scripts --no-audit --no-fund' }
+      prepare-command: { type: string, required: false, default: '' }
+      gate-node: { type: string, required: false, default: '' }
+      # outputs of the job guard
+      dry: { type: string, required: true }
+      window: { type: string, required: true }
+      target: { type: string, required: false, default: '' }
+      tap: { type: string, required: false, default: '' }
+      # outputs of the job plan
+      order: { type: string, required: true }
+      deferred: { type: string, required: false, default: '[]' }
+      workflows: { type: string, required: false, default: '[]' }
+      risk: { type: string, required: false, default: '{}' }
+      riskb: { type: string, required: false, default: '[]' }
+      titles: { type: string, required: false, default: '{}' }
+      # DLUH-126: the real batch mode from the plan (captain-plan -> batchForRun), not the repository variable directly
+      batch: { type: string, required: false, default: 'false' }
+      # T34 (#489): the switch of the new-function request, read from the repository variable by the CAPTAIN (this file reads no variable)
+      newfn-request: { type: string, required: false, default: 'false' }
+    secrets:
+      DOCS_VERIFY_TOKEN: { required: false }
+      NOTIFY_BOT_TOKEN: { required: false }
+      NOTIFY_CHAT_ID: { required: false }
+      EVENT_HMAC: { required: false }
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  slot1:
+    name: PR no. 1 in order
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[0] != null && inputs.batch != 'true' }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.4.0
+    with:
+      pr: ${{ fromJSON(inputs.order)[0] }}
+      slot: 1
+      risk: ${{ inputs.risk }}
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      runs-on: ${{ inputs.runs-on }}
+      runs-on-light: ${{ inputs.runs-on-light }}
+      runs-on-hosted: ${{ inputs.runs-on-hosted }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      workflows-environment: ${{ inputs.workflows-environment }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+    secrets: inherit
+    # statuses/checks: the gate stamp (job finish) and the approval request (await_wf); actions: route of the workflows path, write only for the veto dispatch in await_wf (#1267).
+    # The workflows-path jobs are skipped in a slot, but the permissions are verified in advance.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+      statuses: write
+      checks: read
+
+  slot2:
+    name: PR no. 2 in order
+    needs: [slot1]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[1] != null && inputs.batch != 'true' }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.4.0
+    with:
+      pr: ${{ fromJSON(inputs.order)[1] }}
+      slot: 2
+      risk: ${{ inputs.risk }}
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      runs-on: ${{ inputs.runs-on }}
+      runs-on-light: ${{ inputs.runs-on-light }}
+      runs-on-hosted: ${{ inputs.runs-on-hosted }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      workflows-environment: ${{ inputs.workflows-environment }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+      statuses: write
+      checks: read
+
+  slot3:
+    name: PR no. 3 in order
+    needs: [slot2]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[2] != null && inputs.batch != 'true' }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.4.0
+    with:
+      pr: ${{ fromJSON(inputs.order)[2] }}
+      slot: 3
+      risk: ${{ inputs.risk }}
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      runs-on: ${{ inputs.runs-on }}
+      runs-on-light: ${{ inputs.runs-on-light }}
+      runs-on-hosted: ${{ inputs.runs-on-hosted }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      workflows-environment: ${{ inputs.workflows-environment }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+      statuses: write
+      checks: read
+
+  slot4:
+    name: PR no. 4 in order
+    needs: [slot3]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[3] != null && inputs.batch != 'true' }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.4.0
+    with:
+      pr: ${{ fromJSON(inputs.order)[3] }}
+      slot: 4
+      risk: ${{ inputs.risk }}
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      runs-on: ${{ inputs.runs-on }}
+      runs-on-light: ${{ inputs.runs-on-light }}
+      runs-on-hosted: ${{ inputs.runs-on-hosted }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      workflows-environment: ${{ inputs.workflows-environment }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+      statuses: write
+      checks: read
+
+  slot5:
+    name: PR no. 5 in order
+    needs: [slot4]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[4] != null && inputs.batch != 'true' }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.4.0
+    with:
+      pr: ${{ fromJSON(inputs.order)[4] }}
+      slot: 5
+      risk: ${{ inputs.risk }}
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      runs-on: ${{ inputs.runs-on }}
+      runs-on-light: ${{ inputs.runs-on-light }}
+      runs-on-hosted: ${{ inputs.runs-on-hosted }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      workflows-environment: ${{ inputs.workflows-environment }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+      statuses: write
+      checks: read
+
+  slot6:
+    name: PR no. 6 in order
+    needs: [slot5]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[5] != null && inputs.batch != 'true' }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.4.0
+    with:
+      pr: ${{ fromJSON(inputs.order)[5] }}
+      slot: 6
+      risk: ${{ inputs.risk }}
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      runs-on: ${{ inputs.runs-on }}
+      runs-on-light: ${{ inputs.runs-on-light }}
+      runs-on-hosted: ${{ inputs.runs-on-hosted }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      workflows-environment: ${{ inputs.workflows-environment }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+      statuses: write
+      checks: read
+
+  slot7:
+    name: PR no. 7 in order
+    needs: [slot6]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[6] != null && inputs.batch != 'true' }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.4.0
+    with:
+      pr: ${{ fromJSON(inputs.order)[6] }}
+      slot: 7
+      risk: ${{ inputs.risk }}
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      runs-on: ${{ inputs.runs-on }}
+      runs-on-light: ${{ inputs.runs-on-light }}
+      runs-on-hosted: ${{ inputs.runs-on-hosted }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      workflows-environment: ${{ inputs.workflows-environment }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+      statuses: write
+      checks: read
+
+  slot8:
+    name: PR no. 8 in order
+    needs: [slot7]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[7] != null && inputs.batch != 'true' }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.4.0
+    with:
+      pr: ${{ fromJSON(inputs.order)[7] }}
+      slot: 8
+      risk: ${{ inputs.risk }}
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      runs-on: ${{ inputs.runs-on }}
+      runs-on-light: ${{ inputs.runs-on-light }}
+      runs-on-hosted: ${{ inputs.runs-on-hosted }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      workflows-environment: ${{ inputs.workflows-environment }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+      statuses: write
+      checks: read
+
+  # CAPTAIN-WF-1: a PR changing workflows - after the slots (master already holds the merged PRs). Gate as for a slot, then the approval request (await_wf).
+  # The merge is a separate run of the ship-workflows workflow after the approval (T2g2b #83), nothing waits here.
+  workflows:
+    name: PR changing workflows (gate + approval)
+    # AD: waits for the job `batch` too (skipped without CAPTAIN_BATCH, then nothing changes): a PR with workflows is verified only over the default branch after the batch merged.
+    needs: [slot1, slot2, slot3, slot4, slot5, slot6, slot7, slot8, batch]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.workflows || '[]')[0] != null && (inputs.window != 'hourly' || inputs.tap == 'true') }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.4.0
+    with:
+      pr: ${{ fromJSON(inputs.workflows)[0] }}
+      risk: ${{ inputs.risk }}
+      workflows: true
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      runs-on: ${{ inputs.runs-on }}
+      runs-on-light: ${{ inputs.runs-on-light }}
+      runs-on-hosted: ${{ inputs.runs-on-hosted }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      workflows-environment: ${{ inputs.workflows-environment }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      # route: GET of the workflows environment and its branch list
+      actions: write
+      # finish / await_wf: the gate stamp and the commit status of the approval request; checks: Docs Verify on the head
+      statuses: write
+      checks: read
+
+  # SHIP-B-1: ONE message with buttons for all PRs of risk B waiting for approval. SHIP-B-SLOTY-1: whether the run asks is decided by the guard (output `tap`).
+  # The HMAC key and the environment are held by teamwain-b-request.yml only (not this file).
+  b_request:
+    name: Request for approval (risk B)
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && inputs.tap == 'true' && fromJSON(inputs.riskb || '[]')[0] != null }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-b-request.yml@v0.4.0
+    with:
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      workflows-environment: ${{ inputs.workflows-environment }}
+      riskb: ${{ inputs.riskb }}
+      risk: ${{ inputs.risk }}
+    secrets: inherit
+    permissions:
+      contents: read
+      # GET of the workflows environment and its branch list
+      actions: read
+      # the pending status of the request on the PR head
+      statuses: write
+      pull-requests: read
+      issues: read
+
+  # T34 (#489, upstream DEPLOY-AUTO-3 #958): ONE request for the tap on the batch of new functions, after the merges (needs after_merge = after the slots and the batch, so it also catches a PR with a new function merged
+  # in this very run). Only for projects with the Firebase deploy adapter: the repository variable CAPTAIN_NEWFN_REQUEST=true, passed as `inputs.newfn-request` (no variable = no job = no behaviour change for the others). The called workflow sends nothing
+  # when the registry has no new function (job `check`) and nothing twice for a list that still waits or was settled (`requestApproval`: live request / covered list). The approval key and the environment are held by
+  # teamwain-lib-newfn-request.yml only (not this file); the tap and the deploy stay as they were (HMAC, list from git, environment with approvers). The captain summary does not wait for this job.
+  newfn_request:
+    name: Request for the tap (new functions)
+    needs: [after_merge]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && inputs.newfn-request == 'true' }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-newfn-request.yml@v0.4.0
+    with:
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      runs-on: ${{ inputs.runs-on }}
+      runs-on-light: ${{ inputs.runs-on-light }}
+      workflows-environment: ${{ inputs.workflows-environment }}
+    secrets: inherit
+    permissions:
+      contents: read
+      # the pending status of the request on the SHA of the default branch
+      statuses: write
+      # the list of the runs of the tap workflow (dedup of the request)
+      actions: read
+
+  # AD: THE BATCH GATE. Only with inputs.batch == 'true' (output of the plan: false without CAPTAIN_BATCH or with a PR whose workflow comes from the default branch -> the slots above run one
+  # PR at a time and this job is skipped). ONE check:full for the whole batch instead of one per PR; the invariant "default branch = the tested tree", bisecting when red. Flow: teamwain-batch.yml.
+  batch:
+    name: Batch gate (CAPTAIN_BATCH)
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && inputs.batch == 'true' && fromJSON(inputs.order)[0] != null }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-batch.yml@v0.4.0
+    with:
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      runs-on: ${{ inputs.runs-on }}
+      runs-on-light: ${{ inputs.runs-on-light }}
+      runs-on-hosted: ${{ inputs.runs-on-hosted }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      workflows-environment: ${{ inputs.workflows-environment }}
+      notify-environment: ${{ inputs.notify-environment }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+      order: ${{ inputs.order }}
+      window: ${{ inputs.window }}
+      deferred: ${{ inputs.deferred }}
+      risk: ${{ inputs.risk }}
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      statuses: write
+      checks: read
+      # DLUH-131 (#1219): the called teamwain-batch.yml (job finish) reads the jobs of the run; a called workflow must not ask for more than the caller.
+      actions: read
+
+  # VLAK-PUSH-1: a merge by `github.token` does not start `on: push` workflows (POUCENI(#567)), so after a merge the checks of the default branch are started by a manual
+  # dispatch (`workflow_dispatch` is allowed for GITHUB_TOKEN). Once per run, only when something merged; a dispatch error is a warning in the summary, it does not fail the captain.
+  after_merge:
+    name: After merge (default-branch checks)
+    needs: [slot1, slot2, slot3, slot4, slot5, slot6, slot7, slot8, workflows, batch]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      dispatched: ${{ steps.a.outputs.dispatched }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch only
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Start default-branch checks
+        id: a
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs.*.outputs.result) }}
+          BATCH_RESULT: ${{ needs.batch.result }}
+          DRY: ${{ inputs.dry }}
+          # KAPITAN-PLOVOUCI: continuation after the cap (deferred PRs with a cap, plan order to find out what merged)
+          DEFERRED: ${{ inputs.deferred }}
+          PLAN_ORDER: ${{ inputs.order }}
+        with:
+          task: after-merge
+          args: --github-output
+
+  report:
+    name: Summary (notification)
+    needs: [slot1, slot2, slot3, slot4, slot5, slot6, slot7, slot8, workflows]
+    # AD: in the batch mode (live) the summary is posted by teamwain-batch.yml itself; a dry run is reported by this job as before.
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && (inputs.batch != 'true' || inputs.dry == 'true') }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch only
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Captain summary
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          # Port fix (review PR #86): loadTrainContext verifies the repo and default branch through the API (no token = the report fails).
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs.*.outputs.result) }}
+          DEFERRED: ${{ inputs.deferred }}
+          PLAN_ORDER: ${{ inputs.order }}
+          PLAN_WORKFLOWS: ${{ inputs.workflows }}
+          PLAN_RISK: ${{ inputs.risk }}
+          PLAN_TITLES: ${{ inputs.titles }}
+          DRY: ${{ inputs.dry }}
+          WINDOW: ${{ inputs.window }}
+          TARGET: ${{ inputs.target }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: captain-report
+          args: --window ${{ inputs.window }} ${{ inputs.target != '' && format('--target {0}', inputs.target) || '' }} ${{ inputs.dry == 'true' && '--dry-run' || '' }}

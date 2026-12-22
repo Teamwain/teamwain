@@ -1,0 +1,73 @@
+name: PR preview cleanup
+
+# T52b (#587): takes the preview of a pull request off the site. STANDALONE caller (only the GITHUB_TOKEN of the run, no secret), rendered with `adapters.deploy: pages` next to pr-preview.yml.
+#   - a pull request is CLOSED (merged or not): `pr-<N>/` is deleted from the orphan branch `teamwain-previews`;
+#   - weekly (and by hand): every `pr-<N>/` whose pull request is not open is deleted (a missed event, a PR closed while a build was running). The list of open PRs is read BEFORE anything is deleted:
+#     a failed or cut-off list deletes nothing.
+# When the branch changed, the Pages deploy is started again (`workflow_dispatch` of deploy-pages.yml on the DEFAULT branch), so the preview disappears from the site as well.
+# `cleanup` is the ONLY job with `contents: write`; `redeploy` has only `actions: write`. No project code runs, nothing is checked out. A fork PR never gets this (the guard is on every job).
+# Same concurrency group as pr-preview.yml: a closed PR cancels its own unfinished build / publish, so a late publish cannot bring the folder back.
+
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pr-preview-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: true
+
+jobs:
+  cleanup:
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.remove.outputs.changed || steps.sweep.outputs.changed }}
+    steps:
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Remove the preview of the closed pull request
+        id: remove
+        if: github.event_name == 'pull_request'
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: pr-preview
+          args: --which=remove --number=${{ github.event.pull_request.number }} --github-output
+
+      - name: Sweep the previews of pull requests that are not open
+        id: sweep
+        if: github.event_name != 'pull_request'
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: pr-preview
+          args: --which=sweep --github-output
+
+  redeploy:
+    needs: cleanup
+    if: ${{ needs.cleanup.outputs.changed == 'true' && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Start the Pages deploy (the default branch, without the removed previews)
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: pr-preview
+          args: --which=dispatch --ref=__DEFAULT_BRANCH__

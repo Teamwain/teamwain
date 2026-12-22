@@ -1,0 +1,71 @@
+name: Default branch watcher (check:full after every merge)
+
+# Caller of the teamwain reusable workflow `teamwain-lib-master-health.yml` (upstream master-health.yml). After EVERY push to the default branch it runs the full gate (not `--gate`: no PR code) and reports red at once.
+# Owns the triggers and `concurrency` (group `master-health`, cancel-in-progress: the last commit is enough, its tree contains all the previous ones). Commits that carry only the deploy records are skipped by `paths-ignore`:
+# GitHub does not start a workflow when EVERY changed file of the push matches a pattern, so it costs no minute and does not cancel the run of the previous commit. A project with `adapters.deploy: none` has no records:
+# `teamwain init` removes the `paths-ignore` block. The captain does NOT wait for this watcher.
+
+on:
+  push:
+    branches: [__DEFAULT_BRANCH__]
+    paths-ignore:
+      - '__FINGERPRINTS_DIR__/**'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: master-health
+  cancel-in-progress: true
+
+jobs:
+  installed:
+    # install gate (T28a, #465): a repository fresh from the template has no `teamwain.config.json` yet (the bootstrap writes it) and no package.json, so the gate would fail on `npm ci` and report a false "default branch is red".
+    # Without the config this job says so (a notice) and `health` is skipped: the run is green, no issue is opened. The check reads only the file name of the pushed commit, no project code runs.
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      'on': ${{ steps.gate.outputs.on }}
+    steps:
+      # actions/checkout v5.0.1 - only the config file of the pushed commit, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - name: Install gate
+        id: gate
+        shell: bash
+        run: |
+          if [ -f teamwain.config.json ]; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::teamwain is not installed here yet (no teamwain.config.json): the default branch watcher has nothing to check. The run stays green."
+          fi
+
+  health:
+    needs: installed
+    if: ${{ needs.installed.outputs.on == 'true' }}
+    # a called workflow may not ask for more than this job grants: the union of its jobs (decide, gate, report)
+    permissions:
+      contents: read
+      statuses: read
+      pull-requests: read
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-master-health.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      gate-runs-on: '__RUNS_ON_GATE__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      install-command: '__INSTALL_COMMAND__'
+      prepare-command: '__PREPARE_COMMAND__'
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}

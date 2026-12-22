@@ -1,0 +1,9 @@
+{
+  "name": "teamwain setup",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/github-cli@sha256:bd7ab48a832228f633239277552c30b353867fef2e5b037e064b4e64f0b843f2": {}
+  },
+  "postCreateCommand": "npm ci --ignore-scripts",
+  "postAttachCommand": "node scripts/setup/codespace-start.mjs"
+}

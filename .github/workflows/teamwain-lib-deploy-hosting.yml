@@ -1,0 +1,402 @@
+name: teamwain deploy hosting
+
+# Reusable workflow (workflow_call), port of the upstream hosting deploy workflow (T2g4b2 / #104): Firebase Hosting deploy from a deploy runner through Workload Identity Federation - no service account key,
+# no repository secret (the notification secrets of the job `notify` are the only secrets, as upstream). Called from templates/workflows/deploy-hosting.yml, which owns the trigger (workflow_dispatch ONLY),
+# the inputs, `run-name` and `concurrency` (group `deploy`, the group the functions deploy, the window and the hotfix use; a group in the callee AND the caller would block the run).
+# The deploy adapter dispatches it after the functions deploy (job `after` of teamwain-lib-deploy-functions.yml): `sites` = the release-train ids of the changed hostings (joined by a comma), `origin`, `sha`.
+#
+# WHY THE CALLER FILE IS NAMED `deploy-*.yml`: the WIF provider of the project may let in only a `workflow_ref` that starts with `.github/workflows/deploy-` (+ the default branch + the event workflow_dispatch).
+# For a reusable workflow the claim `workflow_ref` is the CALLER, so the template must stay `deploy-hosting.yml`. The guards below (event, repository, default branch) only fail fast and clearly; the boundary is the WIF condition.
+#
+# Differences from upstream (everything else is 1:1 - the order of the jobs and steps, the retries, the fail-closed switches):
+#  * Generalised: the sites are PROJECT DATA (`adapterOptions.deploy-firebase.hostingTargets`: target -> directory, optionally the hosting site id); the workflow takes the selection from the input `sites` (empty = every target).
+#    Project id, WIF provider, deployer account, runners, environment, install / build commands come from INPUTS (the caller template fills them from teamwain.config.json). Upstream had `admin` / `web` and the site ids in the YAML.
+#  * The firebase config of the selected targets is written by the task `hosting-config` (upstream: an inline node script); the install runs once per target directory (upstream: `npm --prefix admin|web ci`).
+#  * Install with NPM_CONFIG_IGNORE_SCRIPTS (upstream `--ignore-scripts` inside the command): the project's own install command is safe whatever it contains (`id-token` exposes the OIDC endpoint to every step).
+#  * #2002 (the input `sha`): an ancestor of the default branch, from the window / a hotfix, and at most `max-behind` commits behind the head (upstream: 50, fixed).
+#  * TOKEN (decision of Chat, 9. 12. 2026): the login asks for `token_format: access_token`; the token goes ONLY into the `env` of the steps that read it (GCP_ACCESS_TOKEN) and is masked. The credentials file stays for the firebase CLI as upstream.
+#  * ADDED to upstream (the issue asks for it): a read-only report `rules-drift` (live Firestore / Storage rules and indexes vs the default branch) after the deploy; it never deploys and never fails the run (upstream: the window reports it).
+#  * NOT here: the product variables of the upstream workflow (the PUBLIC_* client config, PUBLIC_DEV_BYPASS_AUTH / PUBLIC_USE_EMULATORS, ASTRO_TELEMETRY_DISABLED) - they are the product's; the project puts them into its build command
+#    or the repository variables of its own build. The notification goes through the notify adapter (job `notify` -> `hosting-notify`); the upstream event hook (`factory-events`) is not ported (a pulpit of the product). `smoke-web` checks the addresses of ONE hosting id
+#    (`smoke-site`, empty = no smoke) from the release-train data; upstream had the web only.
+#
+# Security: `permissions: {}` on the workflow, minimal per job (never more than upstream); WIF (`id-token: write`) only in the job that deploys; no PR code runs (the workflow runs from the default branch or from a commit
+# that is an ancestor of it); every input is validated before use and reaches a script through `env`, never `${{ inputs.* }}` inside `run:`; the logs of firebase go through `filter-debug-log`.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control); runs no PR code and has no cloud identity.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      runs-on-deploy:
+        description: JSON of the deploy-runner label(s) (runners.deploy); the job with the cloud identity. Should be an ephemeral runner, a label guards nothing.
+        type: string
+        required: true
+      notify-environment:
+        description: GitHub environment of the notification secrets (names.notifyEnvironment); used by the job `notify` only.
+        type: string
+        required: true
+      project-id:
+        description: Cloud project id (adapterOptions.deploy-firebase.projectId).
+        type: string
+        required: true
+      wif-provider:
+        description: 'Full name of the Workload Identity provider (projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>).'
+        type: string
+        required: true
+      deployer-sa:
+        description: E-mail of the deployer service account the WIF provider lets impersonate.
+        type: string
+        required: true
+      install-command:
+        description: Dependency install command of ONE target directory (runs in it, with NPM_CONFIG_IGNORE_SCRIPTS=true).
+        type: string
+        required: false
+        default: 'npm ci --ignore-scripts --no-audit --no-fund'
+      build-command:
+        description: 'Optional build command run in each target directory before the deploy. Empty = the build is the `predeploy` of the firebase config (upstream behaviour).'
+        type: string
+        required: false
+        default: ''
+      node-options:
+        description: 'Optional NODE_OPTIONS of the jobs (for example --dns-result-order=ipv4first on a server without IPv6).'
+        type: string
+        required: false
+        default: ''
+      sites:
+        description: 'Hosting targets to deploy (the keys of adapterOptions.deploy-firebase.hostingTargets, comma separated). Empty = every target.'
+        type: string
+        required: false
+        default: ''
+      smoke-site:
+        description: 'The release-train hosting id whose `smoke` addresses are checked after a real deploy (when that site was deployed). Empty = no smoke job.'
+        type: string
+        required: false
+        default: ''
+      origin:
+        description: 'Who started the run: manual | window | hotfix (window / hotfix: the job `notify` sends the result).'
+        type: string
+        required: false
+        default: manual
+      sha:
+        description: 'Commit to deploy (40 hex, an ancestor of the default branch, from the window / a hotfix); empty = the head of the default branch (#1774, #2002).'
+        type: string
+        required: false
+        default: ''
+      max-behind:
+        description: 'A `sha` may be at most this many commits behind the head of the default branch (#2002; an older version is the rollback workflow).'
+        type: string
+        required: false
+        default: '50'
+      dry-run:
+        description: "A real deploy ONLY with the exact value 'false'; anything else = a dry run (firebase deploy --dry-run: the build and the permission check, nothing is uploaded)."
+        type: string
+        required: false
+        default: 'true'
+    secrets:
+      NOTIFY_BOT_TOKEN:
+        required: false
+      NOTIFY_CHAT_ID:
+        required: false
+
+# Nothing at the workflow level; every job asks for what it needs (a new job without its own block gets nothing).
+permissions: {}
+
+# `bash` = `bash --noprofile --norc -eo pipefail {0}` for every `run` step (`cmd | tee` must not swallow the failure of `cmd`).
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Inputs reach the scripts through env (never `${{ }}` inside `run`); the values are validated in the step "Check the inputs". The dry-run switch fails closed: a real deploy only for the exact 'false'.
+  IN_SITES: ${{ inputs.sites }}
+  IN_ORIGIN: ${{ inputs.origin }}
+  IN_SHA: ${{ inputs.sha }}
+  IN_MAX_BEHIND: ${{ inputs.max-behind }}
+  IN_DRY_RUN: ${{ inputs.dry-run == 'false' && 'false' || 'true' }}
+  GUARD_REPO: ${{ inputs.repo }}
+  GUARD_REF: refs/heads/${{ inputs.default-branch }}
+  NODE_OPTIONS: ${{ inputs.node-options }}
+
+jobs:
+  # The deploy job: config of the targets, install, build, deploy (dry run by default), the report of the rules. It does NOT write to the repository (contents: read).
+  deploy:
+    name: Hosting deploy
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-deploy) }}
+    # 45 as upstream: the build of a web reads the data store and uploads thousands of pages.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      drift: ${{ steps.drift.outputs.drift }}
+    steps:
+      # FIRST step: nothing else (not even a checkout) runs outside the default branch of this repository.
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::Deploy is allowed only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      - name: Check the inputs
+        env:
+          IN_PROJECT: ${{ inputs.project-id }}
+          IN_WIF: ${{ inputs.wif-provider }}
+          IN_SA: ${{ inputs.deployer-sa }}
+          IN_NODE_OPTIONS: ${{ inputs.node-options }}
+        run: |
+          fail() { echo "::error::Invalid input: $1"; exit 1; }
+          [[ "$IN_SITES" =~ ^[a-z0-9,-]{0,400}$ ]] || fail "sites (target names separated by commas)"
+          [[ "$IN_ORIGIN" =~ ^(manual|window|hotfix)$ ]] || fail "origin (manual | window | hotfix)"
+          [[ "$IN_SHA" =~ ^([0-9a-f]{40})?$ ]] || fail "sha (40 hex characters or empty)"
+          [[ "$IN_MAX_BEHIND" =~ ^[0-9]{1,5}$ ]] || fail "max-behind (a number)"
+          [[ "$IN_PROJECT" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || fail "project-id"
+          [[ "$IN_WIF" =~ ^projects/[0-9]+/locations/global/workloadIdentityPools/[A-Za-z0-9._-]+/providers/[A-Za-z0-9._-]+$ ]] || fail "wif-provider"
+          [[ "$IN_SA" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$ ]] || fail "deployer-sa"
+          [[ "$IN_NODE_OPTIONS" =~ ^[A-Za-z0-9=_.\ -]*$ ]] || fail "node-options"
+
+      # actions/checkout v5.0.1. With the input `sha` the full history (origin/<default branch> for the ancestor check below).
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          fetch-depth: ${{ inputs.sha == '' && 1 || 0 }}
+          persist-credentials: false
+
+      # POUCENI(#1774): only a commit of the default branch may be deployed - not a foreign branch or refs/pull/* (the same repository, other code).
+      # POUCENI(#2002): and only from the window / a hotfix and fresh (at most `max-behind` commits behind the head); a return by days = the rollback workflow (an approval).
+      - name: The sha is an ancestor of the default branch
+        if: inputs.sha != ''
+        env:
+          DEFAULT_BRANCH: ${{ inputs.default-branch }}
+        run: |
+          git merge-base --is-ancestor "$IN_SHA" "origin/$DEFAULT_BRANCH" || { echo "::error::$IN_SHA is not an ancestor of origin/$DEFAULT_BRANCH."; exit 1; }
+          [ "$IN_ORIGIN" != manual ] && [ "$(git rev-list --count "$IN_SHA..origin/$DEFAULT_BRANCH")" -le "$IN_MAX_BEHIND" ] || { echo "::error::sha only from the window / a hotfix and at most $IN_MAX_BEHIND commits behind the default branch; an older version of the hosting = the rollback workflow (an approval)."; exit 1; }
+
+      # Only a printout. Node and firebase-tools are on the PATH of the deploy runner.
+      - name: Diagnostics of the environment
+        run: |
+          node -v
+          firebase --version
+          uname -m
+
+      # The firebase config of the selected targets (the predeploy hooks are filtered by `target`, not by `site`: a plain --only would build EVERY hosting block). Outputs: only, dirs, sites. An unknown target stops here.
+      - name: Config of the selected targets
+        id: hcfg
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          SITES: ${{ inputs.sites }}
+        with:
+          task: hosting-config
+          args: --github-output
+
+      # No lifecycle scripts (review #260 upstream, B1): `id-token: write` exposes the OIDC token endpoint to EVERY step of the job, so the postinstall script of a dependency could ask for a JWT itself.
+      - name: Install dependencies of the targets (no lifecycle scripts)
+        env:
+          DIRS: ${{ steps.hcfg.outputs.dirs }}
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+        run: |
+          IFS=, read -ra dirs <<< "$DIRS"
+          [ "${#dirs[@]}" -gt 0 ] || { echo "::error::The config step returned no directory."; exit 1; }
+          for d in "${dirs[@]}"; do
+            [[ "$d" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]*$ && "$d" != *..* ]] || { echo "::error::invalid target directory"; exit 1; }
+            echo "::group::install in $d"
+            (cd "$d" && bash -ec "$INSTALL_COMMAND")
+            echo "::endgroup::"
+          done
+
+      - name: Build the targets (optional build-command)
+        if: inputs.build-command != ''
+        env:
+          DIRS: ${{ steps.hcfg.outputs.dirs }}
+          BUILD_COMMAND: ${{ inputs.build-command }}
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+        run: |
+          IFS=, read -ra dirs <<< "$DIRS"
+          for d in "${dirs[@]}"; do
+            [[ "$d" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]*$ && "$d" != *..* ]] || { echo "::error::invalid target directory"; exit 1; }
+            echo "::group::build in $d"
+            (cd "$d" && bash -ec "$BUILD_COMMAND")
+            echo "::endgroup::"
+          done
+
+      # google-github-actions/auth v3.0.0 - no JSON key, only the exchange of the OIDC token. `token_format: access_token` adds the short access token for the REST report below;
+      # `create_credentials_file` stays for the firebase CLI. Retries (upstream, 7. 10. 2026): GitHub OIDC sometimes returns 504 - two more attempts after 20 s; only the third failure fails the run.
+      - name: Login to the cloud (Workload Identity) - attempt 1
+        id: auth1
+        continue-on-error: true
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.deployer-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Pause before the next login attempt
+        if: steps.auth1.outcome == 'failure'
+        run: sleep 20
+
+      - name: Login to the cloud (Workload Identity) - attempt 2
+        id: auth2
+        if: steps.auth1.outcome == 'failure'
+        continue-on-error: true
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.deployer-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Pause before the next login attempt
+        if: steps.auth2.outcome == 'failure'
+        run: sleep 20
+
+      - name: Login to the cloud (Workload Identity) - attempt 3
+        id: auth3
+        if: steps.auth1.outcome == 'failure' && steps.auth2.outcome == 'failure'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.deployer-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: true
+          export_environment_variables: true
+
+      # The token is masked explicitly (the auth action masks it too) and goes only into the `env` of the steps below that read it.
+      - name: Mask the access token
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
+        run: |
+          [ -n "$GCP_ACCESS_TOKEN" ] || { echo "::error::The login did not return an access token."; exit 1; }
+          echo "::add-mask::$GCP_ACCESS_TOKEN"
+
+      - name: Hosting (dry run)
+        if: inputs.dry-run != 'false'
+        env:
+          ONLY: ${{ steps.hcfg.outputs.only }}
+          PROJECT_ID: ${{ inputs.project-id }}
+        run: firebase deploy --config firebase.hosting.json --only "$ONLY" --project "$PROJECT_ID" --non-interactive --dry-run
+
+      - name: Hosting (deploy)
+        if: inputs.dry-run == 'false'
+        env:
+          ONLY: ${{ steps.hcfg.outputs.only }}
+          PROJECT_ID: ${{ inputs.project-id }}
+        run: firebase deploy --config firebase.hosting.json --only "$ONLY" --project "$PROJECT_ID" --non-interactive
+
+      # ADDED (the issue): a read-only report of the live rules / indexes against the default branch (REST, the token only in this step). It never deploys and never fails the run; the result is a job output.
+      - name: Rules and indexes - live vs the default branch (report only)
+        id: drift
+        continue-on-error: true
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
+        with:
+          task: rules-drift
+          args: --github-output
+
+      # R3: only the lines with an API error (allowlist), redacted (tokens, JWT, signed URLs...); the whole log is never printed.
+      - name: Errors from firebase-debug.log (on failure)
+        if: failure()
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        with:
+          task: filter-debug-log
+          args: firebase-debug.log
+
+      # The file with the cloud configuration is deleted, as is the generated firebase.hosting.json (the workflow commits nothing).
+      - name: Clean up the credentials file
+        if: always()
+        run: |
+          if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ] && [ -f "$GOOGLE_APPLICATION_CREDENTIALS" ]; then
+            rm -f -- "$GOOGLE_APPLICATION_CREDENTIALS"
+            echo "The file with the credentials configuration is deleted."
+          fi
+          rm -f -- gha-creds-*.json firebase.hosting.json
+
+  # Smoke of the static web after a REAL deploy: the addresses `hosting[id=<smoke-site>].smoke` of the release-train data (from the default branch) must answer HTTP 200. GitHub-hosted / control runner: the deploy runner may
+  # have no outbound network to the public host. No cloud identity, no npm, `contents: read` only. It also runs after a manual deploy (origin=manual).
+  smoke-web:
+    name: Web smoke (control runner)
+    needs: deploy
+    if: >-
+      ${{ inputs.dry-run == 'false' && inputs.smoke-site != '' && needs.deploy.result == 'success' && (inputs.sites == '' || contains(format(',{0},', inputs.sites), format(',{0},', inputs.smoke-site)))
+      && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v5.0.1 - scripts and data only (no npm ci, no build)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Addresses of the site = 200
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SMOKE_HOSTING_ID: ${{ inputs.smoke-site }}
+        with:
+          task: web-smoke
+
+  # T8-1: the notification "hosting OK / failed", only when the hosting was dispatched by the job `after` of the functions deploy (origin=window|hotfix). Control runner (the deploy runner has no notification
+  # secrets), `contents: read`, no cloud identity. A manual hosting (origin=manual) stays silent. It waits for smoke-web too (skipped for another site / a dry run = nothing is written).
+  notify:
+    name: Notification (hosting)
+    needs: [deploy, smoke-web]
+    if: ${{ always() && inputs.origin != 'manual' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The notification only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      # actions/checkout v5.0.1 - scripts and data only (no npm ci, no build)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Report the result of the hosting
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORIGIN: ${{ inputs.origin }}
+          MODE: ${{ inputs.dry-run == 'false' && 'deploy' || 'dry-run' }}
+          SITES: ${{ inputs.sites }}
+          RESULT: ${{ needs.deploy.result }}
+          SMOKE_RESULT: ${{ needs.smoke-web.result }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: hosting-notify

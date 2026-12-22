@@ -1,0 +1,12 @@
+.build
+build
+DerivedData
+xcuserdata
+*.xcuserstate
+.swiftpm
+# Never commit signing material: certificates, profiles and keys live in Xcode Cloud / a GitHub environment (see README).
+*.p12
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.p8

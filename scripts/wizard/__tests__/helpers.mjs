@@ -1,0 +1,20 @@
+// Helpers of the wizard tests (T28c, #467): load the classic/UMD scripts of wizard/js in Node, and load a MUTANT (one protection switched off) to prove a test would notice.
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+
+export const ROOT = join(import.meta.dirname, '..', '..', '..');
+export const WIZ = join(ROOT, 'wizard');
+const require = createRequire(import.meta.url);
+export const wiz = (name) => require(join(WIZ, 'js', `${name}.js`));
+export const source = (rel) => readFileSync(join(WIZ, rel), 'utf8');
+export const json = (rel) => JSON.parse(readFileSync(join(ROOT, rel), 'utf8'));
+
+/** Loads wizard/js/<name>.js with `from` replaced by `to` (must occur exactly once). `deps` = modules the file `require`s, by their relative name. */
+export function mutant(name, from, to, deps = {}) {
+  const src = source(`js/${name}.js`);
+  if (src.split(from).length !== 2) throw new Error(`mutation anchor must occur once in ${name}.js: ${from}`);
+  const mod = { exports: {} };
+  new Function('module', 'require', 'exports', src.replace(from, to))(mod, (id) => { const k = id.replace(/^\.\//, '').replace(/\.js$/, ''); if (deps[k]) return deps[k]; throw new Error(`no dep ${id}`); }, mod.exports);
+  return mod.exports;
+}

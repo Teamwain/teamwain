@@ -1,0 +1,16 @@
+{
+  "$comment": "T2d2: Semgrep gate data. Converted from the constants of scripts/security/semgrep-run.mjs @ 8e2a265 (SCAN_DIRS, modules-functions/*/src, .semgrep, fixtures, 7 rules, /opt/example-tools/semgrep preinstall). Data only.",
+  "scanDirs": [
+    "functions/src",
+    "admin/src",
+    "web/src"
+  ],
+  "scanDirGlobs": [
+    "modules-functions/*/src"
+  ],
+  "configDir": ".semgrep",
+  "fixturesDir": "scripts/security/__tests__/fixtures/semgrep",
+  "expectedRuleCount": 7,
+  "preinstallDir": "/opt/example-tools",
+  "installHint": "run infra/server/root/opt/example-tools/install-semgrep.sh (docs/platform/34-DEPLOY-SERVER-RUNBOOK.md, \"Semgrep na serveru\")"
+}

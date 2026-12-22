@@ -1,0 +1,12 @@
+{
+  "$comment": "T2d2: package folders of `npm audit` (only those with their own package-lock.json). Converted from auditDirs() of scripts/security/deps-audit.mjs @ 8e2a265. Data only.",
+  "dirs": [
+    "functions",
+    "admin",
+    "web",
+    "workers/platform-mcp"
+  ],
+  "dirGlobs": [
+    "modules-functions/*"
+  ]
+}

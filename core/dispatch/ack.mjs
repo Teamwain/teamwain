@@ -1,0 +1,97 @@
+// T50d (#529): the instant "received" comment of the hourly chat task (`ai.mode: chat-task`). The task runs at most once an hour, so a person who creates an idea or answers a question would
+// wait in silence; a workflow WITHOUT AI answers within seconds and names the latest time Claude will start. Pure: no file, no network (scripts/workflows/ack.mjs does the I/O).
+import { t } from '#core/i18n/index.mjs';
+import { AI_SCHEDULE_FILE, AI_WINDOW_ALWAYS, hourInWindow } from './ai-mode.mjs';
+import { IDEA_LABEL, WAITING_LABEL } from '#core/human/constants.mjs';
+
+/** The hidden first line of an ack comment; the key makes ONE comment per event (an edit of an issue, a second label or a re-run never adds another). */
+export const ackMarker = (key) => `<!-- teamwain-ack v1 key:${key} -->`;
+/** The only place a person can start the task by hand. */
+export const ROUTINES_URL = 'https://claude.ai/code/routines';
+/** Authors whose words start work (an outsider's issue or comment is not promised a start). */
+export const TRUSTED_ASSOCIATIONS = Object.freeze(['OWNER', 'MEMBER', 'COLLABORATOR']);
+export { AI_SCHEDULE_FILE };
+
+const isBot = (u) => u?.type === 'Bot';
+const names = (labels) => (labels ?? []).map((l) => (typeof l === 'string' ? l : l?.name)).filter(Boolean);
+
+/**
+ * Does this event deserve an ack? `readyLabel` = the queue label "ready" (`prompt:pripraveno`, from work-queue.json).
+ * - `issues` opened / labeled with the idea or the ready label -> key `intake` (ONE ack per issue, however many of the labels it gets)
+ * - `issue_comment` created on an issue that waits for an answer (`teamwain:ceka-na-info`), by a person -> key `comment:<id>`
+ * @returns {{ key: string, number: number } | null}
+ */
+export function ackDecision({ eventName, event, readyLabel }) {
+  const issue = event?.issue;
+  const number = issue?.number;
+  if (!Number.isSafeInteger(number) || number <= 0 || issue.pull_request) return null;
+  const wanted = new Set([IDEA_LABEL, readyLabel].filter(Boolean));
+  if (eventName === 'issues') {
+    if (event.action === 'labeled') return wanted.has(event.label?.name) ? { key: 'intake', number } : null;
+    if (event.action !== 'opened') return null;
+    if (!TRUSTED_ASSOCIATIONS.includes(issue.author_association)) return null;
+    return names(issue.labels).some((n) => wanted.has(n)) ? { key: 'intake', number } : null;
+  }
+  if (eventName === 'issue_comment') {
+    const c = event.comment;
+    if (event.action !== 'created' || !Number.isSafeInteger(c?.id) || isBot(c.user) || !TRUSTED_ASSOCIATIONS.includes(c.author_association)) return null;
+    return names(issue.labels).includes(WAITING_LABEL) ? { key: `comment:${c.id}`, number } : null;
+  }
+  return null;
+}
+
+/** The minute of the hourly task from the content of `.teamwain/ai-schedule.json`, or null (a missing / broken file = "within an hour", never a guessed time). */
+export function scheduleMinute(text) {
+  try {
+    const m = JSON.parse(String(text ?? '')).minute;
+    return Number.isInteger(m) && m >= 0 && m <= 59 ? m : null;
+  } catch { return null; }
+}
+
+/** The next moment (strictly after `now`) at which the minute of the hour is `minute`. */
+export function nextRun(now, minute) {
+  const d = new Date(now.getTime());
+  d.setUTCSeconds(0, 0);
+  d.setUTCMinutes(minute);
+  if (d.getTime() <= now.getTime()) d.setUTCHours(d.getUTCHours() + 1);
+  return d;
+}
+
+/** `HH:MM` of a moment in a time zone; an unknown zone (or none) = UTC, and then `utc: true` so the text says so. */
+export function clock(date, timeZone) {
+  const fmt = (tz) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).format(date);
+  if (typeof timeZone === 'string' && timeZone) { try { return { text: fmt(timeZone), utc: false }; } catch { /* unknown zone: UTC below */ } }
+  return { text: fmt('UTC'), utc: true };
+}
+
+/** The hour (0-23) of a moment in a time zone; an unknown zone (or none) = UTC. */
+export function localHour(date, timeZone) {
+  const hour = (tz) => Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: tz }).format(date));
+  if (typeof timeZone === 'string' && timeZone) { try { return hour(timeZone); } catch { /* unknown zone: UTC below */ } }
+  return hour('UTC');
+}
+
+/** T50f: the first run at or after `nextRun` whose local hour lies inside the window (the task does not run outside it). Whole hours are stepped, so a shift of the clock is no problem; a window that never matches gives up after 48 hours = the plain next run. */
+export function nextRunInWindow(now, minute, timeZone, window = AI_WINDOW_ALWAYS) {
+  const first = nextRun(now, minute);
+  if (window === AI_WINDOW_ALWAYS) return first;
+  for (let i = 0; i < 48; i++) {
+    const d = new Date(first.getTime() + i * 3600000);
+    if (hourInWindow(localHour(d, timeZone), window)) return d;
+  }
+  return first;
+}
+
+/** The whole comment: marker, one sentence (time, "within an hour" or - outside the window - "in the morning at ...") and the way to start it now. */
+export function ackBody({ key, now, minute, timeZone, lang, window = AI_WINDOW_ALWAYS }) {
+  const line = minute === null || minute === undefined
+    ? t('ack.within', {}, lang)
+    : (() => {
+      const plain = nextRun(now, minute);
+      const run = nextRunInWindow(now, minute, timeZone, window);
+      const c = clock(run, timeZone);
+      if (run.getTime() === plain.getTime()) return t('ack.at', { time: c.utc ? `${c.text} UTC` : c.text }, lang);
+      return t('ack.morning', { time: c.text, zone: t(c.utc ? 'ack.zone.utc' : 'ack.zone.yours', {}, lang) }, lang);
+    })();
+  return [ackMarker(key), line, '', t('ack.now', { url: ROUTINES_URL }, lang)].join('\n');
+}

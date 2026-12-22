@@ -1,0 +1,15 @@
+# The answer to the Cloudflare Access gate (T84b, #811): the ONLY public part. No secret here; the signing key is made by the Worker itself and kept in the database.
+name = "people-gate"
+main = "src/gate.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+TEAM_DOMAIN = "SET_TEAM_DOMAIN" # <team>.cloudflareaccess.com
+
+[[d1_databases]]
+binding = "DB"
+database_name = "people"
+database_id = "SET_PEOPLE_DATABASE_ID" # create it in the EU first, the place cannot be changed later (README)
+migrations_dir = "migrations"

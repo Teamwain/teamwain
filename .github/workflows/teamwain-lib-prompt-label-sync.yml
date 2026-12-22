@@ -1,0 +1,98 @@
+name: teamwain prompt label sync
+
+# Reusable workflow (workflow_call), port of upstream prompt-label-sync.yml (PROVOZ-FIX-1, UKLID-1): after a PR is merged into the default branch, every issue
+# named by `Refs #N` in the PR description (and carrying the `prompt` label) gets `prompt:slouceno`, loses the other state labels and is closed.
+# Job `sweep` = weekly clean-up (schedule) / manual run: closes `prompt:slouceno` issues, aligns issues with a merged PR, deletes branches of PRs merged / closed
+# more than 7 days ago (never the default branch, open-PR branches or the train prefixes). Manual run: dry_run defaults to `yes`; `schedule` is a dry run
+# until the project sets the repository variable named by `sweep-live-variable` to `yes` (decided by the project, the caller passes the value).
+# Security: the caller triggers it by `pull_request` (not `_target`), no checkout of PR code - project data and scripts come from the DEFAULT BRANCH and the pinned
+# teamwain ref. The text of a PR / issue is data only (numbers after `Refs`). Permissions: sync = issues: write + contents: read; sweep = contents: write
+# (branch deletion) + issues: write + pull-requests: read.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the runner label(s) (runners.control).
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      dry-run:
+        description: "'true' = the sweep only lists (the caller computes it: manual input, or the live variable for the schedule)."
+        type: string
+        required: false
+        default: 'true'
+
+permissions: {}
+
+concurrency:
+  group: teamwain-prompt-label-sync-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sync:
+    name: Issue labels from Refs #N
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      # actions/checkout v5.0.1 - the default branch only (data + config); NOT the PR head.
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Align labels (prompt:slouceno)
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        with:
+          task: label-sync
+
+  sweep:
+    name: Weekly clean-up of prompts and branches
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 15
+    concurrency:
+      group: teamwain-prompt-label-sync-sweep
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch only.
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Clean-up (dry run unless the caller says otherwise)
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        with:
+          task: repo-sweep

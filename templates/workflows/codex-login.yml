@@ -1,0 +1,27 @@
+name: Codex login
+
+# Caller of the teamwain reusable workflow `teamwain-lib-codex-login.yml` (adapter `sessions-codex`, T29): the ChatGPT login of Codex WITHOUT an own runner. Start it by hand (Actions -> Codex login -> Run workflow), open the link
+# from the run summary, sign in to ChatGPT, enter the code; the login is stored in the environment secret CODEX_AUTH_JSON. Needs in the GitHub environment `__CODEX_ENVIRONMENT__`: the secret CODEX_SECRETS_TOKEN (may write
+# secrets of this repository). Shares the concurrency group `codex-auth` with codex-session.yml (one login = one serial stream). Only for a private repository. See docs/adaptery.md.
+on:
+  workflow_dispatch:
+    inputs:
+      codex-version: { description: 'Exact version x.y.z of the npm package @openai/codex (npmjs.com/package/@openai/codex)', type: string, required: true }
+
+permissions: {}
+
+concurrency:
+  group: codex-auth
+  cancel-in-progress: false
+
+run-name: Codex login (ChatGPT)
+
+jobs:
+  login:
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-codex-login.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+      codex-environment: __CODEX_ENVIRONMENT__
+      codex-version: ${{ inputs.codex-version }}

@@ -1,0 +1,598 @@
+name: teamwain deploy rules
+
+# Reusable workflow (workflow_call), port of the upstream rules deploy workflow (T2g4b4 / #106): deploys the Firestore rules, the Firestore indexes and the Storage rules from the default branch, with an approval.
+# Called from templates/workflows/deploy-rules.yml, which owns the trigger (workflow_dispatch ONLY), the inputs and `concurrency` (its own group: rules never meet a second run of this workflow; the function deploy is not blocked by it).
+#
+# WHY THE CALLER FILE IS NAMED `deploy-*.yml`: the WIF provider of the project may let in only a `workflow_ref` that starts with `.github/workflows/deploy-`, and the binding of the rules deployer account should name exactly that caller file
+# (for a reusable workflow the claim is the CALLER file). Renaming the caller = a new binding.
+#
+# FLOW: guard -> test (the rules tests in the emulator, no cloud, no id-token) -> diff (live vs the default branch, READ ONLY, reader account) -> [real run only: approval of the GitHub environment] -> deploy (rules deployer account) + a check
+# after the deploy (rules-drift --expect-zero) -> notify. A dry run (the default) stops after the diff: nothing is approved, nothing is deployed.
+#
+# REPLACES the upstream approval (decision, docs/rozhodnuti/T2g4b4-rules.md; the pattern of the hosting rollback #120 and of the new functions #130): the upstream job `approval` (check -> consume of a Telegram approval `deploy-rules <sha12>-<what>`,
+# a second (approvals) service account, Firestore REST) is replaced by ONE job `approval` in `environment: <approval-environment>`; the project sets the required reviewers of that environment in the repository settings. The reviewer sees the diff
+# of the SAME run in the summary before the deploy. Fail closed: an empty `approval-environment` = a REAL run is refused by the guard (only the dry run works); the deploy runs only after `approval == success`; a re-run never gets an approval.
+#
+# LEAST PRIVILEGE PER JOB (workflow-level `permissions: {}`; every job at most the upstream one; the rules deployer account is bound to the caller file only):
+#   guard    - no permission: the branch, the event, the inputs (fail closed), the `--only` / `--scope` of the run.
+#   test     - contents: read, NO cloud identity, NO id-token (runs the project's rules tests in the emulator; the default branch only).
+#   diff     - contents: read, id-token: write -> the READER account (access token, no credentials file). No npm, no write to the repository.
+#   approval - contents: read, no checkout, no cloud identity, no secret: it only holds the run until a human approves.
+#   deploy   - contents: read, id-token: write -> the RULES DEPLOYER account (never the reader). No npm, no write to the repository, never `--force` (indexes that exist only live are NOT deleted).
+#   notify   - contents: read + the two notification secrets, no cloud identity, no npm.
+# The firebase config of the deploy is GENERATED from `rulesFiles` (rules-config): the `firebase.json` of the default branch changes by a normal merge and a future `predeploy` / `postdeploy` hook would run with the deployer identity.
+# Inputs reach the scripts only through `env` (never `${{ }}` inside `run`); the cloud token only in the `env` of the steps that read it, masked; no lifecycle scripts of the project install (`NPM_CONFIG_IGNORE_SCRIPTS`).
+# Not ported on purpose: `vendor-core --prepare` and `npm ci` of the functions in the jobs with the cloud identity (they only fed the ADC client of the drift check; the port uses the access token and a REST client, so no npm runs there),
+# the emulator jar cache and `setup-java` (an unpinned third-party action; the JDK 21 of the runner is used, see the test job), the upstream `factory-events` hook.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control); runs no project code and has no cloud identity.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      runs-on-test:
+        description: JSON of the runner label(s) of the rules tests (the emulator needs JDK 21; the default branch code only). Default GitHub-hosted.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      runs-on-deploy:
+        description: JSON of the deploy-runner label(s) (runners.deploy); the jobs with the cloud identity. Needs `firebase` (firebase-tools) and Node 22 on the PATH. Should be an ephemeral runner, a label guards nothing.
+        type: string
+        required: true
+      notify-environment:
+        description: GitHub environment of the notification secrets (names.notifyEnvironment); used by the job `notify` only.
+        type: string
+        required: true
+      approval-environment:
+        description: 'GitHub environment with required reviewers that gates the REAL run (the job `approval`). Empty = a real run is refused (fail closed).'
+        type: string
+        required: false
+        default: ''
+      project-id:
+        description: Cloud project id (adapterOptions.deploy-firebase.projectId).
+        type: string
+        required: true
+      wif-provider:
+        description: 'Full name of the Workload Identity provider (projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>).'
+        type: string
+        required: true
+      reader-sa:
+        description: E-mail of the read-only service account the job `diff` logs in as (it reads the live rulesets and indexes).
+        type: string
+        required: true
+      rules-deployer-sa:
+        description: E-mail of the RULES DEPLOYER service account the job `deploy` logs in as (bind it to the caller file deploy-rules.yml only).
+        type: string
+        required: true
+      install-command:
+        description: Install command of the rules tests (commands.install; no secrets, no lifecycle scripts).
+        type: string
+        required: true
+      rules-test-command:
+        description: Command of the rules tests in the emulator (commands.rulesTest), run through `firebase emulators:exec`, e.g. `npm run test:rules`.
+        type: string
+        required: true
+      node-version:
+        description: Node version of the rules tests (the project's own, not the one of the teamwain scripts).
+        type: string
+        required: false
+        default: '22'
+      firebase-tools-version:
+        description: 'Exact version of firebase-tools installed for the rules tests (pinned on purpose: an unpinned tool can break the suite between two runs over the same code).'
+        type: string
+        required: false
+        default: '15.4.0'
+      what:
+        description: 'What to deploy: firestore-rules | firestore-indexes | storage-rules | all.'
+        type: string
+        required: true
+      dry-run:
+        description: "A real deploy ONLY with the exact value 'false'; anything else = a dry run (the tests and the diff only, nothing is approved or deployed)."
+        type: string
+        required: false
+        default: 'true'
+    secrets:
+      NOTIFY_BOT_TOKEN:
+        required: false
+      NOTIFY_CHAT_ID:
+        required: false
+
+# Nothing at the workflow level; every job asks for what it needs (a new job without its own block gets nothing).
+permissions: {}
+
+# `bash` = `bash --noprofile --norc -eo pipefail {0}` for every `run` step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Inputs reach the scripts through env (never `${{ }}` inside `run`); validated in the guard. The dry-run switch fails closed: a real deploy only for the exact 'false'.
+  IN_WHAT: ${{ inputs.what }}
+  IN_DRY_RUN: ${{ inputs.dry-run == 'false' && 'false' || 'true' }}
+  IN_APPROVAL_ENV: ${{ inputs.approval-environment }}
+  GUARD_REPO: ${{ inputs.repo }}
+  GUARD_REF: refs/heads/${{ inputs.default-branch }}
+
+jobs:
+  guard:
+    name: 'Rules: branch and inputs'
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      target: ${{ steps.what.outputs.target }}
+      only: ${{ steps.what.outputs.only }}
+      scope: ${{ steps.what.outputs.scope }}
+    steps:
+      - name: Guard (default branch of this repository only, workflow_dispatch only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The rules deploy is allowed only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+          [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || { echo "::error::workflow_dispatch only."; exit 1; }
+
+      - name: Check the inputs
+        env:
+          IN_PROJECT: ${{ inputs.project-id }}
+          IN_FIREBASE_TOOLS: ${{ inputs.firebase-tools-version }}
+          IN_NODE_VERSION: ${{ inputs.node-version }}
+        run: |
+          fail() { echo "::error::Invalid input: $1"; exit 1; }
+          [[ "$IN_PROJECT" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || fail "project-id"
+          [[ "$IN_FIREBASE_TOOLS" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "firebase-tools-version"
+          [[ "$IN_NODE_VERSION" =~ ^[0-9]{1,2}(\.[0-9x]{1,3}){0,2}$ ]] || fail "node-version"
+          [[ "$IN_APPROVAL_ENV" =~ ^[A-Za-z0-9._-]{0,100}$ ]] || fail "approval-environment"
+          # Fail closed: a real deploy without an approval gate is not started at all.
+          if [ "$IN_DRY_RUN" = false ] && [ -z "$IN_APPROVAL_ENV" ]; then
+            echo "::error::A real rules deploy needs the input approval-environment (a GitHub environment with required reviewers). Without it only the dry run is possible."
+            exit 1
+          fi
+
+      # ONE decision table of the run: what is deployed (`firebase deploy --only`) and what the drift check compares (`rules-drift --scope`). Anything else = the run stops.
+      - name: What to deploy (a strict list)
+        id: what
+        run: |
+          case "$IN_WHAT" in
+            firestore-rules) only='firestore:rules'; scope=rules ;;
+            firestore-indexes) only='firestore:indexes'; scope=indexes ;;
+            storage-rules) only='storage'; scope=storage ;;
+            all) only='firestore:rules,firestore:indexes,storage'; scope=all ;;
+            *) echo "::error::what: firestore-rules | firestore-indexes | storage-rules | all."; exit 1 ;;
+          esac
+          # The target = the first 12 characters of the commit and the scope: what the reviewer of the environment approves (shown in the summary and in the notification).
+          { echo "target=${GITHUB_SHA:0:12}-${IN_WHAT}"; echo "only=$only"; echo "scope=$scope"; } >> "$GITHUB_OUTPUT"
+
+  test:
+    name: 'Rules: tests (emulator)'
+    needs: guard
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-test) }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # T24n (#816): own server only - a per-job TMPDIR under RUNNER_TEMP (emptied by the runner at the start and the end of each job) and an early
+      # warning when the disk is nearly full. Same two steps in every job that runs project code (scripts/workflows/__tests__/job-tmp.test.mjs).
+      - name: Job temp folder and free disk space (own runner)
+        id: twtmp
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          # A runner with a TMPDIR of its own (the JIT pool removes it itself) keeps it; an empty one, the shared /tmp and ~/tmp of the install script (core/server/simple-runner.mjs, nobody empties it) are replaced.
+          use=${TMPDIR:-/tmp}
+          make=
+          if [ "${use%/}" = /tmp ] || [ "${use%/}" = "${HOME:-}/tmp" ]; then
+            # Unix socket paths are limited to about 107 characters; a long RUNNER_TEMP keeps the TMPDIR of the runner.
+            if [ $((${#RUNNER_TEMP} + 8)) -le 70 ]; then use=$RUNNER_TEMP; make=1
+            else echo "::warning::RUNNER_TEMP is too long for a per-job TMPDIR; temporary files of this job are not removed."; fi
+          fi
+          [ -d "$use" ] || use=$RUNNER_TEMP
+          free_mb=$(df -Pm "$use" | awk 'NR==2 {print $4}') || true # an unknown value never stops the job
+          inodes=$(df -Pi "$use" | awk 'NR==2 {print ($2+0 > 0) ? $4 : "unlimited"}') || true
+          low() { [ "$free_mb" -lt "$1" ] || { [ "$inodes" != unlimited ] && [ "$inodes" -lt "$2" ]; }; } 2>/dev/null
+          advice="Delete old files of the runner user on the server (Teamwain docs/servery.md)."
+          if low 200 5000; then
+            echo "::error::The disk of this runner is full (free: $free_mb MB, $inodes inodes; needed: 200 MB, 5000 inodes). $advice Then run the job again."
+            exit 1
+          fi
+          if low 2048 100000; then echo "::warning::The disk of this runner is almost full (free: $free_mb MB, $inodes inodes). $advice"; fi
+          if [ -n "$make" ]; then
+            dir=$(mktemp -d "$RUNNER_TEMP/tXXXXXX")
+            chmod 0711 "$dir" # tests that switch to another user (sudo -u) must be able to pass through, as in /tmp
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      # FIRST step: nothing else (not even a checkout) runs outside the default branch of this repository.
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::Only the default branch."
+            exit 1
+          fi
+
+      # actions/checkout v5.0.1
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      # actions/setup-node v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      # The emulator is a Java program and firebase-tools 15 needs JDK 21+. No third-party setup action: a runner that has JDK 21 as `JAVA_HOME_21_X64` (GitHub-hosted images) is switched to it, any other runner must have JDK 21 itself.
+      - name: JDK 21 for the emulator
+        run: |
+          major() { java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\).*/\1/p'; }
+          cur=$(major || true)
+          if [ "${cur:-0}" -lt 21 ] && [ -n "${JAVA_HOME_21_X64:-}" ]; then
+            echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+            echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+            export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
+            cur=$(major || true)
+          fi
+          [ "${cur:-0}" -ge 21 ] || { echo "::error::The emulator needs JDK 21 or newer."; exit 1; }
+          java -version
+
+      # No lifecycle scripts (the install command of the project is `npm ci --ignore-scripts` by default).
+      - name: Install dependencies (no lifecycle scripts)
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+        run: bash -ec "$INSTALL_COMMAND"
+
+      - name: Install firebase-tools (a pinned version)
+        env:
+          FIREBASE_TOOLS_VERSION: ${{ inputs.firebase-tools-version }}
+        run: |
+          [[ "$FIREBASE_TOOLS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid firebase-tools version."; exit 1; }
+          npm i -g "firebase-tools@$FIREBASE_TOOLS_VERSION"
+
+      # Separates "the emulator does not start" from "the tests fail" (the loopback of the JVM).
+      - name: Selector.open() sanity check
+        run: |
+          cat > "$RUNNER_TEMP/SelTest.java" <<'EOF'
+          import java.nio.channels.Selector;
+          public class SelTest {
+            public static void main(String[] a) throws Exception {
+              try (Selector s = Selector.open()) {
+                System.out.println("Selector.open() OK -> " + s.getClass().getName());
+              }
+            }
+          }
+          EOF
+          java "$RUNNER_TEMP/SelTest.java"
+
+      # The command of the project runs the suite through `firebase emulators:exec` (a `demo-*` project id: the SDK then refuses to touch a real backend).
+      - name: Run the rules tests
+        env:
+          RULES_TEST_COMMAND: ${{ inputs.rules-test-command }}
+        run: bash -ec "$RULES_TEST_COMMAND"
+
+      - name: Emulator log on failure
+        if: failure()
+        run: |
+          echo "--- firestore-debug.log ---"
+          cat firestore-debug.log 2>/dev/null || echo "(no log)"
+          echo "--- firebase-debug.log ---"
+          cat firebase-debug.log 2>/dev/null || echo "(no log)"
+      # T24n (#816): a step output cannot be overwritten by a later step; a failure here never turns green tests red.
+      - name: Remove the job temp folder (own runner)
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        env:
+          JOB_TMP: ${{ steps.twtmp.outputs.dir }}
+        run: |
+          # The step shell has -e: a file of another user makes chmod fail and must not stop the removal of the rest.
+          if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ] && [ ! -L "$JOB_TMP" ]; then
+            chmod -R u+rwX -- "$JOB_TMP" 2>/dev/null || true
+            rm -rf -- "$JOB_TMP" || echo "::warning::Some temporary files of this job could not be removed."
+          fi
+
+  diff:
+    name: 'Rules: live vs default branch (reader)'
+    needs: [guard, test]
+    if: ${{ needs.guard.result == 'success' && needs.test.result == 'success' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-deploy) }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # FIRST step: nothing else (not even a checkout) runs outside the default branch of this repository.
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::Reading the live rules is allowed only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      # actions/checkout v5.0.1 - scripts and data only (no npm)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - name: Diagnostics and a check of the tools
+        run: |
+          node -v
+          [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ] || { echo "::error::Node >= 22 is required."; exit 1; }
+
+      # google-github-actions/auth v3.0.0 - no JSON key, only the exchange of the OIDC token (it sometimes returns 504 -> one more attempt). The READER account, as upstream: a dry run never gets the deployer.
+      - name: Login to the cloud (Workload Identity) - reader, attempt 1
+        id: auth1
+        continue-on-error: true
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.reader-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: false
+
+      - name: Pause before the next login attempt
+        if: steps.auth1.outcome == 'failure'
+        run: sleep 20
+
+      - name: Login to the cloud (Workload Identity) - reader, attempt 2
+        id: auth2
+        if: steps.auth1.outcome == 'failure'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.reader-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: false
+
+      - name: Mask the access token
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token }}
+        run: |
+          [ -n "$GCP_ACCESS_TOKEN" ] || { echo "::error::The login did not return an access token."; exit 1; }
+          echo "::add-mask::$GCP_ACCESS_TOKEN"
+
+      # The difference is only REPORTED (exit 0). A failed read (403 = the reader lacks the read of the rulesets) means the diff cannot be proven = a red run (checked below by the own flag `drift_error`, not by a text).
+      - name: Live vs default branch (rules-drift, read only)
+        id: drift
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token }}
+        with:
+          task: rules-drift
+          args: --scope ${{ needs.guard.outputs.scope }} --github-output
+
+      - name: Summary of the difference
+        env:
+          DRIFT: ${{ steps.drift.outputs.drift }}
+          DRIFT_ERROR: ${{ steps.drift.outputs.drift_error }}
+          TARGET: ${{ needs.guard.outputs.target }}
+          APPROVAL_ENV: ${{ inputs.approval-environment }}
+        run: |
+          {
+            echo "### Rules deploy: $IN_WHAT (target $TARGET)"
+            echo ""
+            echo "- difference live vs default branch: ${DRIFT:-(none)}"
+            echo "- dry run: $IN_DRY_RUN"
+            if [ "$IN_DRY_RUN" = true ]; then
+              echo ""
+              echo "A real run: start the workflow again with dry_run=false; the job Approval then WAITS for the approval of the environment \`${APPROVAL_ENV:-(none - a real run is refused)}\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DRIFT_ERROR" = true ]; then
+            echo "::error::The comparison with the live rules failed (see the output; 403 = the reader account cannot read the rulesets)."
+            exit 1
+          fi
+
+  # The approval of the REAL run: this job WAITS for the required reviewers of the GitHub environment `approval-environment` (upstream: check + consume of a Telegram approval). It has no cloud identity, no secret and no checkout: it only
+  # holds the run until a human approves. The first attempt only (a re-run = a new approval, a new run).
+  approval:
+    name: 'Rules: approval of the environment'
+    needs: [guard, test, diff]
+    if: ${{ inputs.dry-run == 'false' && inputs.approval-environment != '' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.approval-environment }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # FIRST step: nothing else runs outside the default branch of this repository.
+      - name: Guard (default branch, first attempt)
+        env:
+          TARGET: ${{ needs.guard.outputs.target }}
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The approval only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+          # POUCENI(#571 upstream): "Re-run failed jobs" would hand a new approval to an old run. A repeated run = a new approval, a new run.
+          if [ "$GITHUB_RUN_ATTEMPT" != "1" ]; then
+            echo "::error::A repeated run (attempt $GITHUB_RUN_ATTEMPT) gets no approval: a new approval, a new run (Run workflow)."
+            exit 1
+          fi
+          [[ "$TARGET" =~ ^[0-9a-f]{12}-(firestore-rules|firestore-indexes|storage-rules|all)$ ]] || { echo "::error::The guard returned no valid target."; exit 1; }
+          echo "Approved by the environment: rules deploy $TARGET." >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: 'Rules: deploy (rules deployer)'
+    needs: [guard, test, diff, approval]
+    # A real run ONLY after a successful approval (which itself needs the tests and the diff). Fail closed on anything else (no always()).
+    if: >-
+      ${{ !cancelled() && needs.guard.result == 'success' && needs.test.result == 'success' && needs.diff.result == 'success'
+      && inputs.dry-run == 'false' && needs.approval.result == 'success'
+      && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-deploy) }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IN_ONLY: ${{ needs.guard.outputs.only }}
+      IN_SCOPE: ${{ needs.guard.outputs.scope }}
+      IN_PROJECT: ${{ inputs.project-id }}
+    steps:
+      # FIRST step: nothing else (not even a checkout) runs outside the default branch of this repository.
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::Deploy is allowed only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      # POUCENI(#571 upstream): "Re-run failed jobs" would deploy again on an already used approval. A real run may be the first attempt only; a repeat = a new approval, a new run.
+      - name: First attempt only (run_attempt == 1)
+        run: |
+          if [ "$GITHUB_RUN_ATTEMPT" != "1" ]; then
+            echo "::error::A repeated run (attempt $GITHUB_RUN_ATTEMPT) does not deploy on a used approval: a new approval, a new run (Run workflow)."
+            exit 1
+          fi
+          [[ "$IN_PROJECT" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || { echo "::error::Invalid project id."; exit 1; }
+          case "$IN_ONLY:$IN_SCOPE" in
+            firestore:rules:rules|firestore:indexes:indexes|storage:storage|firestore:rules,firestore:indexes,storage:all) ;;
+            *) echo "::error::The guard returned an invalid target of the deploy."; exit 1 ;;
+          esac
+
+      # actions/checkout v5.0.1 - scripts and data only (no npm)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      # Nothing is installed here: Node and firebase-tools are on the PATH of the deploy runner. Only a check.
+      - name: Diagnostics and a check of the tools
+        run: |
+          node -v; firebase --version
+          [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ] || { echo "::error::Node >= 22 is required."; exit 1; }
+
+      # google-github-actions/auth v3.0.0 - no JSON key, only the exchange of the OIDC token (it sometimes returns 504 -> one more attempt). The RULES DEPLOYER account (only this job, only a real run).
+      # The credentials file is for the firebase CLI (ADC); the access token for the drift check below.
+      - name: Login to the cloud (Workload Identity) - rules deployer, attempt 1
+        id: auth1
+        continue-on-error: true
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.rules-deployer-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Pause before the next login attempt
+        if: steps.auth1.outcome == 'failure'
+        run: sleep 20
+
+      - name: Login to the cloud (Workload Identity) - rules deployer, attempt 2
+        id: auth2
+        if: steps.auth1.outcome == 'failure'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.rules-deployer-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Mask the access token
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token }}
+        run: |
+          [ -n "$GCP_ACCESS_TOKEN" ] || { echo "::error::The login did not return an access token."; exit 1; }
+          echo "::add-mask::$GCP_ACCESS_TOKEN"
+
+      # POUCENI(#571 upstream): the `firebase.json` of the default branch changes by a normal merge and a future `predeploy` / `postdeploy` would run with the deployer identity. The config is generated here, only with the paths
+      # of the rules and the indexes (`rulesFiles`), and `deploy` gets it through --config.
+      - name: Generate the firebase config of the rules deploy
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        with:
+          task: rules-config
+          args: --out=firebase.rules-deploy.json
+
+      # Never --force: indexes that exist only live are NOT deleted (rules-drift then shows them as a difference -> the red step below).
+      - name: Deploy (firebase deploy --only)
+        run: |
+          echo "firebase deploy --only $IN_ONLY (project $IN_PROJECT)"
+          firebase deploy --config firebase.rules-deploy.json --only "$IN_ONLY" --project "$IN_PROJECT" --non-interactive
+
+      # After the deploy: live = the default branch. A difference or a failed read = a red step (the deploy itself already happened).
+      - name: Check after the deploy (rules-drift --expect-zero)
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token }}
+        with:
+          task: rules-drift
+          args: --expect-zero --scope ${{ needs.guard.outputs.scope }}
+
+      - name: Errors from firebase-debug.log (on failure)
+        if: failure()
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        with:
+          task: filter-debug-log
+          args: firebase-debug.log
+
+      - name: Clean up the credentials file
+        if: always()
+        run: |
+          if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ] && [ -f "$GOOGLE_APPLICATION_CREDENTIALS" ]; then
+            rm -f -- "$GOOGLE_APPLICATION_CREDENTIALS"
+            echo "The credentials file was deleted."
+          fi
+          rm -f -- gha-creds-*.json firebase.rules-deploy.json
+
+  # The summary through the notify adapter. Control runner: no cloud identity, no npm, no build. It runs after every outcome of the run (also after a refused guard).
+  notify:
+    name: 'Rules: summary (notification)'
+    needs: [guard, test, diff, approval, deploy]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The notification only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      # actions/checkout v5.0.1 - scripts and data only (no npm, no build)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Summary of the run
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          DRY_RUN: ${{ inputs.dry-run == 'false' && 'false' || 'true' }}
+          WHAT: ${{ inputs.what }}
+          TARGET: ${{ needs.guard.outputs.target }}
+          GUARD_RESULT: ${{ needs.guard.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+          DIFF_RESULT: ${{ needs.diff.result }}
+          APPROVAL_RESULT: ${{ needs.approval.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: rules-notify

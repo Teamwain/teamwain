@@ -1,0 +1,164 @@
+name: Backend · Migrate
+
+# Profile workflow (T14e, #319; design docs/rozhodnuti/2026-12-14-poradce-a-profily.md § 6): the database migration of the backend (profile `web-auth`: Supabase, `supabase db push`).
+# T14g4 (#383): two jobs. `plan` has NO secret: it checks the migrations of the default branch (destructive SQL needs the marker `-- teamwain:allow-destructive <reason>`, every table needs row level security) and
+# writes the plan to the run summary. `apply` waits in the environment `supabase-production` (required reviewers = the approval; a migration cannot be undone, risk B), then runs the pinned CLI:
+# first `db push --dry-run`, then `db push`. The two secrets (SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD) are environment secrets read ONLY by the CLI steps; the project ref is the variable SUPABASE_PROJECT_REF.
+# The job `profile` (the profile gate of T14d, the literal pattern `profileGateJob` of core/init/workflows.mjs) reads `app.profile` of the DEFAULT branch at run time.
+# Only by hand (never on a push). Fork guard: the payload repository is this repository and not a fork.
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# One migration at a time; a started one is never cancelled.
+concurrency:
+  group: backend-migrate
+  cancel-in-progress: false
+
+jobs:
+  profile:
+    # profile gate (T14d): the jobs below run only for the profiles web-auth; out of them the run is green and the jobs are skipped
+    if: ${{ vars.TEAMWAIN_PROFILE == '' || contains(fromJSON('["web-auth"]'), vars.TEAMWAIN_PROFILE) }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      'on': ${{ steps.gate.outputs.on }}
+      'profile': ${{ steps.gate.outputs.profile }}
+    steps:
+      # actions/checkout v5.0.1 - only the config of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Profile gate
+        id: gate
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        with:
+          task: profile-gate
+          args: --for=web-auth
+
+  plan:
+    # T14g4: no secret, no environment; the verdict `ok` of the guard is the gate of `apply` (a red plan = apply is skipped)
+    needs: profile
+    if: ${{ needs.profile.outputs.on == 'true' && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+      workdir: ${{ steps.dir.outputs.workdir }}
+    steps:
+      # actions/checkout v5.0.1 - the migrations of the DEFAULT branch (whatever branch this workflow was started from), no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: |
+            supabase
+            backend/supabase
+
+      # the exact commit that was checked: `apply` takes the same one, so what the approver reads is what is pushed
+      - name: Commit under check
+        id: sha
+        shell: bash
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # T41b (#809): a new project keeps its migrations in backend/supabase/migrations; an older one in supabase/migrations (still read). Both at once = red: none may be left out silently.
+      - name: Find the migrations folder
+        id: dir
+        shell: bash
+        run: |
+          shopt -s nullglob
+          new=(backend/supabase/migrations/*.sql)
+          old=(supabase/migrations/*.sql)
+          if (( ${#new[@]} && ${#old[@]} )); then
+            echo "::error::Migrations are in both backend/supabase/migrations and supabase/migrations. Keep them in one folder: backend/supabase/migrations."
+            exit 1
+          fi
+          workdir=backend
+          if (( ${#old[@]} )); then workdir=.; fi
+          dir=backend/supabase/migrations
+          if [[ "$workdir" == . ]]; then dir=supabase/migrations; fi
+          { echo "workdir=$workdir"; echo "dir=$dir"; } >> "$GITHUB_OUTPUT"
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Plan (destructive SQL, row level security)
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        with:
+          task: backend-plan
+          args: --dir=${{ steps.dir.outputs.dir }}
+
+  apply:
+    # T14g4: the push itself. The environment holds the required reviewers and the two secrets; nothing runs before somebody approves.
+    needs: [profile, plan]
+    if: ${{ needs.profile.outputs.on == 'true' && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 15
+    environment: supabase-production
+    permissions:
+      contents: read
+    env:
+      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      MIGRATIONS_WORKDIR: ${{ needs.plan.outputs.workdir }}
+    steps:
+      # actions/checkout v5.0.1 - the commit the plan checked, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: ${{ needs.plan.outputs.sha }}
+          sparse-checkout: |
+            supabase
+            backend/supabase
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      # Supabase CLI 3.6.0 from the npm registry (package `supabase`, repository github.com/supabase/cli; the binary comes as the optional dependency of the platform).
+      # Pinned to an exact version, installed WITHOUT lifecycle scripts and WITHOUT any secret (a later step gets the secrets, this one does not).
+      - name: Install the Supabase CLI (pinned)
+        shell: bash
+        run: npm install --prefix "$RUNNER_TEMP/supabase-cli" --ignore-scripts --no-audit --no-fund supabase@3.6.0
+
+      - name: Check the project ref
+        shell: bash
+        run: |
+          if ! [[ "$SUPABASE_PROJECT_REF" =~ ^[a-z0-9]{20}$ ]]; then
+            echo "The repository or environment variable SUPABASE_PROJECT_REF is missing or is not a 20-character project reference."
+            exit 1
+          fi
+
+      - name: Dry run (which migrations would be applied)
+        shell: bash
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          status=0
+          out="$RUNNER_TEMP/db-push-dry-run.txt"
+          "$RUNNER_TEMP/supabase-cli/node_modules/.bin/supabase" db push --dry-run --remote="$SUPABASE_PROJECT_REF" --workdir "$MIGRATIONS_WORKDIR" > "$out" 2>&1 || status=$?
+          { echo '### supabase db push --dry-run'; echo '```'; cat "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat "$out"
+          exit "$status"
+
+      - name: Push the migrations
+        shell: bash
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          status=0
+          out="$RUNNER_TEMP/db-push.txt"
+          "$RUNNER_TEMP/supabase-cli/node_modules/.bin/supabase" db push --remote="$SUPABASE_PROJECT_REF" --workdir "$MIGRATIONS_WORKDIR" > "$out" 2>&1 || status=$?
+          { echo '### supabase db push'; echo '```'; cat "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat "$out"
+          exit "$status"

@@ -1,0 +1,17 @@
+{
+  "name": "teamwain-wizard-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "FSL-1.1-MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "check": "npm ci --ignore-scripts && npm test"
+  },
+  "devDependencies": {
+    "wrangler": "4.50.0"
+  }
+}

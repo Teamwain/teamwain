@@ -1,0 +1,6 @@
+{
+  "name": "teamwain-ui",
+  "private": true,
+  "type": "commonjs",
+  "description": "Static dashboard (no build, no dependencies). CommonJS only so that node can load js/*.js in tests; browsers load them as classic scripts."
+}

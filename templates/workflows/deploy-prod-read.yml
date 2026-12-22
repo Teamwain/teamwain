@@ -1,0 +1,39 @@
+name: Deploy prod read
+
+# Caller of the teamwain reusable workflow `teamwain-lib-deploy-prod-read.yml` (upstream production-read workflow): reads production for the Dispatcher WITHOUT a token and a key on the server - the plan against production
+# (`plan --live`), the scheduler and the live env against the defaults in the code - through Workload Identity Federation as the READ-ONLY account. It deploys NOTHING and writes NOTHING. The Dispatcher starts it
+# (workflow_dispatch) and reads the summary / the artifact `prod-read`. Owns what a reusable workflow must not: the trigger (workflow_dispatch ONLY), `run-name` and `concurrency`.
+#
+# KEEP THE FILE NAME starting with `deploy-` (the WIF condition of the project, see deploy-functions.yml): for a reusable workflow the claim `workflow_ref` is THIS caller file. The READER account must be bound to this
+# file and must have read roles only (Cloud Functions viewer, Cloud Run viewer, Cloud Scheduler viewer); the workflow checks the rights it needs (testIamPermissions) before the reads.
+# Its own concurrency group: a read neither waits for a deploy nor pushes a waiting deploy out of the `deploy` group.
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: prod-read
+  cancel-in-progress: false
+
+run-name: Prod read (plan --live, scheduler)
+
+jobs:
+  prod-read:
+    # a called workflow may not ask for more than this job grants: the union of its jobs (read: id-token); nothing is written
+    permissions:
+      contents: read
+      id-token: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-deploy-prod-read.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on-deploy: '__RUNS_ON_DEPLOY__'
+      project-id: __GCP_PROJECT_ID__
+      wif-provider: __WIF_PROVIDER__
+      reader-sa: __READER_SA__
+      act-as-role: __ACT_AS_ROLE__
+      live-env-defaults: __LIVE_ENV_DEFAULTS__
+      install-command: '__INSTALL_COMMAND__'
+      build-command: '__BUILD_COMMAND__'

@@ -1,0 +1,35 @@
+name: Night hunt for flaky checks (3x check:full on the default branch)
+
+# Caller of the teamwain reusable workflow `teamwain-lib-flake-hunt.yml` (upstream nightly-flake-hunt.yml). Owns the triggers and `concurrency` (group `nightly-flake-hunt`, one run per night, a started run is not cancelled).
+# The cron is UTC (02:17 UTC = 03:17 / 04:17 in Europe/Prague, upstream value; adjust for another time zone). Only the default branch (cron and a manual run from it).
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nightly-flake-hunt
+  cancel-in-progress: false
+
+jobs:
+  hunt:
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-flake-hunt.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+      gate-runs-on: '__RUNS_ON_GATE__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      install-command: '__INSTALL_COMMAND__'
+      prepare-command: '__PREPARE_COMMAND__'
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}

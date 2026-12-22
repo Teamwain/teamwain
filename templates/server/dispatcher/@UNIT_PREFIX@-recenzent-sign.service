@@ -1,0 +1,37 @@
+# Template: install.sh --sign substitutes @NODE@. The signing daemon of the B reviewer (own user @SIGN_USER@).
+# The code runs from a pinned copy @SIGN_PREFIX@/current (changed only by the manual `install.sh --sign`, never by update.sh). The key and the tokens are in
+# @SIGN_CONFIG_DIR@ (0400, @SIGN_USER@). The Dispatcher veto log is only read (SupplementaryGroups=@USER@, ReadOnlyPaths); the daemon does not write to GitHub.
+# IPAddressDeny= is deliberately not used: the daemon needs DNS + the GitHub API + the notify service (addresses change).
+[Unit]
+Description=Factory - signing daemon of the B reviewer
+Requires=@UNIT_PREFIX@-recenzent-sign.socket
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@SIGN_USER@
+Group=@SIGN_USER@
+SupplementaryGroups=@USER@
+Environment=TEAMWAIN_PROJECT_ROOT=@SIGN_PREFIX@/current
+Environment=SIGN_ETC=@SIGN_CONFIG_DIR@
+Environment=TEAMWAIN_VETO_LOG=@VETO_LOG@
+EnvironmentFile=-@SIGN_CONFIG_DIR@/sign.env
+ExecStart=@NODE@ @SIGN_DAEMON@
+WorkingDirectory=@SIGN_PREFIX@/current
+StateDirectory=@UNIT_PREFIX@-recenzent-sign
+StateDirectoryMode=0700
+ReadOnlyPaths=-@VETO_LOG@
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+Restart=on-failure
+RestartSec=10

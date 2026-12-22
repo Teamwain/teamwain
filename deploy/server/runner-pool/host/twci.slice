@@ -1,0 +1,9 @@
+[Unit]
+Description=Teamwain CI jobs (twci), low priority next to other services on the host
+[Slice]
+CPUWeight=20
+IOWeight=20
+CPUQuota=200%
+MemoryHigh=5G
+MemoryMax=6G
+TasksMax=2048

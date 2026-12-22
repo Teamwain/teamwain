@@ -1,0 +1,9 @@
+{
+  "adapterOptions": {
+    "build-codemagic": {
+      "tokenEnv": "CODEMAGIC_API_TOKEN",
+      "appId": "SET-CODEMAGIC-APP-ID",
+      "workflowId": "SET-CODEMAGIC-WORKFLOW-ID"
+    }
+  }
+}

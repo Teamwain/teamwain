@@ -1,0 +1,84 @@
+name: teamwain pr health
+
+# Reusable workflow (workflow_call), port of upstream pr-health.yml: the conflict watcher. A PR with the ready label in conflict with the default branch (mergeable_state = dirty) gets the needs-rebase label, loses the ready
+# label, goes back to draft and gets ONE comment per state of the branch. `behind` / `clean` are left alone (the captain updates the branch). Nothing is merged, deployed or pushed; the ready label is never added by this job.
+# Called from templates/workflows/pr-health.yml, which owns the four triggers: `workflow_run` after the captain (the main path after a merge in the window: the captain merges with github.token and such a push does not
+# start workflows), `push` of the default branch (a merge by hand), `schedule` every 2 h (a rescue) and `workflow_dispatch` (optional dry_run), and `concurrency` (group `pr-health`, cancel-in-progress: the last run reads the live state of all PRs).
+#
+# 🔴 `workflow_run` SECURITY: the code and the config are ALWAYS from the default branch (checkout of `inputs.default-branch`, never the ref / head of the event; scripts of the pinned teamwain ref). NOTHING of the event of the
+# triggering run is read - no head_branch, display_title, head_sha, pull_requests, artifacts - they are controlled by the author of a PR. The job takes the live state of the PRs from the API itself. A test pins that this file and
+# its template read no `github.event.workflow_run` data. A manual run only from the default branch.
+# Token: contents: write (convertPullRequestToDraft of an orphaned PR needs it - POUCENI(#2195) of upstream: otherwise "Resource not accessible by integration"; the checkout is the default branch only), pull-requests: write, issues: write (labels and comments go through the issues API). Logic: core/train/pr-health.mjs, data: files.prRepair of the DEFAULT branch.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control); never runs PR code (a token with write access does not belong to the gate runner).
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      notify-environment:
+        description: GitHub environment of the notification secrets (names.notifyEnvironment).
+        type: string
+        required: true
+      dry-run:
+        description: "For workflow_dispatch: anything but the exact value 'false' = dry run (only a log, no label, comment or notification). Other events are live by design."
+        type: string
+        required: false
+        default: 'true'
+    secrets:
+      NOTIFY_BOT_TOKEN:
+        required: false
+      NOTIFY_CHAT_ID:
+        required: false
+      EVENT_HMAC:
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  health:
+    name: Conflicts of PRs with the ready label
+    # explicit events of the CALLER; a manual run only from the default branch (a script from another branch would touch labels by an unapproved code); workflow_run always runs on the default branch
+    if: ${{ (github.event_name == 'workflow_run' || github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && (github.ref == format('refs/heads/{0}', inputs.default-branch) || github.event_name == 'workflow_run') }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 10
+    permissions:
+      # POUCENI(#2195, upstream): convertPullRequestToDraft with GITHUB_TOKEN needs contents: write (otherwise "Resource not accessible by integration").
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      # The default branch ONLY, never a ref taken from the event.
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Find PRs in conflict and mark them with the conflict label
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run != 'false' && 'true' || 'false' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: pr-health

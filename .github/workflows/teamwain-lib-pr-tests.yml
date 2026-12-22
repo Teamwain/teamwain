@@ -1,0 +1,142 @@
+name: teamwain PR tests
+
+# Reusable workflow (workflow_call), port of upstream pr-tests.yml (PR testy). Called from templates/workflows/pr-tests.yml.
+# PR areas are decided by the classifier of the DEFAULT BRANCH (trusted-classify: git archive of teamwain.config.json + files.*), not by the PR checkout:
+# a PR cannot change the rules by which it is tested. Runs `local-checks --full --areas ... --no-sibling --no-emulator` (no sibling repo, no emulator).
+# Security (as upstream): called from `pull_request` only (never _target), permissions contents: read, NO secrets, no id-token, no environment,
+# fork PRs are skipped, one run per PR. The runner comes from the caller (config.runners.gate); a self-hosted runner is the caller's decision.
+# T12b2 (#299): the caller may also be started by `workflow_dispatch` on a branch (the undo task does it for the revert PR: a PR opened with the workflow token does not start `pull_request` runs). The dispatch run
+# checks the branch HEAD (`github.sha`) and reports the same check `PR testy` on that commit, so the PR shows it. Same rights (contents: read), no secrets; a dispatch is possible only for people with write access.
+# Not carried over (project-specific): the node_modules cache restore (path list of the product; restore needs a SHA-pinned actions/cache - opt-in later).
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo); any other repository skips the job.
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the runner label(s) (runners.gate), e.g. '"ubuntu-24.04"' or '["self-hosted","Linux"]'.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      install-command:
+        description: Dependency install command of the project, run without secrets (set by the caller template, never by the PR).
+        type: string
+        required: false
+        default: 'npm ci --ignore-scripts --no-audit --no-fund'
+      timeout-minutes:
+        type: number
+        required: false
+        default: 30
+
+permissions:
+  contents: read
+
+jobs:
+  pr-tests:
+    name: PR testy
+    # Fork guard: code from a foreign repo never runs here. Repo guard: the project's own repository only (project.repo).
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      # T24n (#816): own server only - a per-job TMPDIR under RUNNER_TEMP (emptied by the runner at the start and the end of each job) and an early
+      # warning when the disk is nearly full. Same two steps in every job that runs project code (scripts/workflows/__tests__/job-tmp.test.mjs).
+      - name: Job temp folder and free disk space (own runner)
+        id: twtmp
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          # A runner with a TMPDIR of its own (the JIT pool removes it itself) keeps it; an empty one, the shared /tmp and ~/tmp of the install script (core/server/simple-runner.mjs, nobody empties it) are replaced.
+          use=${TMPDIR:-/tmp}
+          make=
+          if [ "${use%/}" = /tmp ] || [ "${use%/}" = "${HOME:-}/tmp" ]; then
+            # Unix socket paths are limited to about 107 characters; a long RUNNER_TEMP keeps the TMPDIR of the runner.
+            if [ $((${#RUNNER_TEMP} + 8)) -le 70 ]; then use=$RUNNER_TEMP; make=1
+            else echo "::warning::RUNNER_TEMP is too long for a per-job TMPDIR; temporary files of this job are not removed."; fi
+          fi
+          [ -d "$use" ] || use=$RUNNER_TEMP
+          free_mb=$(df -Pm "$use" | awk 'NR==2 {print $4}') || true # an unknown value never stops the job
+          inodes=$(df -Pi "$use" | awk 'NR==2 {print ($2+0 > 0) ? $4 : "unlimited"}') || true
+          low() { [ "$free_mb" -lt "$1" ] || { [ "$inodes" != unlimited ] && [ "$inodes" -lt "$2" ]; }; } 2>/dev/null
+          advice="Delete old files of the runner user on the server (Teamwain docs/servery.md)."
+          if low 200 5000; then
+            echo "::error::The disk of this runner is full (free: $free_mb MB, $inodes inodes; needed: 200 MB, 5000 inodes). $advice Then run the job again."
+            exit 1
+          fi
+          if low 2048 100000; then echo "::warning::The disk of this runner is almost full (free: $free_mb MB, $inodes inodes). $advice"; fi
+          if [ -n "$make" ]; then
+            dir=$(mktemp -d "$RUNNER_TEMP/tXXXXXX")
+            chmod 0711 "$dir" # tests that switch to another user (sudo -u) must be able to pass through, as in /tmp
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      # actions/checkout v5.0.1 - the PR head, full history for the merge-base diff
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: PR areas (classifier from the default branch)
+        id: cls
+        uses: teamwain/teamwain/actions/trusted-classify@v0.4.0
+        with:
+          default-branch: ${{ inputs.default-branch }}
+
+      - name: Docs only -> no checks
+        if: steps.cls.outputs.kind == 'docs'
+        run: |
+          echo "### PR tests: class docs - no checks (green)" >> "$GITHUB_STEP_SUMMARY"
+
+      # Areas from the classifier output are validated ([a-z,] only) before use; nothing from the PR (title, branch) goes into `run:`.
+      - name: Check selection (summary)
+        id: sel
+        if: steps.cls.outputs.kind != 'docs'
+        env:
+          CLS_ALL: ${{ steps.cls.outputs.all }}
+          CLS_AREAS: ${{ steps.cls.outputs.areas }}
+        run: |
+          AREAS=all
+          if [ "$CLS_ALL" != true ] && [ -n "$CLS_AREAS" ]; then AREAS="$CLS_AREAS"; fi
+          case "$AREAS" in *[!a-z,]*) echo "::error::invalid areas: $AREAS"; exit 1;; esac
+          echo "areas=$AREAS" >> "$GITHUB_OUTPUT"
+          echo "### PR tests: areas $AREAS" >> "$GITHUB_STEP_SUMMARY"
+
+      # The install command comes from the caller template (inputs), through env, never interpolated; lifecycle scripts stay off in the default.
+      - name: Install dependencies
+        if: steps.cls.outputs.kind != 'docs'
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+        run: bash -ec "$INSTALL_COMMAND"
+
+      - name: Targeted checks (check:full by areas, no sibling repo, no emulator)
+        if: steps.cls.outputs.kind != 'docs'
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        with:
+          task: local-checks
+          args: --full --areas=${{ steps.sel.outputs.areas }} --no-sibling --no-emulator --retry-failed
+      # T24n (#816): a step output cannot be overwritten by a later step; a failure here never turns green tests red.
+      - name: Remove the job temp folder (own runner)
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        env:
+          JOB_TMP: ${{ steps.twtmp.outputs.dir }}
+        run: |
+          # The step shell has -e: a file of another user makes chmod fail and must not stop the removal of the rest.
+          if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ] && [ ! -L "$JOB_TMP" ]; then
+            chmod -R u+rwX -- "$JOB_TMP" 2>/dev/null || true
+            rm -rf -- "$JOB_TMP" || echo "::warning::Some temporary files of this job could not be removed."
+          fi
+
+concurrency:
+  group: teamwain-pr-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true

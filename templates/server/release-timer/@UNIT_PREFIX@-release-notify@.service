@@ -1,0 +1,21 @@
+# Template: rendered by `teamwain init`; install.sh substitutes only @NODE@. Started from OnFailure=; %i = the name of the failed unit.
+# The credentials of the notify adapter come from the environment file (names in adapterOptions), not from this unit.
+[Unit]
+Description=Release train - message, the unit %i failed
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Environment=TEAMWAIN_PROJECT_ROOT=@PREFIX@
+EnvironmentFile=-@NOTIFY_ENV@
+WorkingDirectory=@PREFIX@
+ExecStart=@NODE@ @OPS_DIR@/notify-failure.mjs %i
+TimeoutStartSec=60
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectControlGroups=yes

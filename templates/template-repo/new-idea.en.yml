@@ -1,0 +1,23 @@
+name: "What should the app do?"
+description: "Describe in your own words what you want. No technical words needed."
+title: "Idea: "
+labels:
+  - "__IDEA_LABEL__"
+body:
+  - type: markdown
+    attributes:
+      value: "**Never paste a password, token or key here.** Write what you want the app to do, who uses it and what they see on the screen. One idea per issue."
+  - type: textarea
+    id: idea
+    attributes:
+      label: "What should the app do?"
+      description: "Example: \"People can sign up with their e-mail and see a list of their tasks.\""
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: "How will you know it works?"
+      description: "What do you do and what do you expect to see? Optional, but it makes the result much better."
+    validations:
+      required: false

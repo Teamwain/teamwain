@@ -1,0 +1,113 @@
+name: teamwain b tap
+
+# Reusable workflow (workflow_call), port of upstream release-b-tap.yml: SHIP-B-1 (docs § 2.4d). Not run on its own - the project template `b-tap.yml` owns the trigger
+# (`workflow_dispatch` only: the approval webhook of the project dispatches it from the default branch), `run-name` and `concurrency` (group `release-b-tap`).
+# Writes the result of ONE tap of the owner on the captain message "Approve N changes of the control system?". Nothing from the webhook is taken as verified: for every PR it is checked
+# again that the PR is open, that the newest status `release-train/b-approval` on the CURRENT head is pending from `github-actions[bot]`, younger than 24 h, and carries the HMAC
+# fingerprint of this nonce and of the run of the captain. Then: approve -> success with the fingerprint `ok=` (the captain lets a PR of risk B through only with it), reject -> failure +
+# ship-blocked + needs-human + comment. A PR whose head changed drops out (no request on the new head). A second tap finds the status closed and writes nothing.
+# TAP-STITEK-1 (#1553): a PR with the human gate (chat-ok + approval of Reviewer B on the exact head) goes into the same request; Approve also writes the record
+# release-train/review-sha (`by=<actor>`, HMAC `review:`) and the label ready-to-ship, only when the run was started by an actor of trust.actors and only on the head verified by the
+# fingerprint of the request; the head is checked again after the label.
+#
+# Why a workflow and not a write from the webhook: the token of the webhook may start Actions and read PRs and statuses; only the `github.token` of this run may write statuses
+# and labels - no new right, secret or token.
+# SECURITY: the approval HMAC key is a secret of the workflows ENVIRONMENT (default branch only); the scripts come from the pinned action, PR code neither runs nor is read here.
+# The workflows token is NOT here. NONCE: the scripts read the inputs of the dispatch from the event file ($GITHUB_EVENT_PATH); the nonce is in no `env:` and no `with:` (SHIP-B-2) -
+# GitHub prints the `env:` of a step into the log header before `::add-mask::` and everybody with the Actions right reads the log. That is why this workflow has NO input for it.
+# SMYCKA-2 (#927): after an approval the job `captain` starts the captain from the default branch at once (1 tap = a merge), see the job.
+# Security: explicit event (`workflow_dispatch` of the caller), the default branch only, `github.repository == inputs.repo` on every job.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the other GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch).', type: string, required: true }
+      workflows-environment: { description: 'Environment of the approval HMAC key (names.environment).', type: string, required: true }
+      notify-environment: { description: 'Environment of the notification secrets (names.notifyEnvironment).', type: string, required: true }
+    secrets:
+      # the first one belongs to the workflows ENVIRONMENT (in a job with an environment the environment secret wins)
+      APPROVAL_HMAC_KEY: { required: false }
+      NOTIFY_BOT_TOKEN: { required: false }
+      EVENT_HMAC: { required: false }
+      NOTIFY_CHAT_ID: { required: false }
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tap:
+    name: Verify and write the tap
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    # Environment because of the HMAC key (default branch only); GitHub-hosted, the nonce must not reach a shared server.
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 5
+    outputs:
+      # SMYCKA-2 (#927): true = the tap "Approve" wrote success for at least one PR -> the job captain starts the captain
+      approved: ${{ steps.tap.outputs.approved }}
+    permissions:
+      contents: read
+      # GET of the workflows environment and its branch list
+      actions: read
+      # the result of the tap on the PR head
+      statuses: write
+      # reject: labels and a comment; TAP-STITEK-1: the label ready-to-ship of a PR with the human gate (this job only)
+      pull-requests: write
+      issues: write
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+      - name: Verify the tap and write the result
+        id: tap
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: captain-b-approval
+          args: --tap
+
+  # SMYCKA-2 (#927, cut 3): 1 tap = a merge. After a tap that approved something it starts the captain at once (the captain workflow from the default branch, source=manual,
+  # dry_run=false) - before, the next captain run merged (by hand or after an hour). A separate job: only the notification environment, without the approval key; token = `github.token`
+  # with `actions: write` (workflow_dispatch is the only event GITHUB_TOKEN may start, no new secret). The group `release-train` keeps one waiting run only -> dispatch only when
+  # nothing waits (core/train/tap-captain.mjs). A failure = a message in the channel, the run stays green (the approval is written, the next captain merges). GitHub-hosted.
+  captain:
+    name: Start the captain after the approval
+    needs: tap
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.tap.result == 'success' && needs.tap.outputs.approved == 'true' }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    environment: ${{ inputs.notify-environment }}
+    # DLUH-1A (#1083): when a window / a workflows merge waits in the queue, the job waits (max 20 min) until it starts and then dispatches.
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      # the list of waiting runs of the group release-train + workflow_dispatch of the captain workflow
+      actions: write
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+      - name: Start the captain from the default branch (only when nothing waits in the train queue)
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED: ${{ needs.tap.outputs.approved }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: tap-captain

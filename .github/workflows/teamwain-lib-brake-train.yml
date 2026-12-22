@@ -1,0 +1,72 @@
+name: teamwain brake train
+
+# Reusable workflow (workflow_call), port of upstream brake-train.yml: MK6-1b BRZDA-VLAK (#583). Not run on its own - the project template `brake-train.yml` owns the trigger
+# (`workflow_dispatch` only), `run-name` and `concurrency`.
+# The platform STOP (level 2) stops the release train too: `stop` opens (or keeps) ONE issue with the brake label, `resume` closes the open ones. The guard of the captain and the
+# window (`window-guard`, BRAKE_CHECK + BRAKE_ISSUES) returns go=false while such an issue is open. The label comes from the project data (`labels.platformBrake`) as the input `brake-label`
+# (the same value the guard reads - captain.test.mjs).
+# No checkout, no code, no secret, no teamwain action: only the token of the run with `issues: write`. Values of the event only through `env`, never into the script.
+# Security: explicit event (`workflow_dispatch` of the caller), the default branch only, `github.repository == inputs.repo`.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the other GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch); the brake may be pulled only from it.', type: string, required: true }
+      brake-label: { description: 'Label of the brake issue (labels.platformBrake of the release-train data).', type: string, required: true }
+      action: { description: 'stop = pull the brake (open the brake issue), resume = release it (close the issue)', type: string, required: true }
+      episode: { description: 'Id of the brake episode, only for the issue text.', type: string, required: false, default: '' }
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  brake:
+    name: Brake issue
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.brake-label != '' }}
+    # GitHub-hosted as upstream (the workflow has no secret and no code; the control runner is not needed)
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open / close the brake issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ inputs.action }}
+          EPISODE: ${{ inputs.episode }}
+          BRAKE_LABEL: ${{ inputs.brake-label }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          label="$BRAKE_LABEL"
+          case "$label" in ''|-*|*[!A-Za-z0-9_.:\ -]*) echo "::error::invalid brake label"; exit 1;; esac
+          episode=$(printf '%s' "$EPISODE" | tr -cd 'A-Za-z0-9_-' | cut -c1-64)
+          run_url="$GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID"
+          open=$(gh api -X GET "repos/$repo/issues" -f state=open -f labels="$label" -f per_page=100 \
+            --jq '[.[] | select(.pull_request == null) | .number] | map(tostring) | join(" ")')
+          case "$ACTION" in
+            stop)
+              if [ -n "$open" ]; then echo "✅ brake already pulled (issue #$open) - nothing new"; exit 0; fi
+              gh api -X POST "repos/$repo/labels" -f name="$label" -f color=B60205 \
+                -f description='Platform brake pulled - the captain and the deploy window stand (MK6-1b)' >/dev/null 2>&1 || true
+              body=$(printf '%s\n\n%s\n%s\n\n%s\n' \
+                "The platform brake (STOP level 2) stopped the release train: the captain merge and the deploy window return \`go=false\` while this issue is open." \
+                "- episode: \`${episode:-unknown}\`" \
+                "- run: $run_url" \
+                "Releasing the brake in the admin closes this issue. A hotfix does not read the brake.")
+              n=$(gh api -X POST "repos/$repo/issues" -f title='Platform brake pulled - the train stands' -f body="$body" -f "labels[]=$label" --jq .number)
+              echo "🛑 train brake pulled: issue #$n" ;;
+            resume)
+              if [ -z "$open" ]; then echo "✅ no open issue with the brake label - the train already runs"; exit 0; fi
+              for n in $open; do
+                gh api -X POST "repos/$repo/issues/$n/comments" -f body="Platform brake released (episode \`${episode:-unknown}\`, run $run_url) - the train runs again." >/dev/null
+                gh api -X PATCH "repos/$repo/issues/$n" -f state=closed -f state_reason=completed >/dev/null
+                echo "✅ issue #$n closed"
+              done ;;
+            *) echo "::error::unknown action (stop | resume)"; exit 1 ;;
+          esac

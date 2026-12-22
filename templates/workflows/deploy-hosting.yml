@@ -1,0 +1,66 @@
+name: Deploy hosting
+
+# Caller of the teamwain reusable workflow `teamwain-lib-deploy-hosting.yml` (upstream hosting deploy workflow): Firebase Hosting deploy through Workload Identity Federation (no key, no repository secret).
+# Owns what a reusable workflow must not: the trigger (workflow_dispatch ONLY - the job `after` of the functions deploy dispatches it through the deploy adapter, a hand run is the same event), the inputs, `run-name` and `concurrency`.
+#
+# KEEP THE FILE NAME `deploy-hosting.yml` (any name starting with `deploy-`): the WIF provider of the project lets in only a `workflow_ref` that starts with `.github/workflows/deploy-`; for a reusable workflow that
+# claim is THIS caller file. The inputs `sites`, `origin` and `sha` are the ones the deploy adapter sends (`sites` = the ids of the release-train data `hosting[]`, joined by a comma; they are also the keys of
+# `adapterOptions.deploy-firebase.hostingTargets`); the fixed `hosting[].inputs` of the release-train data must send `dry_run: 'false'` for a real deploy. A dry run is the default: `firebase deploy --dry-run` runs the build
+# and the permission check, nothing is uploaded. The `run-name` below is what the window looks for to find the last real deploy: list its values in `hosting[].runName` (for example `Hosting web — deploy`).
+# The group `deploy` is shared with the functions deploy (one deploy at a time), the window and the hotfix check it before they dispatch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sites:
+        description: 'Hosting targets to deploy (the keys of hostingTargets, comma separated). Empty = every target.'
+        type: string
+        default: ''
+      origin:
+        description: 'Who started it: manual = by hand (default, no notification), window / hotfix = the job after of the functions deploy (the result is notified)'
+        type: choice
+        options: [manual, window, hotfix]
+        default: manual
+      sha:
+        description: 'Commit to deploy (40 hex, an ancestor of the default branch, from the window / a hotfix); empty = the head of the default branch'
+        type: string
+        default: ''
+      dry_run:
+        description: 'true = only the build and the permission check (default), false = a real deploy'
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+run-name: Hosting ${{ inputs.sites || 'all' }} — ${{ inputs.dry_run && 'dry-run' || 'deploy' }}${{ inputs.sha != '' && format(' @ {0}', inputs.sha) || '' }}
+
+jobs:
+  hosting:
+    # a called workflow may not ask for more than this job grants: the union of its jobs (deploy, smoke-web, notify)
+    permissions:
+      contents: read
+      id-token: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-deploy-hosting.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      runs-on-deploy: '__RUNS_ON_DEPLOY__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      project-id: __GCP_PROJECT_ID__
+      wif-provider: __WIF_PROVIDER__
+      deployer-sa: __DEPLOYER_SA__
+      install-command: '__HOSTING_INSTALL_COMMAND__'
+      build-command: '__HOSTING_BUILD_COMMAND__'
+      smoke-site: __SMOKE_SITE__
+      sites: ${{ inputs.sites }}
+      origin: ${{ inputs.origin }}
+      sha: ${{ inputs.sha }}
+      dry-run: ${{ format('{0}', inputs.dry_run) }}
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}

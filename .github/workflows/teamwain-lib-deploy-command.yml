@@ -1,0 +1,301 @@
+name: teamwain deploy command
+
+# Reusable workflow (workflow_call) of the deploy adapter `command` (T5d, #164): the project deploys with its OWN script (Vercel, Netlify, Cloudflare Pages, anything with a CLI). OWN generalisation, no upstream
+# workflow (like teamwain-lib-agent-session.yml); the pattern is the functions / hosting deploy (#107 / #120): guard on the default branch, validated inputs through env, a real run ONLY with the exact `dry-run: false`,
+# approval = a GitHub environment with required reviewers (fail closed: no environment = a real run is refused), the job `after` of the window. Called from templates/workflows/deploy-command.yml, which owns the
+# trigger (workflow_dispatch ONLY), the inputs the window sends (codebase, only, dry_run, include_critical, mode, origin, context), `run-name` and `concurrency` (group `deploy`).
+#
+# The commands are ARGV ARRAYS of `adapterOptions.deploy-command` run by the task `deploy-command` WITHOUT a shell (shell metacharacters are refused when the config is read). Jobs:
+#   gate   - control runner, no token, no environment: checks the inputs and the config, prints the plan; the decision about the rollback (task `rollback-gate`, switch vars.ROLLBACK_ENABLED);
+#            REFUSES a real run without an approval environment, and a real run that asks for a rollback when the project has no `rollbackCommand` (the window sees a red run before anything is deployed).
+#   deploy - only a real run, `environment: <approval-environment>` (the required reviewers approve), deploy runner: install (no lifecycle scripts) -> build (NO token) -> deploy (the token ONLY here) -> HTTPS smoke
+#            -> rollback after a red smoke (only when the gate asked for it; the token again, only there). The smoke runs on the deploy runner: it must reach the public address.
+#   after  - the window / hotfix summary and notification (task `after-run`, as the functions deploy).
+# The deploy token is an ENVIRONMENT secret (its NAME is the input `token-secret`, the variable the CLI reads is `adapterOptions.deploy-command.tokenEnv`); it is read in the two steps that need it and nowhere else.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control); runs no PR code, has no token.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      runs-on-deploy:
+        description: JSON of the deploy-runner label(s) (runners.deploy); the job with the deploy token.
+        type: string
+        required: true
+      notify-environment:
+        description: GitHub environment of the notification secrets (names.notifyEnvironment); used by the job `after` only.
+        type: string
+        required: true
+      approval-environment:
+        description: 'GitHub environment with required reviewers that gates a REAL deploy (adapterOptions.deploy-command.environment). Empty = a real run is refused (fail closed).'
+        type: string
+        required: false
+        default: ''
+      token-secret:
+        description: 'NAME of the environment secret that holds the deploy token (adapterOptions.deploy-command.tokenSecret). Empty = the project needs no token.'
+        type: string
+        required: false
+        default: ''
+      install-command:
+        description: Dependency install command (runs with NPM_CONFIG_IGNORE_SCRIPTS=true). Empty = none.
+        type: string
+        required: false
+        default: 'npm ci --ignore-scripts --no-audit --no-fund'
+      node-options:
+        description: Optional NODE_OPTIONS of the jobs.
+        type: string
+        required: false
+        default: ''
+      origin:
+        description: 'Who started the run: manual | window | hotfix (window / hotfix: the job `after` sends the summary).'
+        type: string
+        required: false
+        default: manual
+      context:
+        description: 'JSON for the summary (window, source, reason, runUrl, manualOnly, rollback) - sent by the window / hotfix; it never reaches the job `deploy`.'
+        type: string
+        required: false
+        default: '{}'
+      dry-run:
+        description: "A real deploy ONLY with the exact value 'false'; anything else = a dry run (the gate prints the plan, nothing is installed, built or deployed)."
+        type: string
+        required: false
+        default: 'true'
+    secrets:
+      NOTIFY_BOT_TOKEN:
+        required: false
+      NOTIFY_CHAT_ID:
+        required: false
+
+# Nothing at the workflow level; every job asks for what it needs (a new job without its own block gets nothing).
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Inputs reach the scripts through env (never `${{ }}` inside `run`); validated in the step "Check the inputs". The dry-run switch fails closed: a real deploy only for the exact 'false'.
+  IN_ORIGIN: ${{ inputs.origin }}
+  IN_DRY_RUN: ${{ inputs.dry-run == 'false' && 'false' || 'true' }}
+  GUARD_REPO: ${{ inputs.repo }}
+  GUARD_REF: refs/heads/${{ inputs.default-branch }}
+  NODE_OPTIONS: ${{ inputs.node-options }}
+
+jobs:
+  gate:
+    name: Gate (inputs, config, rollback decision)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      rollback: ${{ steps.rollback.outputs.rollback }}
+      unit: ${{ steps.plan.outputs.unit }}
+    steps:
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::Deploy is allowed only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      - name: Check the inputs
+        env:
+          IN_APPROVAL_ENV: ${{ inputs.approval-environment }}
+          IN_TOKEN_SECRET: ${{ inputs.token-secret }}
+          IN_NODE_OPTIONS: ${{ inputs.node-options }}
+        run: |
+          fail() { echo "::error::Invalid input: $1"; exit 1; }
+          [[ "$IN_ORIGIN" =~ ^(manual|window|hotfix)$ ]] || fail "origin (manual | window | hotfix)"
+          [[ "$IN_APPROVAL_ENV" =~ ^[A-Za-z0-9._-]{0,100}$ ]] || fail "approval-environment"
+          [[ "$IN_TOKEN_SECRET" =~ ^([A-Za-z_][A-Za-z0-9_]{0,99})?$ ]] || fail "token-secret"
+          [[ "$IN_NODE_OPTIONS" =~ ^[A-Za-z0-9=_.\ -]*$ ]] || fail "node-options"
+          # Fail closed: a real deploy without an approval gate is not started at all.
+          if [ "$IN_DRY_RUN" = false ] && [ -z "$IN_APPROVAL_ENV" ]; then
+            echo "::error::A real deploy needs the input approval-environment (a GitHub environment with required reviewers: adapterOptions.deploy-command.environment). Without it only the dry run is possible."
+            exit 1
+          fi
+
+      # actions/checkout v5.0.1 - the config and scripts of the default branch only (no npm ci, no build)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Plan (config check, the commands are printed, nothing runs)
+        id: plan
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        with:
+          task: deploy-command
+          args: --which=check --github-output
+
+      - name: Decision about the rollback
+        id: rollback
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLLBACK_ENABLED: ${{ vars.ROLLBACK_ENABLED }}
+          ORIGIN: ${{ inputs.origin }}
+          DRY_RUN: ${{ inputs.dry-run == 'false' && 'false' || 'true' }}
+          ONLY: ''
+          CONTEXT: ${{ inputs.context }}
+        with:
+          task: rollback-gate
+          args: --github-output
+
+      # Fail closed: the window asked for a rollback after a red smoke, but the project has none -> nothing is deployed, the run is red (the window / the person sees it).
+      - name: A requested rollback must be available
+        env:
+          ROLLBACK: ${{ steps.rollback.outputs.rollback }}
+          HAS_ROLLBACK: ${{ steps.plan.outputs.has-rollback }}
+        run: |
+          if [ "$IN_DRY_RUN" = false ] && [ "$ROLLBACK" = true ] && [ "$HAS_ROLLBACK" != true ]; then
+            echo "::error::A rollback is requested (ROLLBACK_ENABLED / context.rollback) but adapterOptions.deploy-command.rollbackCommand is not configured. Nothing was deployed. Configure the rollback, or switch the rollback off."
+            exit 1
+          fi
+
+  deploy:
+    name: Deploy (command)
+    needs: gate
+    if: ${{ inputs.dry-run == 'false' && inputs.approval-environment != '' && github.run_attempt == 1 && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-deploy) }}
+    environment: ${{ inputs.approval-environment }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      deployed: ${{ steps.deploy.outcome == 'success' && needs.gate.outputs.unit || '' }}
+      smoke: ${{ steps.smoke.outcome }}
+    steps:
+      - name: Guard (default branch of this repository only, first attempt)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::Deploy is allowed only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+          [ "$GITHUB_RUN_ATTEMPT" = 1 ] || { echo "::error::A re-run does not deploy (a new run, a new approval)."; exit 1; }
+
+      # actions/checkout v5.0.1 - the commit the run was dispatched at (the head of the default branch)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      # No lifecycle scripts: the project's install command is safe whatever it contains.
+      - name: Install dependencies (no lifecycle scripts)
+        if: inputs.install-command != ''
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+        run: bash -ec "$INSTALL_COMMAND"
+
+      # The build NEVER sees the deploy token (the secret is referenced only by the two steps below).
+      - name: Build
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+        with:
+          task: deploy-command
+          args: --which=build
+
+      - name: Deploy
+        id: deploy
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          TEAMWAIN_DEPLOY_TOKEN: ${{ secrets[inputs.token-secret] }}
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+        with:
+          task: deploy-command
+          args: --which=deploy
+
+      - name: Smoke (HTTPS, status 200, no redirect)
+        id: smoke
+        continue-on-error: true
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        with:
+          task: deploy-command
+          args: --which=smoke
+
+      # Only when the gate asked for a rollback (a switch AND a context) and the smoke is red; the token only here.
+      - name: Rollback after a red smoke
+        id: rollback
+        if: steps.smoke.outcome == 'failure' && needs.gate.outputs.rollback == 'true'
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          TEAMWAIN_DEPLOY_TOKEN: ${{ secrets[inputs.token-secret] }}
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+        with:
+          task: deploy-command
+          args: --which=rollback
+
+      # A red smoke is a red job, also after a successful rollback (the deploy did not hold).
+      - name: The smoke decides the result
+        if: steps.smoke.outcome == 'failure'
+        run: |
+          echo "::error::The smoke failed after the deploy (rollback: ${ROLLBACK_OUTCOME:-not requested})."
+          exit 1
+        env:
+          ROLLBACK_OUTCOME: ${{ steps.rollback.outcome }}
+
+  after:
+    name: Summary and notification (control runner)
+    needs: [gate, deploy]
+    if: ${{ always() && (inputs.origin == 'window' || inputs.origin == 'hotfix') && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 10
+    # issues: write only for the alert after a rollback (an issue + the brake label); actions: write is what the summary of the functions deploy asks for as well
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+    steps:
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The summary only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      # actions/checkout v5.0.1 - scripts and data only (no npm ci, no build)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Summary and notification
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORIGIN: ${{ inputs.origin }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          CONTEXT: ${{ inputs.context }}
+          DRY_RUN: ${{ inputs.dry-run == 'false' && 'false' || 'true' }}
+          ONLY: ${{ needs.gate.outputs.unit }}
+          DEPLOYED: ${{ needs.deploy.outputs.deployed }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          RECORDS_RESULT: skipped
+          SMOKE_RESULT: ${{ needs.deploy.outputs.smoke == 'failure' && 'failure' || (needs.deploy.outputs.smoke == 'success' && 'success' || 'skipped') }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: after-run

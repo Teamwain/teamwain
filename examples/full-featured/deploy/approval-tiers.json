@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "_comment": "Example after example-app deploy/approval-tiers.json (A and C copied). A = reversible and watched → no approval; B = the project's allow-list → the approve adapter decides; C = owner only, automation never. A step in two sections or (with B present) in none = denied.",
+  "A": {
+    "merge-pr": "sloučení PR po review Chatu a zelené bráně (ne PR měnící .github/workflows → merge-workflow-pr, B)",
+    "deploy-merged": "nasazení funkcí, které už jsou sloučené v masteru",
+    "fix-tests-pr": "oprava testů v otevřeném PR",
+    "merge-records-pr": "sloučení PR se záznamem otisků po nasazení (jen data, ověřené soubory, zamčeno na hlavu); projekt ho může přesunout do B",
+    "dry-run": "dry-run / plán bez zápisu",
+    "read": "čtení (logy, Firestore, GitHub, stav)",
+    "vlak-off": "vypnutí RELEASE_TRAIN_ENABLED — bezpečnostní brzda, nesmí čekat na schválení (zapnutí vlak-on je B)"
+  },
+  "B": {
+    "merge-workflow-pr": "merge of a PR touching .github/",
+    "ruleset-apply": "change of the default-branch ruleset"
+  },
+  "C": {
+    "cena": "změna ceny, tarifu nebo nabídky",
+    "zdravotni-tvrzeni": "zdravotní tvrzení v textech",
+    "penize": "platby, refundace, rozpočty, cokoli s penězi",
+    "klic-pat": "vytvoření, vložení nebo předání klíče / PAT / hodnoty secretu"
+  }
+}

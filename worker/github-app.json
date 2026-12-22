@@ -1,0 +1,16 @@
+{
+  "name": "teamwain-wizard",
+  "url": "SET_WIZARD_URL",
+  "description": "Installed on ONE repository you created from teamwain-start: opens the installation issue and shows the progress of the installation.",
+  "callback_urls": ["SET_WORKER_ORIGIN/api/callback"],
+  "request_oauth_on_install": true,
+  "setup_on_update": true,
+  "public": true,
+  "default_permissions": {
+    "actions": "read",
+    "issues": "write",
+    "metadata": "read",
+    "secrets": "read"
+  },
+  "default_events": []
+}

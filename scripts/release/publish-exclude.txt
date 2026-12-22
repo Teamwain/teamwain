@@ -1,0 +1,23 @@
+# T11b (#312): development material that is NOT part of the public snapshot (one pattern per line, `#` = comment).
+#   `dir/`  = the whole directory · `*` = anything but `/` · `**` = anything including `/` · otherwise the exact path.
+# The snapshot must still pass `npm ci && npm test` (publish-public --verify). A test that needs an excluded file is excluded here too.
+# Development notes and decisions
+docs/rozhodnuti/
+docs/plan.md
+docs/testy-parita*
+docs/inventura-vazeb.md
+docs/pokryti-importu.md
+# Upstream catch-up (a private workflow of the maintainers)
+docs/dorovnani.md
+UPSTREAM.md
+scripts/sync/**
+scripts/parity/**
+.github/workflows/teamwain-upstream-sync.yml
+# Rules of the development repo itself
+CLAUDE.md
+.claude/
+# T59 provider parity: its table and rule are in the two places above, the test is of the development repo only
+core/adapters/__tests__/provider-parity.test.mjs
+# Company website, not part of the product
+site/
+.github/workflows/deploy-site.yml

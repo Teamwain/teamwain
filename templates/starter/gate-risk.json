@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "areas": {
+    "shared": [
+      "package.json",
+      "package-lock.json",
+      "**/package.json",
+      "**/package-lock.json",
+      ".github/**",
+      "teamwain.config.json",
+      "deploy/*.json"
+    ],
+    "paths": {
+      "code": ["src/**", "lib/**", "scripts/**", "test/**", "tests/**"],
+      "docs": ["docs/**", "*.md"]
+    },
+    "checks": {
+      "check": ["*"],
+      "secret-scan": ["*"],
+      "deps-audit": ["*"],
+      "semgrep-run": ["*"],
+      "slop-guard": ["*"],
+      "ui-tokens": ["*"],
+      "check-full": ["*"]
+    }
+  },
+  "docs": {
+    "prefixes": ["docs/"],
+    "mdOnlyPrefixes": [".claude/rules/"],
+    "extensions": [".md", ".txt", ".png", ".jpg", ".jpeg", ".gif", ".svg"],
+    "rootFiles": ["README.md", "CLAUDE.md", "LICENSE"],
+    "codeCoupled": []
+  }
+}

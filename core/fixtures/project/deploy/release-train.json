@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 1,
+  "timezone": "UTC",
+  "windows": {
+    "captain": [
+      "11:30",
+      "19:30"
+    ],
+    "deploy": [
+      "12:00",
+      "20:00"
+    ]
+  },
+  "toleranceMin": {
+    "early": 2,
+    "late": 60,
+    "hourlyLate": 20
+  },
+  "labels": {
+    "ready": "ready-to-ship",
+    "blocked": "ship-blocked",
+    "hotfix": "hotfix"
+  },
+  "trust": {
+    "actors": [
+      "acme-owner"
+    ]
+  },
+  "riskB": {
+    "requireTap": true,
+    "tapSlots": [
+      "09:30",
+      "11:30",
+      "15:30",
+      "19:30"
+    ],
+    "tapOnManual": true,
+    "vetoMin": 15,
+    "vetoNight": true,
+    "vetoHours": [
+      "09:30",
+      "11:30",
+      "15:30",
+      "19:30"
+    ],
+    "vetoPaths": [
+      "src/**",
+      "api/**",
+      "site/**",
+      "modules/**",
+      "docs/**",
+      "scripts/**",
+      "deploy/**",
+      ".claude/**"
+    ],
+    "tapPaths": [
+      "src/index.ts",
+      "src/secrets.ts",
+      "api/auth/**",
+      "**/access/**",
+      "**/package*.json",
+      "**/.npmrc",
+      "**/.env*",
+      "**/CLAUDE.md",
+      "deploy/risk.json",
+      "deploy/release-train.json",
+      "deploy/work-queue.json",
+      "deploy/approval-tiers.json",
+      ".claude/settings*",
+      ".claude/routines/**",
+      "api/*Approval*.ts",
+      "api/*Webhook*.ts",
+      "api/*Auth*.ts",
+      "src/platform/humanApi/secret.ts",
+      "src/services/*Token.ts",
+      "**/rbacUtils.ts",
+      "src/email/auth.ts",
+      "**/webhookSignature.ts",
+      "src/frozen/**",
+      "src/agents/**",
+      "src/runtimeSa/**",
+      "src/promoCode/**",
+      "site/scripts/**",
+      "**/astro.config.*",
+      "src/lib/firebase*.ts",
+      "site/src/lib/firebase*.ts",
+      "modules/*/src/index.ts",
+      "scripts/ops/dispatch*.mjs",
+      "scripts/ops/*approval*",
+      "scripts/release/lib/veto-paths.mjs",
+      "scripts/release/lib/b-veto*.mjs",
+      "scripts/release/lib/pr-risk.mjs",
+      "scripts/release/lib/captain.mjs",
+      "scripts/release/captain-*.mjs",
+      "scripts/release/lib/review-record.mjs",
+      "scripts/github/**",
+      "scripts/pr/**",
+      "scripts/lib/gate-status.mjs",
+      "scripts/iam/**",
+      "scripts/security/**",
+      "scripts/ops/lib/risk.mjs",
+      "scripts/ops/lib/recenzent-*.mjs",
+      "deploy/dispatch.json",
+      "deploy/gate-risk.json",
+      "deploy/pr-repair.json",
+      "deploy/endpoint-registry.json",
+      "deploy/public-endpoints.json",
+      "deploy/server/**",
+      "infra/server/**",
+      ".claude/hooks/**",
+      ".claude/routines/**",
+      "scripts/release/lib/*tap-captain*",
+      "src/email/templates/**",
+      "**/tsconfig*.json",
+      "scripts/ops/lib/dispatch-channel.mjs",
+      "**/jest.config.*",
+      "**/vitest.config.*",
+      "scripts/checks/**",
+      "scripts/local-checks.mjs",
+      "scripts/lib/**"
+    ],
+    "trustRoots": [
+      "scripts/ops/dispatcher.mjs",
+      "scripts/release/lib/review-verify.mjs",
+      "scripts/release/lib/b-veto.mjs",
+      "scripts/release/lib/veto-paths.mjs"
+    ],
+    "trustClosure": [
+      "scripts/ops/dispatcher.mjs",
+      "scripts/ops/lib/StallWatch.mjs",
+      "scripts/ops/lib/dispatch-work.mjs",
+      "scripts/release/captain-plan.mjs",
+      "scripts/release/lib/b-veto-merge.mjs",
+      "scripts/release/lib/b-veto.mjs",
+      "scripts/release/lib/captain.mjs",
+      "scripts/release/lib/conflict-allowlist.mjs",
+      "scripts/release/lib/pr-risk.mjs",
+      "scripts/release/lib/recenzent-sign.mjs",
+      "scripts/release/lib/review-verify.mjs",
+      "scripts/release/lib/train.mjs",
+      "scripts/release/lib/veto-paths.mjs"
+    ],
+    "moneyWords": "payment|billing|premium|revenuecat|pricing|price|subscription|purchase|checkout|invoice|refund|entitlement|paywall|stripe|promo",
+    "recenzent": {
+      "maxFiles": 60,
+      "maxAgeDays": 7,
+      "signWaitMin": 60
+    },
+    "workflowTapFiles": [
+      "/^ship-.*\\.ya?ml$/",
+      "/-tap.*\\.ya?ml$/",
+      "/^captain.*\\.ya?ml$/",
+      "/^batch.*\\.ya?ml$/",
+      "/^(b-request|newfn-request|window)\\.ya?ml$/",
+      "/^review-record\\.ya?ml$/"
+    ]
+  },
+  "limits": {
+    "maxPerWindow": 8,
+    "maxSharedPerWindow": 1,
+    "windowBudgetMin": 110
+  },
+  "docsOnly": {
+    "extensions": [
+      ".md"
+    ],
+    "prefixes": [
+      "docs/"
+    ],
+    "files": [
+      "README.md"
+    ]
+  },
+  "shared": {
+    "titleTag": "[shared]",
+    "basenames": [
+      "core-lib",
+      "llmRouter"
+    ],
+    "prefixes": [
+      "packages/shared/src/"
+    ]
+  },
+  "deploy": {
+    "workflow": "deploy.yml",
+    "mode": "fast",
+    "includeCritical": true,
+    "hotfixMaxFunctions": 10
+  }
+}

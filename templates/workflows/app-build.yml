@@ -1,0 +1,283 @@
+name: App · Build
+
+# Profile workflow (T14e, #319; design docs/rozhodnuti/2026-12-14-poradce-a-profily.md § 6): the build of a native / mobile app. One job per profile:
+# `eas` (expo, T14h), `flutter` (flutter, T16b), `android` (android-kotlin, T14j), `ios` (ios-swift, T14i), `python` (python-data, T17b). `flutter`, `android` and `ios` really build, `python` lints and tests; `eas` is still a green no-op on the light runner (skeleton).
+# The job `profile` (the profile gate of T14d, the literal pattern `profileGateJob` of core/init/workflows.mjs) reads `app.profile` of the DEFAULT branch at run time;
+# each build job runs only for ITS profile (`needs.profile.outputs.profile`), so the expensive job of one profile (macOS for ios) never starts for another.
+# Never on every push: only by hand or for a version tag `v*` (§ 6: the macOS runner only by hand / tag). Fork guard: the payload repository is this repository and not a fork.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+# One build per ref at a time; a started build is never cancelled (a store upload must not stop half way).
+concurrency:
+  group: app-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  profile:
+    # profile gate (T14d): the jobs below run only for the profiles expo, flutter, android-kotlin, ios-swift, python-data; out of them the run is green and the jobs are skipped
+    if: ${{ vars.TEAMWAIN_PROFILE == '' || contains(fromJSON('["expo","flutter","android-kotlin","ios-swift","python-data"]'), vars.TEAMWAIN_PROFILE) }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      'on': ${{ steps.gate.outputs.on }}
+      'profile': ${{ steps.gate.outputs.profile }}
+    steps:
+      # actions/checkout v5.0.1 - only the config of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Profile gate
+        id: gate
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        with:
+          task: profile-gate
+          args: --for=expo,flutter,android-kotlin,ios-swift,python-data
+
+  eas:
+    # T14h: EAS build (expo); store submission always with a human
+    needs: profile
+    if: ${{ needs.profile.outputs.on == 'true' && needs.profile.outputs.profile == 'expo' && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Skeleton (T14h fills the EAS build)
+        shell: bash
+        run: echo "app-build eas - skeleton of the expo profile, no build steps yet (T14h). Nothing to do, the run stays green."
+
+  flutter:
+    # T16b: flutter analyze + flutter test + the debug APK as an artifact. The Flutter SDK is pinned by tag AND commit (no setup action is pinned in this repository: the clone is verified instead).
+    # The platform folder android/ is not part of the starter: `flutter create` generates it. The release key is NOT here: a signing build is a separate job in an environment with required reviewers (starter README).
+    needs: profile
+    if: ${{ needs.profile.outputs.on == 'true' && needs.profile.outputs.profile == 'flutter' && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    # the hosted image, not the light runner: it carries JDK 17 and the Android SDK (licences accepted); the 1-core light runner has neither and caps a job at 15 minutes
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 30
+    # contents: read only so checkout also works in a private repository; no secret, no environment, no token for anything else
+    permissions:
+      contents: read
+    env:
+      CI: '1'
+      FLUTTER_VERSION: 3.50.3
+      FLUTTER_COMMIT: 493b58a7f990b9f69491a0116208c713946ece77
+    steps:
+      # actions/checkout v5.0.1 - no credentials kept in the workspace
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - name: Check the project and the Android SDK
+        shell: bash
+        run: |
+          # fail early and in plain words (a missing file or SDK is a setup problem, not a code problem)
+          test -f pubspec.yaml || { echo "::error::No pubspec.yaml in the repository root. The flutter profile expects the Flutter starter (templates/starter-app/flutter) at the root."; exit 1; }
+          test -f pubspec.lock || { echo "::error::No pubspec.lock: this workflow installs with --enforce-lockfile. Run flutter pub get once on your computer and commit the lock file."; exit 1; }
+          test -d "${ANDROID_HOME:-}" || { echo "::error::The runner image has no Android SDK (ANDROID_HOME). Licences are accepted by a person, never by this workflow: use the hosted image or install the SDK yourself."; exit 1; }
+          test -d "${JAVA_HOME_17_X64:-}" || { echo "::error::JDK 17 is missing on the runner image (JAVA_HOME_17_X64)."; exit 1; }
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      - name: Install the Flutter SDK (pinned tag, commit verified)
+        shell: bash
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          actual="$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)"
+          test "$actual" = "$FLUTTER_COMMIT" || { echo "::error::Flutter tag $FLUTTER_VERSION points to $actual, not to the pinned commit $FLUTTER_COMMIT. Nothing was run."; exit 1; }
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare the project
+        shell: bash
+        # no analytics; the android/ folder is generated when the project has none (an existing one is never overwritten); the lock file must already be right.
+        # POUCENI(#437): `flutter create` in the project overwrites pubspec.lock and adds test/widget_test.dart (it fails against the starter), so the folder is generated in a scratch directory and only android/ is copied.
+        run: |
+          flutter config --no-analytics
+          if [ ! -d android ]; then
+            name="$(sed -n 's/^name: *//p' pubspec.yaml | head -n 1)"
+            scratch="$RUNNER_TEMP/flutter-platform"
+            mkdir -p "$scratch"
+            (cd "$scratch" && flutter create --no-pub --platforms=android --project-name "$name" .)
+            cp -R "$scratch/android" android
+          fi
+          flutter pub get --enforce-lockfile
+
+      - name: Analyze and test
+        shell: bash
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build the debug APK
+        shell: bash
+        run: flutter build apk --debug
+
+      # actions/upload-artifact v6.0.0 - the debug APK only (no key, no build cache); a missing APK is an error, not an empty green run
+      - name: Upload the debug APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: apk-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    # T14j: ./gradlew assembleDebug test on Linux, the debug APK as an artifact. The release key is NOT here: a signing build is a separate job in an environment with required reviewers (starter README).
+    needs: profile
+    if: ${{ needs.profile.outputs.on == 'true' && needs.profile.outputs.profile == 'android-kotlin' && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    # the hosted image, not the light runner: it carries JDK 17 and the Android SDK (platform 35 + licences accepted); the 1-core light runner has neither and caps a job at 15 minutes
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 30
+    # contents: read only so checkout also works in a private repository; no secret, no environment, no token for anything else
+    permissions:
+      contents: read
+    env:
+      ANDROID_PLATFORM: android-35
+    steps:
+      # actions/checkout v5.0.1 - no credentials kept in the workspace
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - name: Check the project and the Android SDK
+        shell: bash
+        run: |
+          # fail early and in plain words (a missing wrapper or SDK platform is a setup problem, not a code problem)
+          test -f gradlew || { echo "::error::No gradlew in the repository root. The android-kotlin profile expects the Gradle starter (templates/starter-app/android) at the root."; exit 1; }
+          test -d "$ANDROID_HOME/platforms/$ANDROID_PLATFORM" || { echo "::error::The runner image has no Android SDK platform $ANDROID_PLATFORM. Licences are accepted by a person, never by this workflow: use the hosted image or install the platform yourself."; exit 1; }
+          test -d "${JAVA_HOME_17_X64:-}" || { echo "::error::JDK 17 is missing on the runner image (JAVA_HOME_17_X64)."; exit 1; }
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      - name: Build and test (debug)
+        shell: bash
+        # no daemon (one build per run); the wrapper downloads the Gradle pinned by distributionSha256Sum
+        run: ./gradlew --no-daemon --stacktrace assembleDebug test
+
+      # actions/upload-artifact v6.0.0 - the debug APK only (no key, no build cache); a missing APK is an error, not an empty green run
+      - name: Upload the debug APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: apk-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # actions/upload-artifact v6.0.0 - the unit test reports, only after a red run
+      - name: Upload the test reports
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: test-reports
+          path: app/build/reports/tests
+          if-no-files-found: ignore
+          retention-days: 7
+
+  ios:
+    # T14i: `swift test` of the logic + (when the Xcode project exists) build and XCTest for the simulator WITHOUT signing, on a GitHub-hosted macOS runner. Only by hand or a v* tag (the trigger of this workflow), so the minutes are never spent on a push.
+    # No signing, no certificate, no secret, no environment: an archive / TestFlight upload is a person's step in Xcode / Xcode Cloud (starter README). The skeleton no-op is gone: this job really runs on macOS.
+    needs: profile
+    if: ${{ needs.profile.outputs.on == 'true' && needs.profile.outputs.profile == 'ios-swift' && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    # T14i2: `runners.macos` of the config (default macos-15). The job has no secret and no environment, so your own macOS runner is allowed (unlike `light` / `hosted`)
+    runs-on: __RUNS_ON_MACOS__
+    # a private repository pays about 0.062 USD per macOS minute: a strict cap (the docs name the price)
+    timeout-minutes: 20
+    # contents: read only so checkout also works in a private repository; no secret, no environment, no token for anything else
+    permissions:
+      contents: read
+    env:
+      IOS_SIMULATOR: iPhone 16
+    steps:
+      # actions/checkout v5.0.1 - no credentials kept in the workspace
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - name: Check the project and the Xcode tools
+        shell: bash
+        run: |
+          # fail early and in plain words (a missing manifest or simulator is a setup problem, not a code problem)
+          test -f Package.swift || { echo "::error::No Package.swift in the repository root. The ios-swift profile expects the Swift starter (templates/starter-app/ios) at the root."; exit 1; }
+          command -v xcodebuild >/dev/null || { echo "::error::xcodebuild is missing on this runner image."; exit 1; }
+          xcrun simctl list devices available | grep -q "$IOS_SIMULATOR" || { echo "::error::The runner image has no simulator named '$IOS_SIMULATOR'. Change IOS_SIMULATOR in this workflow to one of the devices listed below."; xcrun simctl list devices available; exit 1; }
+
+      - name: Test the logic (swift test)
+        shell: bash
+        run: swift test
+
+      - name: Build and test the Xcode project (no signing)
+        shell: bash
+        # the project is created once on a Mac (starter README step 2); until then only the logic above is tested. The default scheme of a new project is named like the project.
+        run: |
+          set -euo pipefail
+          project="$(find . -maxdepth 2 -name '*.xcodeproj' -not -path './.build/*' | head -n 1)"
+          if [ -z "$project" ]; then
+            echo "No .xcodeproj yet - only the package tests ran. Create the Xcode project on a Mac (starter README step 2) to build the app here."
+            exit 0
+          fi
+          scheme="$(basename "$project" .xcodeproj)"
+          xcodebuild test -project "$project" -scheme "$scheme" -destination "platform=iOS Simulator,name=$IOS_SIMULATOR" -resultBundlePath build/Tests.xcresult CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+      # actions/upload-artifact v6.0.0 - the test result bundle, only after a red run
+      - name: Upload the test results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: xcode-test-results
+          path: build/Tests.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+
+  python:
+    # T17b: ruff check + pytest of the Python starter (templates/starter-app/python). Nothing is built or uploaded: a tool / bot / dashboard has no artifact to download.
+    # No setup-python action: none is pinned in this repository, so the Python of the runner image is used and its version is verified (an unverified action SHA is never invented).
+    # The tools come from requirements.txt only with `--require-hashes --no-deps`: every package is an exact version with a sha256 hash, so a changed or injected package fails the install.
+    needs: profile
+    if: ${{ needs.profile.outputs.on == 'true' && needs.profile.outputs.profile == 'python-data' && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    # the hosted image, not the light runner: the light runner carries no Python 3.12
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 15
+    # contents: read only so checkout also works in a private repository; no secret, no environment, no token for anything else
+    permissions:
+      contents: read
+    env:
+      CI: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      PYTHON_MINOR: '3.12'
+    steps:
+      # actions/checkout v5.0.1 - no credentials kept in the workspace
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - name: Check the project and Python
+        shell: bash
+        run: |
+          # fail early and in plain words (a missing file or another Python is a setup problem, not a code problem)
+          test -f pyproject.toml || { echo "::error::No pyproject.toml in the repository root. The python-data profile expects the Python starter (templates/starter-app/python) at the root."; exit 1; }
+          test -f requirements.txt || { echo "::error::No requirements.txt: this workflow installs with --require-hashes. Compile it once on your computer (starter README) and commit it."; exit 1; }
+          actual="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+          test "$actual" = "$PYTHON_MINOR" || { echo "::error::The runner image has Python $actual, the project needs $PYTHON_MINOR. Nothing was run."; exit 1; }
+
+      - name: Install the tools (exact versions, hashes required)
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --no-deps -r requirements.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Lint and test
+        shell: bash
+        run: |
+          ruff check .
+          pytest

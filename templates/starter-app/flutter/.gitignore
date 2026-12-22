@@ -1,0 +1,16 @@
+.dart_tool
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build
+*.iml
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+key.properties
+local.properties
+.env
+.env.*

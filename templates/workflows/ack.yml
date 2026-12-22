@@ -1,0 +1,48 @@
+name: Instant acknowledgement (chat task)
+
+# Caller of the teamwain reusable workflow `teamwain-lib-ack.yml` (T50d, #529), installed with `ai.mode: chat-task` in teamwain.config.json (T50g: the template repository carries it for every mode, the gate job below makes it a no-op outside chat-task). No AI: a new idea, a ready task or an answer to a question
+# gets ONE comment within seconds - "Received. Claude will start by HH:MM" - because the hourly task of Claude may take up to an hour. HH:MM comes from `.teamwain/ai-schedule.json` (`minute`).
+# Permissions: `issues: write` + `contents: read`, no secret. `concurrency` is per issue: two events of one issue (opened + labeled) run one after the other, so the second finds the first comment.
+
+on:
+  issues:
+    types: [opened, labeled]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+concurrency:
+  group: teamwain-ack-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  ack:
+    needs: gate
+    # T50g: acts only with `ai.mode: chat-task` (a project of the classic mode gets no comment)
+    if: needs.gate.outputs.chat_task == 'true'
+    permissions:
+      contents: read
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-ack.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+
+  # T50g: the mode gate. A `--ci` installation cannot write workflows (the token of the job has no `workflows` permission), so the template carries this file for BOTH modes and the
+  # config decides at run time: `ai.mode` of teamwain.config.json on the default branch. A config that cannot be read counts as "not chat-task" (the classic behaviour).
+  gate:
+    runs-on: __RUNS_ON_HOSTED__
+    permissions:
+      contents: read
+    outputs:
+      chat_task: ${{ steps.mode.outputs.chat_task }}
+    steps:
+      - id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: __DEFAULT_BRANCH__
+        run: |
+          mode=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/${GITHUB_REPOSITORY}/contents/teamwain.config.json?ref=${REF}" 2>/dev/null | jq -r '.ai.mode // ""' 2>/dev/null || true)
+          if [ "$mode" = "chat-task" ]; then echo "chat_task=true" >> "$GITHUB_OUTPUT"; else echo "chat_task=false" >> "$GITHUB_OUTPUT"; fi

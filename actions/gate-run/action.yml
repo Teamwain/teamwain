@@ -1,0 +1,71 @@
+name: teamwain gate-run
+description: >-
+  Runs the full gate (`local-checks --full`) of the captain over the checkout of a PR with a TRUSTED copy of the teamwain scripts: the copy is made from the
+  pinned ref of this action before any PR code runs, its digest is verified after the project's own prepare command (the only PR-controlled step), and the
+  verdict is the exit code of the copy. On a self-hosted runner a root-owned Node (`node-path`) is required, otherwise the step fails closed.
+inputs:
+  default-branch:
+    description: Default branch of the project (project.defaultBranch); the config and the checks list are taken from origin/<it>, never from the PR checkout.
+    required: true
+  kind:
+    description: "Gate class from the trusted classifier: docs | code (anything else = code)."
+    required: false
+    default: code
+  install-command:
+    description: Dependency install command run in the PR checkout after the trusted copy is made (no secrets; the caller template decides, never the PR). Empty = none.
+    required: false
+    default: ''
+  prepare-command:
+    description: >-
+      Optional project command run in the PR checkout BEFORE the digest check (e.g. build of a vendored package); the only step that runs PR-controlled
+      code. It sees the trusted Node as $NODE. Set by the caller template, never by the PR. Error on a GitHub-hosted runner.
+    required: false
+    default: ''
+  node-path:
+    description: Absolute path of a root-owned Node on a self-hosted runner (the file and every parent directory not writable by group / others). Empty only on GitHub-hosted runners.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - id: gate
+      shell: /usr/bin/env -u BASH_ENV -u ENV -u NODE_OPTIONS -u LD_PRELOAD -u LD_LIBRARY_PATH bash --noprofile --norc -eo pipefail {0}
+      env:
+        GATE_KIND: ${{ inputs.kind }}
+        INSTALL_COMMAND: ${{ inputs.install-command }}
+        PREPARE_COMMAND: ${{ inputs.prepare-command }}
+        NODE_PATH_INPUT: ${{ inputs.node-path }}
+        ACTION_ROOT: ${{ github.action_path }}
+        DEFAULT_BRANCH: ${{ inputs.default-branch }}
+      run: |
+        # Inputs reach the script only through env. The trusted copy comes from the pinned action ref, never from the PR checkout.
+        TEAMWAIN_ROOT="$(cd "$ACTION_ROOT/../.." && pwd)"
+        TRUSTED=$(mktemp -d "$RUNNER_TEMP/trusted-gate.XXXXXXXX")
+        ( cd "$TEAMWAIN_ROOT" && tar -cf - core adapters schemas scripts/workflows package.json ) | tar -x -C "$TRUSTED"
+        trusted_digest() { ( cd "$1" && find . -printf '%y %m %p\n' | LC_ALL=C sort && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum ) | sha256sum | cut -d' ' -f1; }
+        # Node: never the Node found on the PATH of a self-hosted runner (code of a PR could replace it); a root-owned path or a GitHub-hosted runner only.
+        root_owned() { local p m; p=$(/usr/bin/readlink -f -- "$1") && [ -f "$p" ] && [ -x "$p" ] || { bad="$1: missing or not executable"; return 1; }; while :; do m=$(/usr/bin/stat -c '%U %a' -- "$p") && [[ $m =~ ^root\ [0-7]*[0145][0145]$ ]] || { bad="$p: ${m:-stat failed}"; return 1; }; [ "$p" = / ] && return 0; p=${p%/*}; p=${p:-/}; done; }
+        if [ -n "$NODE_PATH_INPUT" ]; then
+          NODE="$NODE_PATH_INPUT"; root_owned "$NODE" || { echo "::error::gate node is not root-owned ($bad)"; exit 1; }
+        elif [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+          # On a GitHub-hosted runner the Node lives in a directory writable by the runner user (and that user has sudo): PR code is effectively root, the verdict is NOT
+          # trustworthy (docs/workflows.md). Fail closed where it is cheap: no PR-controlled step before the digest; the hash of the Node binary is part of the digest.
+          [ -z "$PREPARE_COMMAND" ] || { echo "::error::prepare-command is not allowed on a GitHub-hosted runner (the Node and the trusted copy cannot be protected from PR code)"; exit 1; }
+          NODE="$(command -v node)"
+        else
+          echo "::error::a self-hosted gate runner needs node-path (root-owned Node); the Node of the PATH is not trusted"; exit 1
+        fi
+        export NODE
+        # The checks list is part of the TRUSTED project data (default branch via git archive), unpacked BEFORE any PR code runs and covered by the digest below:
+        # the PR must not choose the list it is checked by (review of PR #84, O1).
+        case "$DEFAULT_BRANCH" in ''|-*|*[!A-Za-z0-9_./-]*|*..*) echo "::error::invalid default branch"; exit 1;; esac
+        "$NODE" "$TRUSTED/scripts/workflows/run-task.mjs" trusted-project --ref "refs/remotes/origin/$DEFAULT_BRANCH" --dest "$TRUSTED/project" || { echo "::error::the trusted project data could not be taken from origin/$DEFAULT_BRANCH"; exit 1; }
+        # Digest = trusted copy + trusted project data + hash of the Node binary (resolved again at each call, so a replaced file or link changes it).
+        gate_digest() { { trusted_digest "$TRUSTED"; sha256sum -- "$(/usr/bin/readlink -f -- "$NODE")"; } | sha256sum | cut -d' ' -f1; }
+        SUM=$(gate_digest)
+        if [ -n "$INSTALL_COMMAND" ]; then bash -ec "$INSTALL_COMMAND"; fi
+        if [ -n "$PREPARE_COMMAND" ]; then bash -ec "$PREPARE_COMMAND"; fi
+        [ -n "$SUM" ] && [ "$(gate_digest)" = "$SUM" ] || { echo "::error::the trusted copy of the gate changed or its digest is missing - the gate did not pass"; exit 5; }
+        flags=(--full --gate --root "$PWD" --no-sibling --no-emulator --retry-failed)
+        if [ "$GATE_KIND" = docs ]; then flags+=(--docs-only); echo "PR class docs: check:full --docs-only"; fi
+        TEAMWAIN_PROJECT_ROOT="$TRUSTED/project" "$NODE" "$TRUSTED/scripts/workflows/run-task.mjs" local-checks "${flags[@]}"

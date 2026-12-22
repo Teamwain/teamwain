@@ -1,0 +1,39 @@
+# Cloudflare Worker of the install wizard (T28d, #468). No secret in this file: GH_APP_PRIVATE_KEY, GH_APP_CLIENT_SECRET and SESSION_KEY
+# are Worker secrets set by the workflow deploy-worker (T28h, #476; worker/README.md). Every SET_<NAME> is filled by scripts/wizard/deploy-config.mjs
+# from the repository variable <NAME> at deploy time; the file in git keeps the placeholders.
+name = "teamwain-wizard"
+main = "src/index.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true  # public on <name>.<subdomain>.workers.dev (no own domain; Filip 16. 12.)
+
+[vars]
+# The page of the wizard (the only CORS origin) and where the sign-in returns to (with #code=<one-time code>), e.g. https://teamwain.github.io and
+# https://teamwain.github.io/teamwain/wizard/ . Another site than the Worker is fine: the session is a Bearer token, not a cookie.
+WIZARD_ORIGIN = "SET_WIZARD_ORIGIN"
+WIZARD_URL = "SET_WIZARD_URL"
+# Public origin of this Worker; the callback is WORKER_ORIGIN/api/callback (the same address goes into the GitHub App).
+WORKER_ORIGIN = "SET_WORKER_ORIGIN"
+TEMPLATE_REPO = "teamwain/teamwain-start"
+GH_APP_ID = "SET_GH_APP_ID"
+GH_APP_CLIENT_ID = "SET_GH_APP_CLIENT_ID"
+GH_APP_SLUG = "SET_GH_APP_SLUG"
+# T88b (#821): keep both modes on `shadow`. The App of github-app.json only READS Actions; `live` (and the runner registration, administration: write) is for a second,
+# optional App that is not built yet (README.md, step 8).
+# T69g (#655): what the Cron Trigger does: `shadow` = log only, exactly `live` = start the dispatcher tick of opted-in projects (needs actions: write).
+TICK_CRON_MODE = "shadow"
+# T69n2a (#711): periodic project jobs (setup-check, backend-keepalive, ai-stall) of projects labelled teamwain:cron-worker: `shadow` = log only, exactly `live` = workflow_dispatch (needs actions: write).
+SCHED_CRON_MODE = "shadow"
+
+# Cloudflare Free allows 5 Cron Triggers per ACCOUNT in total; this Worker uses one.
+[triggers]
+crons = ["*/15 * * * *"]
+
+[[kv_namespaces]]
+binding = "SESSIONS"
+id = "SET_KV_NAMESPACE_ID"
+
+# Limits per IP and per session. Per Cloudflare location, approximate.
+[[ratelimits]]
+name = "RATE_LIMIT"
+namespace_id = "4681"
+simple = { limit = 60, period = 60 }

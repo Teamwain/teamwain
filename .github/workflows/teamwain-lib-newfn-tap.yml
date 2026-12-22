@@ -1,0 +1,193 @@
+name: teamwain newfn tap
+
+# Reusable workflow (workflow_call), port of the upstream release-newfn-tap.yml (T2g4b3w / #123, DEPLOY-AUTO-3 #958 upstream). Not run on its own - the project template `newfn-tap.yml` owns the trigger (`workflow_dispatch` ONLY: the
+# approval webhook of the project dispatches it from the default branch), `run-name` (`r=<run>` - the webhook and the tap recognise by it that the tap on this request already runs; the nonce must never be in the name) and
+# the inputs. It writes the result of ONE tap of the owner on the message "Deploy N new functions?" and, after "Deploy all", deploys the functions one by one by ONE run of the caller `deploy-new-fn.yml` (`newfn-run`).
+#
+# Nothing from the webhook is taken as verified (`newfn-request --tap`): the newest status `release-train/newfn-approval` on the SHA of the input is pending from `github-actions[bot]`, the HMAC fits the action, the nonce,
+# the run of the captain, the time `t` (12 h) and the hash `h` of the list; the SHA is an ancestor of the default branch; the list of new functions counted from git AT THAT SHA gives the same hash; no terminal status and no other
+# tap run with the same `r=` since `t`. Then success (Deploy) / failure (Reject), and after Deploy the job `run`.
+#
+# Approval - what changed against upstream: the Telegram approval records `deploy-new-fn <name>` (ops_approvals, one per function) that the webhook wrote on "Deploy all" are NOT used. The tap here is the approval of the LIST
+# (the HMAC of the request + the status on the SHA, verified by the guard of the deploy workflow), and the real deploy then waits for the approval of the GitHub environment of the deploy workflow (`approval-environment`).
+#
+# SECURITY: the HMAC key is a secret of the workflows ENVIRONMENT (default branch only), only in the job `tap` (GitHub-hosted: the nonce must not reach a shared server). The job `run` has no key; it dispatches the caller
+# `deploy-new-fn.yml` from the default branch with `github.token` (`actions: write`) - no new secret, no PAT, no IAM. NONCE: the scripts read the inputs of the dispatch from the event file ($GITHUB_EVENT_PATH); the nonce is in no
+# `env:`, no `with:` and no `run:` (SHIP-B-2) - that is why this workflow has NO input for it. PR code does not run here (checkout of the default branch).
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the other GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch).', type: string, required: true }
+      runs-on: { description: 'JSON of the control-runner label(s) (runners.control); the job `settle` only (no secret, no environment).', type: string, required: false, default: '"ubuntu-24.04"' }
+      workflows-environment: { description: 'Environment of the approval HMAC key (names.environment).', type: string, required: true }
+      notify-environment: { description: 'Environment of the notification secrets (names.notifyEnvironment); the job `run` only.', type: string, required: true }
+      request-sha: { description: 'SHA the captain issued the request on (40 hex) - the input `sha` of the tap dispatch; validated before use.', type: string, required: true }
+      deadline-min: { description: 'After how many minutes from the start no further function is started (the hosted job has a 6 h limit; 1-340).', type: string, required: false, default: '320' }
+    secrets:
+      # the first one belongs to the workflows ENVIRONMENT (in a job with an environment the environment secret wins)
+      APPROVAL_HMAC_KEY: { required: false }
+      NOTIFY_BOT_TOKEN: { required: false }
+      EVENT_HMAC: { required: false }
+      NOTIFY_CHAT_ID: { required: false }
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GUARD_REPO: ${{ inputs.repo }}
+  GUARD_REF: refs/heads/${{ inputs.default-branch }}
+
+jobs:
+  tap:
+    name: Verify and write the tap of the new functions
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    # Environment because of the HMAC key (default branch only); GitHub-hosted, the nonce must not reach a shared server.
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 5
+    outputs:
+      approved: ${{ steps.tap.outputs.approved }}
+      names: ${{ steps.tap.outputs.names }}
+      # #1084 upstream: the hash of the approved list -> the deploy workflow (list_hash) verifies it against git at the SHA of the request
+      h: ${{ steps.tap.outputs.h }}
+    permissions:
+      contents: read
+      # GET of the workflows environment and its branch list; the list of the runs of the tap (one-time use)
+      actions: read
+      # the terminal status of the request on the SHA of the default branch
+      statuses: write
+    steps:
+      # The full history: the list of functions is counted from git at the SHA of the request and the SHA must be an ancestor of the default branch.
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      # The inputs (action, sha, run, nonce) are read by the script from the event file; the nonce is NOT in `env:` or `with:` (SHIP-B-2).
+      - name: Verify the tap and write the result
+        id: tap
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: newfn-request
+          args: --tap
+
+  # The deploy (#1084 upstream): ONE run of the caller `deploy-new-fn.yml` with the approved list + the hash and the SHA of the request; it waits for the end of the run and for the merge of the fingerprints. GitHub-hosted: the job
+  # waits for hours, it must not hold a shared server. The hosted job has a limit of 6 h (no run is started after `deadline-min`). One run at a time (job-level group); a started one is never cancelled.
+  run:
+    name: Deploy the new functions (one run)
+    needs: tap
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.tap.result == 'success' && needs.tap.outputs.approved == 'true' }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 350
+    concurrency:
+      group: newfn-run
+      cancel-in-progress: false
+    outputs:
+      ok: ${{ steps.batch.outputs.ok }}
+    permissions:
+      # checkout + the build-account list on the default branch
+      contents: read
+      # workflow_dispatch of the caller deploy-new-fn.yml + the list of the runs of the deploy group
+      actions: write
+      # the open PRs with fingerprints (deploy-records/*)
+      pull-requests: read
+    steps:
+      - name: Guard and validation of the approved list
+        env:
+          IN_NAMES: ${{ needs.tap.outputs.names }}
+          IN_HASH: ${{ needs.tap.outputs.h }}
+          IN_SHA: ${{ inputs.request-sha }}
+          IN_DEADLINE: ${{ inputs.deadline-min }}
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The deploy only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+          fail() { echo "::error::Invalid value: $1"; exit 1; }
+          [[ "$IN_NAMES" =~ ^[A-Za-z0-9_]+(,[A-Za-z0-9_]+){0,5}$ ]] || fail "the approved list of the tap"
+          [[ "$IN_HASH" =~ ^[0-9a-f]{16}$ ]] || fail "the hash of the approved list"
+          [[ "$IN_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "request-sha (40 hex characters)"
+          [[ "$IN_DEADLINE" =~ ^[0-9]{1,3}$ && "$IN_DEADLINE" -ge 1 && "$IN_DEADLINE" -le 340 ]] || fail "deadline-min (1-340)"
+
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Deploy of the list by one run (newfn-run)
+        id: batch
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: newfn-run
+          args: --functions ${{ needs.tap.outputs.names }} --list-hash ${{ needs.tap.outputs.h }} --request-sha ${{ inputs.request-sha }} --deadline-min ${{ inputs.deadline-min }}
+
+      # Review #986 upstream (point 3): a crash or a cancel of the job (the 350 min limit, a manual cancel) is not reported by the script itself -> a line to the channel through the notify adapter (the summary of the
+      # new-function deploy: the verdict of a failed / cancelled run and the link to it).
+      - name: Failure or cancel (notification)
+        if: failure() || cancelled()
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          DRY_RUN: 'false'
+          FUNCTIONS: ${{ needs.tap.outputs.names }}
+          NOTIFY_LABEL: new functions
+          DEPLOY_RESULT: ${{ job.status }}
+          RETRY_HINT: a new request comes with the next run of the captain, Re-run does not work
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: admin-notify
+
+  # #1084 upstream (point 6): the approved list was not deployed completely (a stop, not in time, a crash, a cancel) -> the status `error` on the SHA of the request, so the captain sends a NEW request in the next hour
+  # (before, `success` stayed and the captain was silent). Only statuses: write (the same right as the job tap), no key, no cloud identity. The SHA is read by the script from the event file; it overwrites only our `success`.
+  settle:
+    name: Failure -> a new request (status error)
+    needs: [tap, run]
+    if: >-
+      ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false
+      && needs.tap.outputs.approved == 'true' && (needs.run.result != 'success' || needs.run.outputs.ok != 'true') }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Write error on the request
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: newfn-request
+          args: --settle-failed

@@ -1,0 +1,39 @@
+name: Teamwain undo
+
+# Caller of the teamwain reusable workflow `teamwain-lib-undo.yml` (T12b): "Undo the last change" with one tap. Actions -> Teamwain undo -> Run workflow: leave the field empty to undo the LAST merged change,
+# or type the number of a change. It only prepares a pull request that puts the previous state back (nothing is pushed to the main branch); it goes through the normal checks and approval.
+# Needs the repository setting Settings -> Actions -> General -> "Allow GitHub Actions to create and approve pull requests". Owns the trigger and `concurrency`.
+# T12b2: the revert pull request gets its checks started by this run (it dispatches `pr-tests.yml` on the revert branch; hence `actions: write`). Optional: the secret TEAMWAIN_UNDO_TOKEN (a token that may create pull requests)
+# makes the pull request by that token, so the checks start by themselves.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Number of the change to undo (empty = the last merged change)'
+        type: string
+        required: false
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: teamwain-undo
+  cancel-in-progress: false
+
+jobs:
+  undo:
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-undo.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+      pr: ${{ inputs.pr }}
+      # T24d: the environment of the optional token (a repository VARIABLE, empty = none); doctor explains the steps
+      undo-environment: ${{ vars.TEAMWAIN_UNDO_ENVIRONMENT }}
+    secrets:
+      UNDO_TOKEN: ${{ secrets.TEAMWAIN_UNDO_TOKEN }}

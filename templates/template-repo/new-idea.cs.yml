@@ -1,0 +1,23 @@
+name: "Co má appka umět?"
+description: "Popiš vlastními slovy, co chceš. Technická slova nejsou potřeba."
+title: "Nápad: "
+labels:
+  - "__IDEA_LABEL__"
+body:
+  - type: markdown
+    attributes:
+      value: "**Nikdy sem nevkládej heslo, token ani klíč.** Napiš, co má appka umět, kdo ji používá a co uvidí na obrazovce. Jeden nápad = jedno issue."
+  - type: textarea
+    id: idea
+    attributes:
+      label: "Co má appka umět?"
+      description: "Příklad: \"Lidé se zaregistrují e-mailem a uvidí seznam svých úkolů.\""
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: "Podle čeho poznáš, že to funguje?"
+      description: "Co uděláš a co čekáš, že uvidíš? Nepovinné, ale výsledek bude mnohem lepší."
+    validations:
+      required: false

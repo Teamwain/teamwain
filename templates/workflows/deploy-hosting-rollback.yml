@@ -1,0 +1,54 @@
+name: Deploy hosting rollback
+
+# Caller of the teamwain reusable workflow `teamwain-lib-deploy-hosting-rollback.yml` (upstream hosting rollback workflow): a manual return of a Firebase Hosting site to the PREVIOUS version of the live channel, with an approval.
+# Owns the trigger (workflow_dispatch ONLY), the inputs and `concurrency` (its own group - a rollback must not push a waiting deploy out of the `deploy` group; the reusable workflow refuses a rollback while the hosting deploy runs).
+#
+# KEEP THE FILE NAME starting with `deploy-` (the WIF condition of the project, see deploy-hosting.yml). A dry run is the default: only the plan (the live version, the target, the target of the approval in the summary).
+# A real run: dry_run=false (and, optionally, `expect` = the target of the dry run). The job Rollback then WAITS for the approval of the GitHub environment `__HOSTING_APPROVAL_ENVIRONMENT__` - set its required reviewers in
+# the repository settings. An empty value = the workflow refuses a real run (only the dry run works). The rollback does not bring back functions behind `rewrites`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: 'Hosting target to roll back (a key of hostingTargets)'
+        type: string
+        required: true
+      dry_run:
+        description: 'true = only the plan (default), false = a real rollback after the approval of the environment'
+        type: boolean
+        default: true
+      expect:
+        description: 'Optional: the target of the approval printed by the dry run (<target>-<version id>)'
+        type: string
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: hosting-rollback
+  cancel-in-progress: false
+
+run-name: Hosting rollback ${{ inputs.site }} (${{ inputs.dry_run && 'dry-run' || 'live' }})
+
+jobs:
+  rollback:
+    # a called workflow may not ask for more than this job grants: the union of its jobs (guard: actions read; plan, rollback: id-token; smoke)
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-deploy-hosting-rollback.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      runs-on-deploy: '__RUNS_ON_DEPLOY__'
+      project-id: __GCP_PROJECT_ID__
+      wif-provider: __WIF_PROVIDER__
+      deployer-sa: __DEPLOYER_SA__
+      deploy-workflow: deploy-hosting.yml
+      approval-environment: '__HOSTING_APPROVAL_ENVIRONMENT__'
+      site: ${{ inputs.site }}
+      expect: ${{ inputs.expect }}
+      dry-run: ${{ format('{0}', inputs.dry_run) }}

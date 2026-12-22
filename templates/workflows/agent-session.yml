@@ -1,0 +1,45 @@
+name: Agent session
+
+# Caller of the teamwain reusable workflow `teamwain-lib-agent-session.yml` (adapter `sessions-agent-cli`). Started ONLY by the adapter (`workflow_dispatch` on the default branch, a token of the Dispatcher named in
+# `adapterOptions.sessions-agent-cli.dispatchTokenEnv`); one run = one session of the agent `__AGENT__` for one issue = a branch, a DRAFT PR with `Refs #N` and a `## REPORT pro Chat` comment. Never merges.
+# The agent is chosen by the PROJECT (config), not by the dispatch, so a dispatch token cannot switch it. Needs the GitHub environment `__AGENT_ENVIRONMENT__` (the secret AGENT_API_KEY for auth api-key;
+# for auth home a persistent home of the agent on a SELF-HOSTED runner), see docs/adaptery.md. The concurrency group allows ONE session per issue.
+on:
+  workflow_dispatch:
+    inputs:
+      issue: { description: 'Issue number', type: string, required: true }
+      role: { description: 'Role (routine template name)', type: string, required: true }
+      tier: { description: 'Model tier small | medium | large', type: choice, options: [small, medium, large], required: true }
+      kod: { description: 'One-time code of the B reviewer (32 hex) or empty', type: string, required: false, default: '' }
+
+permissions: {}
+
+concurrency:
+  group: agent-issue-${{ inputs.issue }}
+  cancel-in-progress: false
+
+run-name: Agent session - issue #${{ inputs.issue }} (${{ inputs.role }})
+
+jobs:
+  session:
+    # a called workflow may not ask for more than this job grants (publish writes the branch, the PR and the labels)
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-agent-session.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_AGENT__'
+      agent: __AGENT__
+      agent-version: '__AGENT_VERSION__'
+      auth: __AGENT_AUTH__
+      agent-home: '__AGENT_HOME__'
+      agent-key-env: '__AGENT_KEY_ENV__'
+      agent-environment: '__AGENT_ENVIRONMENT__'
+      issue: ${{ inputs.issue }}
+      role: ${{ inputs.role }}
+      tier: ${{ inputs.tier }}
+      kod: ${{ inputs.kod }}

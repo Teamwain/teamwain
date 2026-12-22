@@ -1,0 +1,53 @@
+name: teamwain setup check
+
+# Reusable workflow (workflow_call), T9h (#250): the checklist issue of the installation (label `teamwain:setup`) ticks itself, also when nobody runs `teamwain doctor --online --checklist`.
+# The caller (templates/workflows/setup-check.yml) owns the triggers (push to the default branch, manual run, a change of the repository labels, daily) and the `concurrency` group.
+# One job = the task `setup-check` (core/setup/checklist.mjs `runSetupCheck`): verifies what the token of the workflow can see (labels, the config file, the trial issue) and rewrites the issue;
+# a missing issue is created. What this token cannot verify (environments, secrets, rulesets, admin rights, Routines) stays ⚠️ "verify by hand" with its URL, NEVER a false ✅; a person's tick there is kept.
+# It switches ITSELF off: when the checklist issue is CLOSED (all done, or closed by a person) the task ends at once and writes nothing. Reopen the issue to switch it on again.
+# Only the default branch (push / schedule / label / a manual run from it); no PR code runs, the checkout is the default branch. No secret: the workflow token (`issues: write`, `contents: read`) is the only credential.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the GitHub-hosted job (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Setup checklist
+    # explicit events of the CALLER; every one only from the default branch of this repository
+    if: ${{ (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'label' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 10
+    # exactly what the task calls: reads (labels, the config file, issues) and the one write, the checklist issue (+ its label)
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Verify the checklist and rewrite its issue
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          task: setup-check

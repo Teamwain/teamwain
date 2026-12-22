@@ -1,0 +1,169 @@
+name: PR preview
+
+# T52a (#586; design: #547, variant B): the preview of every pull request of a web project (profiles web-pwa, web-auth), BEFORE the merge. STANDALONE caller (no reusable workflow): only the official artifact
+# actions and the GITHUB_TOKEN of the run, no secret, no external hosting. Rendered only with `adapters.deploy: pages` (next to deploy-pages.yml).
+# Three jobs, three levels of trust:
+#   gate    reads teamwain.config.json of the DEFAULT branch (a PR cannot switch itself on or off): profile web-pwa / web-auth and `app.previews` not false (`false` = the run ends here, green).
+#   build   builds the PR (PR code runs HERE, on a GitHub-hosted runner, with contents: read only), stages the build as the artifact `preview-site` (no links, no forbidden folders, size cap;
+#           the service worker gets its own cache name, so the preview can never touch the caches or the worker of production, which lives in the parent folder).
+#   publish the ONLY job with `contents: write`. It runs no project code and has no checkout: it downloads the artifact, checks it again and writes `pr-<N>/` into the orphan branch
+#           `teamwain-previews` (concurrent previews: a refused push is retried). deploy-pages.yml bundles that branch into the site as `preview/pr-<N>/` (T52b, #587).
+#   announce (T52b, #587) starts the Pages deploy (`workflow_dispatch` of deploy-pages.yml on the DEFAULT branch, only when the branch changed) and writes the one comment "Preview: <url>" under the PR
+#           (updated on the next push). It has `actions: write` and `pull-requests: write` but never `contents: write`, and runs no project code. Cleanup after a closed PR: pr-preview-cleanup.yml.
+# Fork guard: the pull request must come from a branch of THIS repository (a fork never gets a write token); it is repeated on every job.
+# The starter builds with relative paths (`base: './'`) and registers `./sw.js`, so its scope is the folder of the preview; `TEAMWAIN_PREVIEW_BASE` is for projects with an absolute base.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+# One preview per pull request; a newer push cancels the older build (a push to the branch is atomic, a cancelled publish leaves the branch as it was).
+concurrency:
+  group: pr-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # fast path: a repository variable TEAMWAIN_PROFILE out of the web profiles does not start a runner at all; the config of the default branch stays the source of truth
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.fork == false && (vars.TEAMWAIN_PROFILE == '' || contains(fromJSON('["web-pwa","web-auth"]'), vars.TEAMWAIN_PROFILE)) }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      'on': ${{ steps.gate.outputs.on }}
+    steps:
+      # actions/checkout v5.0.1 - only the config of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Preview gate (no config yet, a profile without a web, or previews switched off = green, nothing to do)
+        id: gate
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        with:
+          task: pr-preview
+          args: --which=gate --github-output
+
+  build:
+    needs: gate
+    if: ${{ needs.gate.outputs.on == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.fork == false }}
+    # GitHub-hosted: this job runs the code of a pull request, never on a shared server
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      # for a project with an ABSOLUTE base (the starter uses relative paths and ignores it)
+      TEAMWAIN_PREVIEW_BASE: /${{ github.event.repository.name }}/preview/pr-${{ github.event.pull_request.number }}/
+    outputs:
+      staged: ${{ steps.stage.outputs.ok }}
+    steps:
+      # actions/checkout v5.0.1 - the pull request, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Install
+        run: __INSTALL_COMMAND__
+
+      # the same build as deploy-pages.yml (T14g5: the public Supabase values are repository VARIABLES, never secrets)
+      - name: Build
+        env:
+          VITE_SUPABASE_URL: ${{ (vars.TEAMWAIN_PROFILE == '' || vars.TEAMWAIN_PROFILE == 'web-auth') && vars.SUPABASE_URL || '' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ (vars.TEAMWAIN_PROFILE == '' || vars.TEAMWAIN_PROFILE == 'web-auth') && vars.SUPABASE_PUBLISHABLE_KEY || '' }}
+        run: __BUILD_COMMAND__
+
+      - name: Stage the preview (copy of the build, service worker with its own cache name)
+        id: stage
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        with:
+          task: pr-preview
+          args: --which=stage --number=${{ github.event.pull_request.number }} --github-output
+
+      # actions/upload-artifact v6.0.0 - the staged folder only (no key, no node_modules); short retention, the branch keeps the preview
+      - name: Upload the preview
+        if: steps.stage.outputs.ok == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: preview-site
+          path: .teamwain-preview/site
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: build
+    if: ${{ needs.build.outputs.staged == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 10
+    # the ONLY write right to the repository contents: the branch `teamwain-previews` (no checkout here, so no credential is stored in a workspace)
+    permissions:
+      contents: write
+    outputs:
+      status: ${{ steps.publish.outputs.status }}
+    steps:
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      # actions/download-artifact v7.0.0
+      - name: Download the preview
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: preview-site
+          path: preview-site
+
+      - name: Write the preview into the branch teamwain-previews
+        id: publish
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: pr-preview
+          args: --which=publish --site=preview-site --number=${{ github.event.pull_request.number }}
+
+  announce:
+    needs: publish
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 5
+    # no right to write contents: only to start the deploy workflow and to comment under the PR; the checkout reads the config (language, custom domain) of the DEFAULT branch
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: write
+    steps:
+      # actions/checkout v5.0.1 - only the config of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      # a preview that did not change (same files) needs no new deploy
+      - name: Start the Pages deploy (the default branch, bundles the previews)
+        if: needs.publish.outputs.status == 'published'
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: pr-preview
+          args: --which=dispatch --ref=__DEFAULT_BRANCH__
+
+      - name: Comment the address under the pull request (one comment, updated on the next push)
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: pr-preview
+          args: --which=comment --number=${{ github.event.pull_request.number }}

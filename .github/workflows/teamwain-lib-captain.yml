@@ -1,0 +1,347 @@
+name: teamwain captain
+
+# Reusable workflow (workflow_call), port of upstream release-captain.yml: the merge captain. Jobs deploy_busy -> guard -> plan -> after (slots, merge, summary in
+# teamwain-captain-after.yml). Called from templates/workflows/captain.yml, which owns the triggers (schedule crons, workflow_dispatch with source / dry_run /
+# assume_ready), `run-name` and `concurrency` (group `release-train`, shared with the deploy window - a group in the callee AND the caller would block the run).
+# Switched OFF until the project sets the repository variable RELEASE_TRAIN_ENABLED=true (a dry run from hand always works).
+# The batch gate (CAPTAIN_BATCH, T2g3a #80): the plan gets `--batch` from the repository variable and hands the real mode to the job `batch` of teamwain-captain-after.yml.
+# Not carried over: the new-function request (-> T2g4 #81).
+#
+# Security: events are explicit (`schedule` / `workflow_dispatch` of the CALLER); every job checks `github.repository == inputs.repo`; no PR code runs here; the
+# switches fail closed (live only with the exact value `false`, anything else = dry run; assume_ready only together with a dry run, see assume-ready-guard).
+# Secrets are NAMED secrets of the caller; the chain captain -> captain-after -> ship-one / b-request keeps `secrets: inherit` where upstream has it
+# (POUCENI(#1134): a list of keys left the environment secrets - approval HMAC key, workflows token - empty and every PR was deferred).
+# Environment secrets: see docs/workflows.md (a calling job has no environment; the project stores the secrets where the chain can read them).
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the other GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control); never runs PR code.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      gate-runs-on:
+        description: JSON of the gate-runner label(s) (runners.gate); the only runner that runs PR code (no token with write access there).
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      workflows-environment:
+        description: GitHub environment of the workflows token and the approval HMAC key (names.environment).
+        type: string
+        required: true
+      notify-environment:
+        description: GitHub environment of the notification secrets (names.notifyEnvironment).
+        type: string
+        required: true
+      brake-label:
+        # Port fix (review PR #86): the brake workflow opens issues with labels.platformBrake; a fixed `platform-brake` here would ignore a renamed brake (fail open).
+        description: 'Label of the platform brake issue (labels.platformBrake of the release-train data; the same value as brake-train.yml).'
+        type: string
+        required: true
+      window-workflow:
+        description: File name of the deploy-window workflow (names.windowWorkflow) - the captain waits for its runs.
+        type: string
+        required: true
+      ship-workflows:
+        description: File name of the workflow-PR merge workflow (names.shipWorkflows) - the captain waits for its runs.
+        type: string
+        required: true
+      captain-workflow:
+        description: File name of the caller workflow of this captain (names.captainWorkflow).
+        type: string
+        required: true
+      source:
+        description: "manual | timer (the guard watches the window as for cron, live only). Anything else = manual."
+        type: string
+        required: false
+        default: manual
+      dry-run:
+        description: "Live ONLY with the exact value 'false' (schedule = live by design, workflow_dispatch passes the input); anything else = dry run."
+        type: string
+        required: false
+        default: 'true'
+      assume-ready:
+        description: "'true' = take ALL open PRs (only with a dry run; a live run fails in assume-ready-guard)."
+        type: string
+        required: false
+        default: 'false'
+      install-command:
+        description: Dependency install command of the project for the gate (no secrets, no lifecycle scripts).
+        type: string
+        required: false
+        default: 'npm ci --ignore-scripts --no-audit --no-fund'
+      prepare-command:
+        description: Optional project command run in the gate before the digest check of the trusted copy (see actions/gate-run).
+        type: string
+        required: false
+        default: ''
+      gate-node:
+        description: Root-owned Node on a self-hosted gate runner (see actions/gate-run); empty only for GitHub-hosted gate runners.
+        type: string
+        required: false
+        default: ''
+    secrets:
+      NOTIFY_BOT_TOKEN:
+        required: false
+      NOTIFY_CHAT_ID:
+        required: false
+      EVENT_HMAC:
+        required: false
+      APPROVAL_HMAC_KEY:
+        required: false
+      WORKFLOWS_TOKEN:
+        required: false
+      DOCS_VERIFY_TOKEN:
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # AKCE-MINUTY-1: a light check whether the window or a workflow merge is running (no sleep). Reads with github.token only, no checkout, no secrets. Always success;
+  # `busy=true` is written BEFORE the check, so an error / unreadable list = busy (fail safe: rather wait). A dry run skips the check (busy=false).
+  # POUCENI(#1143): guard and plan run with `!cancelled()` (the implicit success() judges the whole chain of ancestors).
+  # POUCENI(#1774): a function / hosting deploy does not block the captain; only the watched workflows below do.
+  deploy_busy:
+    name: Is a window or workflows merge running?
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    outputs:
+      busy: ${{ steps.b.outputs.busy }}
+    steps:
+      - name: Find a running window / workflows merge (one check)
+        id: b
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          DRY_INPUT: ${{ inputs.dry-run }}
+          WATCHED: ${{ inputs.window-workflow }} ${{ inputs.ship-workflows }}
+          BRAKE_LABEL: ${{ inputs.brake-label }}
+        run: |
+          # live only for schedule, or workflow_dispatch with the exact value false; everything else is a dry run (no check, busy=false)
+          if [ "$EVENT" != schedule ] && [ "$DRY_INPUT" != false ]; then echo "busy=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "busy=true" >> "$GITHUB_OUTPUT"
+          case "$BRAKE_LABEL" in ''|*[!A-Za-z0-9._\ :-]*) echo "::error::invalid brake-label"; exit 1 ;; esac
+          case "$WATCHED" in *[!A-Za-z0-9._\ -]*|' '*) echo "invalid workflow names - busy=true (fail safe)"; exit 0 ;; esac
+          busy=0
+          for wf in $WATCHED; do
+            n=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs" -f per_page=50 -f created=">=$(date -u -d '2 days ago' +%F)" \
+              --jq '[.workflow_runs[] | select(.status != "completed")] | length' 2>/dev/null) || { echo "list of $wf failed - busy=true (fail safe)"; exit 0; }
+            case "$n" in ''|*[!0-9]*) echo "list of $wf unreadable - busy=true (fail safe)"; exit 0 ;; esac
+            busy=$((busy + n))
+          done
+          if [ "$busy" -eq 0 ]; then echo "busy=false" >> "$GITHUB_OUTPUT"; echo "no blocker"; else echo "a window / workflows merge runs or waits ($busy)"; fi
+
+  guard:
+    name: Window (time zone)
+    needs: deploy_busy
+    # deploy_busy always ends success; `!cancelled()` keeps the guard running. A live run is skipped (fail closed) while the window / workflows merge runs - the next run merges.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # reads the own run (created_at): a cron delay is measured from the creation of the run, not from the end of the queue wait
+      actions: read
+      # reads open issues with the brake label (input brake-label) (platform brake); nothing else
+      issues: read
+    outputs:
+      go: ${{ steps.g.outputs.go }}
+      window: ${{ steps.g.outputs.window }}
+      target: ${{ steps.g.outputs.target }}
+      tap: ${{ steps.g.outputs.tap }}
+      dry: ${{ steps.mode.outputs.dry }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch only (scripts of the pinned teamwain ref, data of the project)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      # T8-0: assume_ready (all PRs even without the label) only with dry_run=true; live -> an error right here, before anything is planned.
+      - name: assume_ready safeguard
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          EVENT: ${{ github.event_name }}
+          ASSUME: ${{ github.event_name == 'workflow_dispatch' && inputs.assume-ready || 'false' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || 'false' }}
+        with:
+          task: assume-ready-guard
+
+      - name: Mode
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_INPUT: ${{ inputs.dry-run }}
+        run: |
+          # fail closed: live only for schedule, or workflow_dispatch with the exact value false
+          if [ "$EVENT" = schedule ] || [ "$DRY_INPUT" = false ]; then echo "dry=false" >> "$GITHUB_OUTPUT"; else echo "dry=true" >> "$GITHUB_OUTPUT"; fi
+
+      # A valid cron pair is recognised by the expression that started the run (github.event.schedule), not by the clock (a late cron is skipped, a warning goes to the notification channel).
+      # Without the API (outage) the guard takes the clock - worse only by the queue wait, not broken. Context files for the guard go through GITHUB_ENV (paths and flags, no secrets).
+      - name: Collect context for the window guard
+        id: ctx
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          DRY: ${{ steps.mode.outputs.dry }}
+          SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.source || '' }}
+          WORKFLOW_FILE_INPUT: ${{ inputs.captain-workflow }}
+          WATCHED: ${{ inputs.window-workflow }} ${{ inputs.ship-workflows }}
+        run: |
+          case "$WORKFLOW_FILE_INPUT" in ''|*[!A-Za-z0-9._-]*) echo "::error::invalid captain-workflow"; exit 1 ;; esac
+          case "$WATCHED" in *[!A-Za-z0-9._\ -]*|' '*) echo "::error::invalid watched workflow names"; exit 1 ;; esac
+          if [ "$EVENT" = schedule ] || [ "$SOURCE" = timer ]; then
+            RUN_CREATED_AT=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at 2>/dev/null || true)
+            echo "RUN_CREATED_AT=$RUN_CREATED_AT" >> "$GITHUB_ENV"
+          fi
+          # Backup (cron): runs of this workflow since yesterday, so the guard knows the server timer (source=timer) already served the window. No list = no dedupe.
+          if [ "$EVENT" = schedule ]; then
+            RUNS_FILE="$RUNNER_TEMP/runs.json"
+            if gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW_FILE_INPUT/runs" -f event=workflow_dispatch -f per_page=100 \
+                 -f created=">=$(date -u -d '1 day ago' +%F)" > "$RUNS_FILE" 2>/dev/null; then echo "RUNS_FILE=$RUNS_FILE" >> "$GITHUB_ENV"; fi
+          fi
+          # A live run must not meet the window or a workflows merge (group release-train). Unfinished runs go to the guard in BUSY_FILE; if the API fails, the guard skips the run (fail closed).
+          if [ "$DRY" != true ]; then
+            BUSY_FILE="$RUNNER_TEMP/busy.ndjson"; : > "$BUSY_FILE"; BUSY_CHECK=ok
+            for wf in $WATCHED; do
+              gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs" -f per_page=50 -f created=">=$(date -u -d '2 days ago' +%F)" \
+                --jq '.workflow_runs[] | select(.status != "completed") | {id, status, workflow: .path}' >> "$BUSY_FILE" 2>/dev/null || BUSY_CHECK=failed
+            done
+            { echo "BUSY_FILE=$BUSY_FILE"; echo "BUSY_CHECK=$BUSY_CHECK"; } >> "$GITHUB_ENV"
+          fi
+          # platform brake = an open issue with the brake label -> go=false, even in a dry run; if the API fails, fail closed.
+          BRAKE_ISSUES="$RUNNER_TEMP/brake.json"
+          if gh api -X GET "repos/$GITHUB_REPOSITORY/issues" -f state=open -f labels="$BRAKE_LABEL" -f per_page=100 \
+               --jq '[.[] | select(.pull_request == null) | {number}]' > "$BRAKE_ISSUES" 2>/dev/null; then BRAKE_CHECK=ok; else BRAKE_CHECK=failed; fi
+          { echo "BRAKE_ISSUES=$BRAKE_ISSUES"; echo "BRAKE_CHECK=$BRAKE_CHECK"; } >> "$GITHUB_ENV"
+
+      - name: Does this cron / run count?
+        id: g
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          KIND: captain
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ steps.mode.outputs.dry }}
+          ENABLED: ${{ vars.RELEASE_TRAIN_ENABLED }}
+          MORNING_ENABLED: ${{ vars.RELEASE_MORNING_ENABLED }}
+          SCHEDULE: ${{ github.event.schedule }}
+          SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.source || '' }}
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: window-guard
+          args: --github-output
+
+  plan:
+    name: Captain plan
+    needs: guard
+    # the plan needs `!cancelled()` + an explicit success of the guard
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.guard.result == 'success' && needs.guard.outputs.go == 'true' }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      # B-TAP-PLAN-1: reads commit statuses (the approval status of risk B) - without it an approved PR looks "waiting for approval" (403)
+      statuses: read
+      # KAPITAN-PLOVOUCI: reads runs and jobs of the captain (history of gate failures for the batch size); nothing else
+      actions: read
+      # KAPITAN-CERVENY-CHECK-1: reads check runs of the PR head (a red check = the PR is not taken); nothing else
+      checks: read
+    outputs:
+      order: ${{ steps.p.outputs.order }}
+      deferred: ${{ steps.p.outputs.deferred }}
+      workflows: ${{ steps.p.outputs.workflows }}
+      risk: ${{ steps.p.outputs.risk }}
+      riskb: ${{ steps.p.outputs.riskb }}
+      titles: ${{ steps.p.outputs.titles }}
+      # DLUH-126: the batch mode allowed by the repository variable AND without a PR whose workflow comes from the default branch (batchForRun); drives the slots and the job batch of the after-workflow
+      batch: ${{ steps.p.outputs.batch }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch only
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      # `--batch` only for the exact value `true` of the repository variable CAPTAIN_BATCH (anything else, incl. empty = no argument = the serial flow; the plan warns about an odd value from env BATCH).
+      # Values for the arguments come from the guard outputs (window, tap, target), validated by run-task; assume only with the exact `true` and only from workflow_dispatch.
+      - name: Plan (order, caps, rejected PRs)
+        id: p
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BATCH: ${{ vars.CAPTAIN_BATCH }}
+        with:
+          task: captain-plan
+          args: --github-output --window ${{ needs.guard.outputs.window }} --tap ${{ needs.guard.outputs.tap == 'true' && 'true' || 'false' }} ${{ vars.CAPTAIN_BATCH == 'true' && '--batch' || '' }} ${{ github.event_name == 'workflow_dispatch' && inputs.assume-ready == 'true' && '--assume-ready' || '' }}
+
+  # DLUH-3B4-KAPITAN-2: slots 1-8, workflows, b_request, after_merge and report live in teamwain-captain-after.yml (limit 350 lines). The permissions of this job = the union of
+  # the moved jobs (the token ceiling); each moved job sets its own. The new-function request is added by T2g4.
+  # secrets: inherit as upstream (POUCENI(#1134)) - inside the chain only the secrets the caller passed by name exist.
+  after:
+    name: Slots, merge and summary
+    needs: [guard, plan]
+    if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.plan.result == 'success' }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-captain-after.yml@v0.4.0
+    with:
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      runs-on: ${{ inputs.runs-on }}
+      runs-on-light: ${{ inputs.runs-on-light }}
+      runs-on-hosted: ${{ inputs.runs-on-hosted }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      workflows-environment: ${{ inputs.workflows-environment }}
+      notify-environment: ${{ inputs.notify-environment }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+      dry: ${{ needs.guard.outputs.dry }}
+      window: ${{ needs.guard.outputs.window }}
+      target: ${{ needs.guard.outputs.target }}
+      tap: ${{ needs.guard.outputs.tap }}
+      order: ${{ needs.plan.outputs.order }}
+      deferred: ${{ needs.plan.outputs.deferred }}
+      workflows: ${{ needs.plan.outputs.workflows }}
+      risk: ${{ needs.plan.outputs.risk }}
+      riskb: ${{ needs.plan.outputs.riskb }}
+      titles: ${{ needs.plan.outputs.titles }}
+      # DLUH-126: the real batch mode from the plan, not the repository variable
+      batch: ${{ needs.plan.outputs.batch }}
+      # T34 (#489): the new-function request after the merges (Firebase deploy adapter), exact value of the repository variable
+      newfn-request: ${{ vars.CAPTAIN_NEWFN_REQUEST == 'true' && 'true' || 'false' }}
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+      statuses: write
+      checks: read

@@ -1,0 +1,92 @@
+name: Deploy functions
+
+# Caller of the teamwain reusable workflow `teamwain-lib-deploy-functions.yml` (upstream deploy-functions workflow): Cloud Functions deploy through Workload Identity Federation (no key, no repository secret).
+# Owns what a reusable workflow must not: the trigger (workflow_dispatch ONLY - the window and the hotfix start it through the deploy adapter, a hand run is the same event), the inputs, `run-name` and `concurrency`.
+#
+# KEEP THE FILE NAME `deploy-functions.yml` (any name starting with `deploy-`): the WIF provider of the project lets in only a `workflow_ref` that starts with `.github/workflows/deploy-`; for a reusable
+# workflow that claim is THIS caller file. The dispatch inputs below are the ones the window and the hotfix send (codebase, only, dry_run, include_critical, mode, origin, context); `deploy.workflow` of the
+# release-train data names this file. A dry run is the default: the plan, the checks and the smoke of the current state, nothing is deployed. A real deploy ONLY with dry_run=false.
+#
+# Not in this version (the approval adapter is #10, the approval of steps #54): the approval of a change in a frozen function (`allow_frozen`, `deploy-velky-den`) - such a change is a manual deploy.
+# Hook for the events of the dashboard (upstream: a step with the event HMAC): the notify adapter (#10); this template passes the two notification secrets only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      codebase:
+        description: 'Which codebase to deploy (all = every one with a change)'
+        type: string
+        default: all
+      only:
+        description: 'Only these functions (comma separated). Empty = everything the plan marks (origin=window: must be empty, the window plan decides).'
+        type: string
+        default: ''
+      dry_run:
+        description: 'true = only the plan and the check of the permissions (default), false = a real deploy'
+        type: boolean
+        default: true
+      include_critical:
+        description: 'false = critical functions are skipped, true = each is deployed ALONE with a smoke test'
+        type: boolean
+        default: false
+      mode:
+        description: 'batch = batches of 10, critical one by one (default); fast = account groups of at most 10 functions (the window needs fast)'
+        type: choice
+        options: [batch, fast]
+        default: batch
+      origin:
+        description: 'Who started it: manual = by hand (default), window / hotfix = the job after sends the summary and decides about the hosting'
+        type: choice
+        options: [manual, window, hotfix]
+        default: manual
+      context:
+        description: 'JSON for the summary (window, source, reason, runUrl, manualOnly) - sent by the window / hotfix, leave {} by hand'
+        type: string
+        default: '{}'
+
+permissions: {}
+
+# One deploy at a time, a started run is not cancelled. The group is the one the window / hotfix check before they dispatch (cfg.deploy.group, default `deploy`); the hosting workflows of the project use the same group.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+run-name: Deploy functions (${{ inputs.dry_run && 'dry-run' || 'live' }}, ${{ inputs.codebase }}, origin=${{ inputs.origin }})
+
+jobs:
+  functions:
+    # a called workflow may not ask for more than this job grants: the union of its jobs (rollback-gate, deploy, records, smoke-http, rollback, after)
+    permissions:
+      contents: write
+      id-token: write
+      pull-requests: write
+      statuses: write
+      checks: read
+      actions: write
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-deploy-functions.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      runs-on-deploy: '__RUNS_ON_DEPLOY__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      project-id: __GCP_PROJECT_ID__
+      wif-provider: __WIF_PROVIDER__
+      deployer-sa: __DEPLOYER_SA__
+      timezone: __TIMEZONE__
+      fingerprints-dir: __FINGERPRINTS_DIR__
+      dotenv-line: __DOTENV_LINE__
+      live-env-defaults: __LIVE_ENV_DEFAULTS__
+      install-command: '__INSTALL_COMMAND__'
+      build-command: '__BUILD_COMMAND__'
+      codebase: ${{ inputs.codebase }}
+      only: ${{ inputs.only }}
+      dry-run: ${{ format('{0}', inputs.dry_run) }}
+      include-critical: ${{ format('{0}', inputs.include_critical) }}
+      mode: ${{ inputs.mode }}
+      origin: ${{ inputs.origin }}
+      context: ${{ inputs.context }}
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}

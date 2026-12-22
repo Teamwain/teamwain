@@ -1,0 +1,161 @@
+name: teamwain dead code
+
+# Reusable workflow (workflow_call), T38 (#493): the weekly scan for code nothing uses any more (knip: unused files and dependencies) - the second net after the wiring guard of T36, which only sees NEW files of a pull request.
+# Called from templates/workflows/dead-code.yml, which owns the triggers (`schedule`, `workflow_dispatch`) and `concurrency`. A WARNING, never a block: findings never make a run red, nothing is deleted.
+# Two jobs, as the night hunt: `scan` runs the project code (install + knip) with `contents: read` and NO token write and NO secret, and uploads only a small JSON (file names); `report` holds `issues: write`, runs no
+# project code (no install) and keeps ONE issue (the dashboard card "Waiting for you" lists it by its label): created / updated while something is found, closed when the code is clean.
+# Exceptions (entry points) live in the config of the project (knip.json, `entryPoints` of teamwain.wiring.json), a file with a mark of T36 is not reported. Projects without package.json and the Python profile are skipped.
+# Price: the scan stops after 5 minutes (scripts/workflows/dead-code.mjs, MAX_SECONDS); the job has a timeout of 10 minutes.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      gate-runs-on: { description: 'JSON of the runner label(s) of the scan job (runners.gate); the scan runs project code (install + knip), no secret.', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      install-command:
+        description: Dependency install command of the project (no secrets); empty = none.
+        type: string
+        required: false
+        default: 'npm ci --ignore-scripts --no-audit --no-fund'
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  scan:
+    name: Scan for unused code (knip)
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.gate-runs-on) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      scanned: ${{ steps.scan.outputs.ok }}
+    steps:
+      # T24n (#816): own server only - a per-job TMPDIR under RUNNER_TEMP (emptied by the runner at the start and the end of each job) and an early
+      # warning when the disk is nearly full. Same two steps in every job that runs project code (scripts/workflows/__tests__/job-tmp.test.mjs).
+      - name: Job temp folder and free disk space (own runner)
+        id: twtmp
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          # A runner with a TMPDIR of its own (the JIT pool removes it itself) keeps it; an empty one, the shared /tmp and ~/tmp of the install script (core/server/simple-runner.mjs, nobody empties it) are replaced.
+          use=${TMPDIR:-/tmp}
+          make=
+          if [ "${use%/}" = /tmp ] || [ "${use%/}" = "${HOME:-}/tmp" ]; then
+            # Unix socket paths are limited to about 107 characters; a long RUNNER_TEMP keeps the TMPDIR of the runner.
+            if [ $((${#RUNNER_TEMP} + 8)) -le 70 ]; then use=$RUNNER_TEMP; make=1
+            else echo "::warning::RUNNER_TEMP is too long for a per-job TMPDIR; temporary files of this job are not removed."; fi
+          fi
+          [ -d "$use" ] || use=$RUNNER_TEMP
+          free_mb=$(df -Pm "$use" | awk 'NR==2 {print $4}') || true # an unknown value never stops the job
+          inodes=$(df -Pi "$use" | awk 'NR==2 {print ($2+0 > 0) ? $4 : "unlimited"}') || true
+          low() { [ "$free_mb" -lt "$1" ] || { [ "$inodes" != unlimited ] && [ "$inodes" -lt "$2" ]; }; } 2>/dev/null
+          advice="Delete old files of the runner user on the server (Teamwain docs/servery.md)."
+          if low 200 5000; then
+            echo "::error::The disk of this runner is full (free: $free_mb MB, $inodes inodes; needed: 200 MB, 5000 inodes). $advice Then run the job again."
+            exit 1
+          fi
+          if low 2048 100000; then echo "::warning::The disk of this runner is almost full (free: $free_mb MB, $inodes inodes). $advice"; fi
+          if [ -n "$make" ]; then
+            dir=$(mktemp -d "$RUNNER_TEMP/tXXXXXX")
+            chmod 0711 "$dir" # tests that switch to another user (sudo -u) must be able to pass through, as in /tmp
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      # No package.json or the Python profile = skip (a green run with a line in the summary).
+      - name: Is there anything to scan
+        id: check
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        with:
+          task: dead-code
+          args: --check
+
+      # The command is set by the caller template (the project), never by an event; it reaches the shell through env only. No secret, no token in this job.
+      - name: Install the dependencies
+        if: ${{ steps.check.outputs.skip != 'true' }}
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+        run: |
+          if [ -n "$INSTALL_COMMAND" ]; then bash -ec "$INSTALL_COMMAND"; fi
+
+      - name: Scan (knip)
+        id: scan
+        if: ${{ steps.check.outputs.skip != 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        with:
+          task: dead-code
+          args: --scan
+
+      # actions/upload-artifact v6.0.0 - only the JSON of the result (file names and counts)
+      - name: Upload the result of the scan
+        if: ${{ steps.scan.outputs.ok == 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: dead-code
+          path: ${{ runner.temp }}/dead-code.json
+          retention-days: 7
+          if-no-files-found: error
+      # T24n (#816): a step output cannot be overwritten by a later step; a failure here never turns green tests red.
+      - name: Remove the job temp folder (own runner)
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        env:
+          JOB_TMP: ${{ steps.twtmp.outputs.dir }}
+        run: |
+          # The step shell has -e: a file of another user makes chmod fail and must not stop the removal of the rest.
+          if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ] && [ ! -L "$JOB_TMP" ]; then
+            chmod -R u+rwX -- "$JOB_TMP" 2>/dev/null || true
+            rm -rf -- "$JOB_TMP" || echo "::warning::Some temporary files of this job could not be removed."
+          fi
+
+  report:
+    name: Report of the scan
+    needs: scan
+    if: ${{ needs.scan.outputs.scanned == 'true' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      # The checkout only gives the data of the project (teamwain.config.json: repository, language); no project code runs, no dependencies are installed.
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      # actions/download-artifact v7.0.0
+      - name: Download the result of the scan
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: dead-code
+          path: ${{ runner.temp }}/dead-code-in
+
+      - name: Keep the one issue up to date
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          task: dead-code
+          args: --report

@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "$comment": "Converted from scripts/deploy/lib/http-checks.mjs:15-57 (HTTP_CHECKS) @ 9e9928a; a check without url uses adapterOptions.deploy-firebase.functionUrlTemplate. Data only, never executed here. T2d1: the same file carries the data of the security scans: `guards` (+ `guardWrappers`, `endpointFactories`, `resultGuards`, `returnGuards`, `rethrowFunctions`) and `endpoints` (public endpoints with a reason) for the endpoint scan, `secretAllowlist` for the secret scan, `probeQuery` for get-safe endpoints that need a query string. The lists below are the SHAPE only - fill them from the project. Warning: with empty `endpointFactories` / `guardWrappers` the scan does NOT find endpoints created by factories (e.g. a toolsHttp-style wrapper) - list them, otherwise they stay unchecked.",
+  "guards": [
+    "gate",
+    "requireAuth",
+    "validateAuth",
+    "requireAdmin",
+    "verifyServiceApiKey",
+    "runEnvelope"
+  ],
+  "resultGuards": [
+    "verifyServiceApiKey"
+  ],
+  "returnGuards": [
+    "runEnvelope"
+  ],
+  "rethrowFunctions": [
+    "rethrow"
+  ],
+  "guardWrappers": [],
+  "endpointFactories": [],
+  "endpoints": [],
+  "secretAllowlist": [],
+  "auditAllowlist": [],
+  "probeQuery": {},
+  "checks": [
+    {
+      "function": "siteConfigPublic",
+      "url": "https://example.com/api/site-config",
+      "expectStatus": 200,
+      "kind": "JSON"
+    },
+    {
+      "function": "ssrBlog",
+      "url": "https://example.com/blog/",
+      "expectStatus": 200,
+      "kind": "HTML"
+    },
+    {
+      "function": "ssrBlog",
+      "url": "https://example.com/cs/blog/",
+      "expectStatus": 200,
+      "kind": "HTML"
+    },
+    {
+      "function": "telegramWebhook",
+      "expectStatus": 405
+    },
+    {
+      "function": "revenueCatWebhook",
+      "expectStatus": 405
+    },
+    {
+      "function": "resendWebhook",
+      "expectStatus": 405
+    },
+    {
+      "function": "sendTransactionalEmail",
+      "expectStatus": 405
+    },
+    {
+      "function": "logConsent",
+      "expectStatus": 405
+    },
+    {
+      "function": "collectEmail",
+      "expectStatus": 405
+    },
+    {
+      "function": "platformPing",
+      "expectStatus": 200,
+      "kind": "pong"
+    },
+    {
+      "function": "getWebAnalytics",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "getAdminOperationLog",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "getSiteConfig",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "community_ignoreComment",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "getBlogArticles",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "pipelineChat",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "platform_usersList",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "adminListCampaigns",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "mail_mailboxesList",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "analytics_launchOverview",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "platform_auditSearch",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "platform_tasksCreate",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "platform_tasksHandoff",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "platform_tasksApprove",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "platform_tasksReject",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "platform_tasksList",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "agents_stop",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "tech_findingsList",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "tech_findingsGet",
+      "expectStatus": 401,
+      "kind": "callable"
+    },
+    {
+      "function": "tech_findingsReport",
+      "expectStatus": 401,
+      "kind": "callable"
+    }
+  ]
+}

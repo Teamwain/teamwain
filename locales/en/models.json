@@ -1,0 +1,12 @@
+{
+  "line.soon": "Model {model} stops working on {endsOn} (in {days} days): change model {model} to {replacement} in {where}.",
+  "line.soonNoRepl": "Model {model} stops working on {endsOn} (in {days} days): change model {model} in {where} to a newer one.",
+  "line.expired": "Model {model} no longer works (ended {endsOn}): change model {model} to {replacement} in {where}, otherwise the routine stops working.",
+  "line.expiredNoRepl": "Model {model} no longer works (ended {endsOn}): change model {model} in {where} to a newer one, otherwise the routine stops working.",
+  "doctor.unreadable": "the list of ending models (models-eol.json) cannot be read, models are not watched: {reason}",
+  "issue.title": "An AI model is ending: change it",
+  "issue.intro": "An AI model the factory uses ends soon or has already ended. A routine on it would silently stop working, so change it in time.",
+  "issue.source": "source",
+  "issue.after": "Once you change the setting, this task closes itself at the next weekly run.",
+  "issue.closed": "No configured model ends any more, closing."
+}

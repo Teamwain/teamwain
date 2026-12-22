@@ -1,0 +1,107 @@
+name: teamwain codex login
+
+# Reusable workflow (workflow_call) of the adapter `sessions-codex` (T29, #469): the ONE-TIME (and repeatable) ChatGPT login of Codex WITHOUT an own runner. Not run on its own - the project template `codex-login.yml`
+# owns the trigger (`workflow_dispatch` only), `run-name` and the concurrency group `codex-auth` (shared with codex-session.yml: one login = one serial stream, OpenAI: one auth.json copy per serial stream).
+# What it does: `codex login --device-auth` (BETA) prints a link and a one-time code -> shown in the run summary and as a notice annotation (the setup wizard reads the same notice); the person opens the link, signs in
+# to ChatGPT and enters the code (device-code login must be allowed in the ChatGPT security settings); then the resulting auth.json is stored in the environment secret CODEX_AUTH_JSON with the token CODEX_SECRETS_TOKEN
+# (a fine-grained token / GitHub App token that may write secrets of this repository; GITHUB_TOKEN cannot). No value is printed; auth.json never goes to an artifact, a cache or the log. Manual fallback: docs/adaptery.md.
+# Only for a PRIVATE repository (OpenAI: the ChatGPT-auth-in-CI recipe is not for public / open-source repositories).
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the GitHub-hosted runner label(s) (runners.hosted).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch); the workflow runs only from it.', type: string, required: true }
+      codex-environment: { description: 'GitHub environment that holds the secrets CODEX_AUTH_JSON and CODEX_SECRETS_TOKEN.', type: string, required: true }
+      codex-version: { description: 'Exact version x.y.z of the npm package @openai/codex used for the login (see https://www.npmjs.com/package/@openai/codex).', type: string, required: true }
+      wait-minutes: { description: 'How long the login may wait for the person (5-30).', type: string, required: false, default: '15' }
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+
+jobs:
+  login:
+    name: Codex login
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.event.repository.private == true && github.run_attempt == 1 && inputs.codex-environment != '' }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    environment: ${{ inputs.codex-environment }}
+    timeout-minutes: 40
+    permissions: {}
+    steps:
+      - name: Validate inputs and the secret that writes secrets
+        env:
+          CODEX_VERSION: ${{ inputs.codex-version }}
+          WAIT_MINUTES: ${{ inputs.wait-minutes }}
+          GH_TOKEN: ${{ secrets.CODEX_SECRETS_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$CODEX_VERSION" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || { echo "::error::codex-version must be an exact x.y.z (npm package @openai/codex)"; exit 1; }
+          [[ "$WAIT_MINUTES" =~ ^([5-9]|[12][0-9]|30)$ ]] || { echo "::error::wait-minutes must be 5-30"; exit 1; }
+          [ -n "$GH_TOKEN" ] || { echo "::error::the secret CODEX_SECRETS_TOKEN is missing in the environment: a token that may write secrets of this repository (docs/adaptery.md). Without it the login would be lost: stopping before it starts."; exit 1; }
+      - name: Install the Codex CLI (exact version, no install scripts)
+        env:
+          CODEX_VERSION: ${{ inputs.codex-version }}
+        run: npm install --global --ignore-scripts "@openai/codex@$CODEX_VERSION"
+      # The run summary is rendered only when its STEP ends, so the link and the code are shown by a step that ends right after they appear; the login keeps running in the background and the next step waits for it.
+      - name: Start the device login (link and code go to the run summary)
+        env:
+          WAIT_MINUTES: ${{ inputs.wait-minutes }}
+        run: |
+          set -euo pipefail
+          umask 077
+          home="$RUNNER_TEMP/codex-login-home"
+          mkdir -p -m 700 "$home"
+          # OpenAI: switch to file-backed credentials before `codex login` (otherwise the login may go to the OS keyring)
+          printf 'cli_auth_credentials_store = "file"\n' > "$home/config.toml"
+          log="$RUNNER_TEMP/codex-login.log"
+          : > "$log"
+          CODEX_HOME="$home" setsid nohup codex login --device-auth > "$log" 2>&1 < /dev/null &
+          pid=$!
+          shown=0
+          for _ in $(seq 1 60); do
+            # before the login finishes the log holds only the instructions (a link and a one-time code), never a token
+            if grep -Eq 'https://' "$log"; then shown=1; break; fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 2
+          done
+          if [ "$shown" = "1" ]; then txt=$(head -n 30 "$log"); else txt="(no link found yet; see the log of the next step)"; fi
+          { echo "### Codex login (ChatGPT)"; echo; echo "Open the link, sign in to ChatGPT and enter the one-time code (device-code login must be allowed in the ChatGPT security settings). The run waits up to $WAIT_MINUTES minutes."; echo; echo '```'; echo "$txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Codex login::$(printf '%s' "$txt" | tr '\n' ' ' | head -c 400)"
+          echo "$txt"
+          { echo "CODEX_LOGIN_HOME=$home"; echo "CODEX_LOGIN_PID=$pid"; } >> "$GITHUB_ENV"
+      - name: Wait until the login is completed
+        env:
+          WAIT_MINUTES: ${{ inputs.wait-minutes }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + WAIT_MINUTES * 60))
+          while kill -0 "$CODEX_LOGIN_PID" 2>/dev/null; do
+            if [ "$SECONDS" -ge "$deadline" ]; then kill "$CODEX_LOGIN_PID" 2>/dev/null || true; echo "::error::the login was not completed in $WAIT_MINUTES minutes"; exit 1; fi
+            sleep 3
+          done
+          # the log now ends with the result of the login (no token is printed by the login)
+          tail -n 5 "$RUNNER_TEMP/codex-login.log" || true
+          [ -f "$CODEX_LOGIN_HOME/auth.json" ] || { echo "::error::the login ended without auth.json (refused, expired or credentials not file-backed)"; exit 1; }
+      - name: Store auth.json in the secret CODEX_AUTH_JSON (no value is printed)
+        env:
+          GH_TOKEN: ${{ secrets.CODEX_SECRETS_TOKEN }}
+          CODEX_ENVIRONMENT: ${{ inputs.codex-environment }}
+        run: |
+          set -euo pipefail
+          f="$CODEX_LOGIN_HOME/auth.json"
+          [ -f "$f" ] || { echo "::error::the login produced no auth.json (credentials not file-backed?)"; exit 1; }
+          while IFS= read -r v; do [ "${#v}" -lt 16 ] || echo "::add-mask::$v"; done < <(jq -r '((.tokens // {}) | .. | strings), (.OPENAI_API_KEY // empty | strings)' "$f")
+          # OpenAI: use the file only with auth_mode chatgpt and a refresh token
+          jq -e '.auth_mode == "chatgpt" and ((.tokens.refresh_token // "") != "")' "$f" > /dev/null || { echo "::error::the login is not a ChatGPT login with a refresh token (auth_mode / refresh token): nothing stored"; exit 1; }
+          gh secret set CODEX_AUTH_JSON --repo "$GITHUB_REPOSITORY" --env "$CODEX_ENVIRONMENT" < "$f" > /dev/null
+          echo "Stored in the secret CODEX_AUTH_JSON of the environment $CODEX_ENVIRONMENT. Codex sessions with auth chatgpt can run now." >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove the login from the runner
+        if: ${{ always() }}
+        run: rm -rf "$RUNNER_TEMP/codex-login-home" "$RUNNER_TEMP/codex-login.log"

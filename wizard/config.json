@@ -1,0 +1,8 @@
+{
+  "backendUrl": "https://teamwain-wizard.fhemerka.workers.dev",
+  "templateOwner": "teamwain",
+  "templateName": "teamwain-start",
+  "claudeUrl": "https://claude.ai/new",
+  "chatgptUrl": "https://chatgpt.com/",
+  "pollMs": 3000
+}

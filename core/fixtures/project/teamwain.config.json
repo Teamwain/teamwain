@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "repo": "acme/demo",
+    "defaultBranch": "main",
+    "timezone": "UTC"
+  },
+  "trust": {
+    "actors": [
+      "acme-owner"
+    ]
+  },
+  "adapters": {
+    "deploy": "none",
+    "approve": "none",
+    "notify": "console"
+  },
+  "files": {
+    "dispatch": "deploy/dispatch.json"
+  }
+}

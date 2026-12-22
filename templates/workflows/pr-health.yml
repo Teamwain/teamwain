@@ -1,0 +1,82 @@
+name: Conflict watcher (ready PRs in conflict with the default branch)
+
+# Caller of the teamwain reusable workflow `teamwain-lib-pr-health.yml` (upstream pr-health.yml). Four triggers, because the captain merges with github.token and such a push does NOT start workflows:
+#   workflow_run       after the run of the captain (the main path after a merge in the window)
+#   push               a merge by hand (merge-pr, a button) - those start workflows
+#   schedule           every 2 h as a rescue (a late or skipped run)
+#   workflow_dispatch  by hand, optionally dry_run
+# 🔴 workflow_run: NOTHING of the event of the triggering run is passed on (no head_branch, display_title, head_sha, pull_requests): the author of a PR controls them. The reusable workflow checks out the default branch only and reads
+# the live state of the PRs from the API (a test pins this). The name in `workflows:` is the DISPLAY NAME of captain.yml (the template of the captain), keep them equal.
+
+on:
+  workflow_run:
+    workflows: ['Captain - merge of ready PRs']
+    types: [completed]
+  push:
+    branches: [__DEFAULT_BRANCH__]
+  # SCHED-CRON-BEGIN (T69n3a: dropped with `schedules.trigger: worker`; the marker lines are never rendered)
+  schedule:
+    - cron: '17 */2 * * *'
+  # SCHED-CRON-END
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'true = only a log (no label, no comment, no notification)'
+        type: boolean
+        default: false
+
+permissions: {}
+
+# The last run is enough: each reads the live state of all PRs.
+concurrency:
+  group: pr-health
+  cancel-in-progress: true
+
+jobs:
+  installed:
+    # install gate (T28a, #465; the same literal job as in master-health.yml): a repository fresh from the template has no `teamwain.config.json` yet (the bootstrap writes it), so a run on its first commit would be red for nothing.
+    # Without the config the job below is skipped (a notice, the run stays green). Only the file name is checked, no project code runs.
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      'on': ${{ steps.gate.outputs.on }}
+    steps:
+      # actions/checkout v5.0.1 - only the config file of the pushed commit, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - name: Install gate
+        id: gate
+        shell: bash
+        run: |
+          if [ -f teamwain.config.json ]; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::teamwain is not installed here yet (no teamwain.config.json): nothing to do yet. The run stays green."
+          fi
+
+  health:
+    needs: installed
+    if: ${{ needs.installed.outputs.on == 'true' }}
+    # contents: write = convertPullRequestToDraft of an orphaned PR (upstream POUCENI #2195); the reusable job takes the same
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-pr-health.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      dry-run: ${{ format('{0}', github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false') }}
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}

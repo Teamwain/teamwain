@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "b": {
+    "paths": [
+      ".github/**",
+      "deploy/*.json",
+      "core/**",
+      "package.json",
+      "api/auth/**",
+      "scripts/ops/**",
+      "scripts/release/**",
+      "scripts/security/**",
+      ".semgrep/**",
+      "**/.semgrepignore",
+      ".claude/**",
+      "CLAUDE.md",
+      "**/CLAUDE.md",
+      "**/.npmrc",
+      "packages/*/package*.json",
+      "packages/*/tsconfig*.json",
+      "src/index.ts",
+      "src/secrets.ts",
+      "**/access/**",
+      "**/package*.json",
+      "**/.env*",
+      "api/*Approval*.ts",
+      "api/*Webhook*.ts",
+      "api/*Auth*.ts",
+      "src/platform/humanApi/secret.ts",
+      "src/services/*Token.ts",
+      "**/rbacUtils.ts",
+      "src/email/auth.ts",
+      "**/webhookSignature.ts",
+      "src/frozen/**",
+      "src/agents/**",
+      "src/runtimeSa/**",
+      "src/promoCode/**",
+      "site/scripts/**",
+      "**/astro.config.*",
+      "src/lib/firebase*.ts",
+      "site/src/lib/firebase*.ts",
+      "modules/*/src/index.ts",
+      "scripts/github/**",
+      "scripts/pr/**",
+      "scripts/lib/gate-status.mjs",
+      "scripts/iam/**",
+      "deploy/server/**",
+      "infra/server/**",
+      "src/email/templates/**",
+      "**/tsconfig*.json",
+      "**/jest.config.*",
+      "**/vitest.config.*",
+      "scripts/checks/**",
+      "scripts/local-checks.mjs",
+      "scripts/lib/**"
+    ],
+    "accounts": [
+      {
+        "name": "svc-admin"
+      }
+    ],
+    "contentScope": [
+      "src/**",
+      "api/**",
+      "functions/lib/**",
+      "modules-svc/*/src/**",
+      "site/src/pages/**"
+    ],
+    "contentPatterns": [
+      "\\bhandler\\b\\s*\\(",
+      "\\bonCall\\b\\s*[(<]",
+      "\\bonRequest\\b\\s*[(<]",
+      "\\bmoduleCallable\\w*\\s*\\(",
+      "from\\s*['\"]firebase-functions(?:/v1|/v2)?(?:/https)?['\"]",
+      "require\\(\\s*['\"]firebase-functions(?:/v1|/v2)?(?:/https)?['\"]\\s*\\)",
+      "\\b(?:toolsHttp|humanToolsHttp|moduleHttp)\\b",
+      "\\bexport\\s+const\\s+prerender\\s*=\\s*false\\b",
+      "['\"](?:[^'\"\\n]*/)?(?:__tests__|tests?)(?:/[^'\"\\n]*)?['\"]"
+    ]
+  }
+}

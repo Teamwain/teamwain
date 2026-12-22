@@ -1,0 +1,67 @@
+// T2i: writes stay below --dir (symlinks out are refused), the diff and the manifest helpers.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { symlinkSync, unlinkSync, writeFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { assertNoSymlink, targetOf, writeSafe } from '../fs-safe.mjs';
+import { lineDiff } from '../diff.mjs';
+import { MANIFEST_FILE, manifestText, parseManifest, sha256 } from '../manifest.mjs';
+import { fillWorkflow } from '../workflows.mjs';
+import { cli, initIn, tmp, tree } from './helpers.mjs';
+
+function canSymlink() { try { const d = tmp(); writeFileSync(join(d, 'a'), ''); symlinkSync(join(d, 'a'), join(d, 'b')); return true; } catch { return false; } }
+const sym = canSymlink() ? {} : { skip: 'a symlink cannot be created' };
+
+describe('safe paths', () => {
+  test('absolute, `..`, empty and backslash paths are refused', () => {
+    const root = tmp();
+    for (const bad of ['/etc/x', '../x', 'a/../../x', 'a//b', '', './a', 'a\\b']) assert.throws(() => targetOf(root, bad), /unsafe path/, bad);
+  });
+  test('a symlinked directory pointing outside is refused by init; nothing is written outside', sym, () => {
+    const dir = tmp(); const outside = tmp();
+    symlinkSync(outside, join(dir, '.claude'));
+    const r = initIn(dir);
+    assert.equal(r.code, 2);
+    assert.match(r.lines.join('\n'), /symlink/);
+    assert.deepEqual(tree(outside), []);
+  });
+  test('a tracked file replaced by a symlink is refused by sync (exit 2), with and without --check', sym, () => {
+    const dir = tmp(); assert.equal(initIn(dir).code, 0);
+    writeFileSync(join(dir, 'real.md'), 'x');
+    assert.doesNotThrow(() => assertNoSymlink(dir, 'real.md'));
+    const tracked = join(dir, '.claude/rules/brana-git.md');
+    unlinkSync(tracked);
+    symlinkSync(join(dir, 'real.md'), tracked);
+    assert.equal(cli('sync', '--dir', dir).code, 2);
+    assert.equal(cli('sync', '--dir', dir, '--check').code, 2);
+  });
+  test('writeSafe: overwrite is off by default', () => {
+    const root = tmp();
+    writeSafe(root, 'a/b.txt', '1');
+    assert.throws(() => writeSafe(root, 'a/b.txt', '2'), /EEXIST/);
+    writeSafe(root, 'a/b.txt', '2', { overwrite: true });
+    assert.ok(existsSync(join(root, 'a/b.txt')));
+  });
+});
+
+describe('diff, manifest, filler', () => {
+  test('lineDiff shows removed and added lines with context', () => {
+    const d = lineDiff('a\nb\nc\nd\ne\nf\ng', 'a\nb\nc\nX\ne\nf\ng', 'f.md');
+    assert.match(d, /^-d$/m);
+    assert.match(d, /^\+X$/m);
+    assert.match(d, /^ c$/m);
+    assert.equal(lineDiff('same', 'same', 'f').split('\n').filter((l) => /^[-+][^-+]/.test(l)).length, 0);
+  });
+  test('manifest: round trip, stable order, bad input is an error', () => {
+    const t = manifestText('v1', { 'b.md': sha256('b'), 'a.md': sha256('a') });
+    assert.deepEqual(Object.keys(parseManifest(t).files), ['a.md', 'b.md']);
+    assert.deepEqual(parseManifest(null).files, {});
+    assert.throws(() => parseManifest('{'), new RegExp(MANIFEST_FILE.replace('.', '\\.')));
+    assert.throws(() => parseManifest('{"schemaVersion":1,"files":{"a":{"sha256":"x"}}}'), /fingerprint/);
+  });
+  test('fillWorkflow: every problem at once, a single quote cannot end a quoted scalar, a line break is refused', () => {
+    assert.throws(() => fillWorkflow("a: __X__\nb: __Y__", { __X__: undefined }), /__X__.*__Y__/);
+    assert.equal(fillWorkflow("k: '__X__'", { __X__: "it's" }), "k: 'it''s'");
+    assert.throws(() => fillWorkflow('k: __X__', { __X__: 'a\nb' }), /line break/);
+  });
+});

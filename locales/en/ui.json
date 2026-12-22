@@ -1,0 +1,17 @@
+{
+  "changes.one": "This change touches 1 file.",
+  "changes.many": "This change touches {n} files.",
+  "changes.unknown": "The factory could not count the files of this change. Open it on GitHub to see them.",
+  "ask.summary": "I am building the project {name} (app type: {profile}) with the AI harness Teamwain on GitHub ({repo}). I would like advice on what to build next.",
+  "rules.cause.stop-missing-info": "Tasks keep stopping because the task text lacks something the AI needs to know.",
+  "rules.cause.stop-out-of-touches": "Tasks keep stopping because the AI needs files the task did not list.",
+  "rules.cause.ci-failure": "The automatic checks keep failing for the same reason.",
+  "rules.cause.review-rounds": "The review keeps sending changes back for the same points.",
+  "rules.cause.guessed-returned": "The AI keeps guessing something that was not in the task, and the guess gets sent back.",
+  "rules.cause.merge-conflict": "Changes keep colliding because several tasks touch the same files.",
+  "rules.cause.timeout": "Tasks keep running out of time before they are finished.",
+  "rules.cause.budget": "Tasks keep using up their budget before they are finished.",
+  "rules.cause.slop-guard": "The guard against surplus documentation keeps stopping changes.",
+  "rules.cause.ui-tokens": "The check of the design tokens keeps failing.",
+  "waitlist.line": "Waitlist: hosted/team {hosted}, existing app {existing}, stars {stars}"
+}

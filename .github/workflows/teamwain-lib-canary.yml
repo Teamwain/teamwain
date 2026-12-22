@@ -1,0 +1,66 @@
+name: teamwain canary
+
+# Reusable workflow (workflow_call), port of upstream canary.yml (HLIDAC-TOKU-3A, #1559): twice a day a synthetic docs PR that goes through the whole path of the factory like a real item
+# (signature by the Dispatcher -> review-sha -> captain -> merge). The time of the pass and the stall are watched by the Dispatcher (core/dispatch/stall-watch.mjs), the pass is a row of the factory metrics.
+# Called from templates/workflows/canary.yml, which owns the triggers (`schedule`, `workflow_dispatch` with dry_run) and `concurrency` (group `canary`).
+# Producer: `core/dispatch/canary.mjs` of the pinned teamwain ref (task `canary`): branch `canary/<YYYYMMDD-HH>` from the default branch, change of ONE line of the canary file, draft PR with the canary label.
+# At most 1 open canary (an older one = a warning in the run, a new one is not made). The hour filter (09 / 15 in the project time zone) is in the script: the caller lists both UTC crons of summer and winter time.
+# Runner: GitHub-hosted (runners.light, never the control runner: its hook has an allow-list of workflows on the server; ~1 min of work twice a day), see core/runners/hosted-allowlist.mjs.
+# Token: only github.token, ONE job, contents: write (branch canary/* and the commit) + pull-requests: write (draft PR and the label) + issues: read (GET /issues, otherwise 403). No secret, no checkout of PR code
+# (the checkout is the default branch = the data of the project), no value from the text of a PR in a command. A PR made by GITHUB_TOKEN starts no PR workflow: the captain writes the gate stamp.
+# A scheduled run is LIVE by design; a manual run is a dry run (only the plan in the log) unless the exact value `false`.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on-light: { description: 'JSON of the runner label(s) of the producer (runners.light; GitHub-hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      dry-run:
+        description: "For workflow_dispatch: anything but the exact value 'false' = dry run (only the plan in the log, nothing is written). A schedule is live by design."
+        type: string
+        required: false
+        default: 'true'
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  canary:
+    name: Canary
+    # explicit events of the CALLER; a manual run only from the default branch
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.4.0
+
+      - name: Canary
+        uses: teamwain/teamwain/actions/run-task@v0.4.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          # fail closed: a manual run is a dry run unless the exact value false
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run != 'false' && 'true' || 'false' }}
+        with:
+          task: canary
+          args: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry-run != 'false') && '--dry-run' || '--ostre' }}

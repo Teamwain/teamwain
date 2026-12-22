@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-12-17",
+  "note": "Model name -> the first day the model no longer works (endsOn, YYYY-MM-DD, UTC), the suggested replacement and the source page. The data of the factory, NOT a live query: it is refreshed by the weekly sync / a release. Names not listed here are ignored (an unknown model is never an error).",
+  "models": {}
+}
