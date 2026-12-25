@@ -1,0 +1,30 @@
+name: "Was soll die App können?"
+description: "Beschreibe in eigenen Worten, was du willst. Technische Begriffe sind nicht nötig."
+title: "Idee: "
+labels:
+  - "__IDEA_LABEL__"
+body:
+  - type: markdown
+    attributes:
+      value: "**Füge hier niemals ein Passwort, Token oder einen Schlüssel ein.** Schreibe, was die App können soll, wer sie benutzt und was er auf dem Bildschirm sieht. Eine Idee pro Issue."
+  - type: textarea
+    id: idea
+    attributes:
+      label: "Was soll die App können?"
+      description: "Beispiel: \"Man kann sich mit seiner E-Mail-Adresse registrieren und sieht eine Liste seiner Aufgaben.\""
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: "Woran erkennst du, dass es funktioniert?"
+      description: "Was tust du, und was erwartest du zu sehen? Optional, aber es verbessert das Ergebnis deutlich."
+    validations:
+      required: false
+  - type: textarea
+    id: example
+    attributes:
+      label: "Hast du eine Vorlage, wie es aussehen oder gerechnet werden soll?"
+      description: "Optional. Zieh ein Bild hierher und beschreibe in Worten, was darauf wichtig ist; aus einer Tabelle oder einem Dokument füge den Text ein. In einem privaten Projekt kann die KI einen Anhang vielleicht nicht öffnen. Schreib einen Satz dazu: was daraus gilt (Aussehen, Inhalt, Berechnung, Verhalten) und ob es so sein soll oder gerade nicht. Jeder, der dieses Projekt sieht, sieht die Vorlage, bei einem öffentlichen jeder im Internet. Echte personenbezogene Daten gehören nicht hinein."
+    validations:
+      required: false

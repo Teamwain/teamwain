@@ -1,0 +1,144 @@
+// wizard/js/api.js — the ONE interface to the backend of the wizard (T28c, #467; the backend is T28d, #473). Two implementations of the same contract: `createApi` (real) and `createDemoApi` (`?demo=1`, no network).
+// Contract = the code of the backend (worker/src/app.mjs, projects.mjs, session.mjs); a test runs THIS file against that Worker (scripts/wizard/__tests__/contract.test.mjs):
+//   POST /api/session {code} -> {token}                       (the code comes in the URL fragment after the OAuth return; no cookie, the token goes in `Authorization: Bearer`)
+//   GET  /api/login          -> redirect to GitHub            (navigation, not a fetch)
+//   GET  /api/install?target=[&repo=] -> redirect to the install page of the app with `state` (navigation; its address is `installUrl` of lookup - the page never builds it itself; without `repo` the person picks the repository on GitHub)
+//   GET  /api/me             -> {login} | 401                 (+ invited: true|false when only invited people are let in, T92n; then any other route may answer 403 `not-invited`)
+//   POST /api/invite {code}  -> {invited: true} | 403 `invite-invalid` | 503   (T92p: the ONLY place the code of an invitation is sent to)
+//   GET  /api/projects/:repo/lookup   -> {exists, fromTemplate, appInstalled, installUrl, scope: 'selected'|'all'|null, installationId, private}   (+ installed: true|false when the server lends the access of T73h: the software is set up; aiConnected: true only when the AI is known to be connected, T73f)
+//   POST /api/projects {repo, answers}  -> {url}              (does NOT create the repository; opens the install issue; ANY other key of the body = 400)
+//   POST /api/copilot/authorize {repo} -> {url}               (T71f: one-use link of the Copilot relay; 404 = relay off; the page opens `url` in a tab)
+//   POST /api/runner/registration-token {repo} -> {token, expiresAt}   (T69b2b: short-lived (about 1 h) registration token of a self-hosted runner; 404 = off, 409 = App lacks the permission, 403 = not an admin; the page never stores it)
+//   GET  /api/copilot/status?repo=owner/name -> {authorized}   (T71g: does the relay hold a record for the repository; 404 = relay off, 403 = not yours)
+//   GET  /api/projects/:repo/progress -> {steps:[{id,state}], pulpitUrl}   ids: repo, issue, install, secret (the Claude path: `ai` instead of `secret`); states: pending | running | done | failed
+//   POST /api/projects/:repo/handover {[privateOnly]} -> {token}         (T73h: access to the issues of that ONE project, for predat.js only; it is never stored; 404 = off on the server, 409 app-not-installed)
+//   DELETE /api/projects/:repo/handover {token} -> 204        (T73h: takes that access back; the session goes on)
+// `:repo` is the repository NAME (the owner is the login of the session; the backend also takes `owner/name` of that same login). No call carries a starting code of a routine (T78a).
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.WizardApi = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var SESSION_KEY = 'teamwain.wizard.session';
+  var STEP_IDS = ['repo', 'issue', 'install', 'secret'];
+
+  /** The longest wait for one answer: a silent server is an error the page can say, and its questions do not pile up. */
+  var LIMIT_MS = 30000;
+
+  /** `code` = the fixed error code of the backend (`{ error: 'already-started' }`), '' when the answer had none. It never holds a value of the request. */
+  function ApiError(status, message, code) { var e = new Error(message || 'http ' + status); e.status = status; e.code = code || ''; return e; }
+
+  /** @param {{ base?: string, fetch?: Function, storage?: object }} o `base` = origin of the backend ('' = same origin); `storage` = a sessionStorage-like object (optional); `limitMs`; `onNotInvited()` = the invitation was taken back meanwhile */
+  function createApi(o) {
+    var base = String((o && o.base) || '').replace(/\/+$/, '');
+    var doFetch = (o && o.fetch) || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+    var storage = o && o.storage;
+    var token = null;
+    try { token = storage ? storage.getItem(SESSION_KEY) : null; } catch (e) { token = null; }
+
+    function call(method, path, body, extra) {
+      var headers = { Accept: 'application/json' };
+      if (token) headers.Authorization = 'Bearer ' + token;
+      var init = { method: method, headers: headers, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' };
+      if (extra) Object.assign(init, extra);
+      var stop = init.signal ? null : new AbortController(), late = stop && setTimeout(function () { stop.abort(); }, (o && o.limitMs) || LIMIT_MS);
+      if (stop) init.signal = stop.signal; // a caller with a limit of its own (predat.js) keeps it
+      var ended = function () { clearTimeout(late); };
+      if (body !== undefined) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
+      var answer = doFetch(base + path, init).then(function (res) {
+        if (res.status === 204) return null;
+        if (!res.ok) {
+          return res.json().then(function (b) { return b && typeof b.error === 'string' ? b.error : ''; }, function () { return ''; }).then(function (code) { if (code === 'not-invited' && o && o.onNotInvited) o.onNotInvited(); throw ApiError(res.status, '', code); });
+        }
+        return res.json();
+      });
+      answer.then(ended, ended);
+      return answer;
+    }
+    var repoPath = function (repo) { return '/api/projects/' + encodeURIComponent(repo); };
+
+    return {
+      demo: false,
+      loginUrl: function () { return base + '/api/login'; },
+      hasSession: function () { return !!token; },
+      /** The code from the fragment -> a session token kept in memory (and sessionStorage); the caller clears the fragment before this. */
+      exchangeCode: function (code) {
+        return call('POST', '/api/session', { code: code }).then(function (r) {
+          if (!r || typeof r.token !== 'string' || !r.token) throw ApiError(502, 'no token');
+          token = r.token;
+          try { if (storage) storage.setItem(SESSION_KEY, token); } catch (e) { /* kept in memory only */ }
+          return true;
+        });
+      },
+      me: function () {
+        return call('GET', '/api/me').then(function (r) { return r && r.login ? r : null; }, function (e) {
+          if (e && e.status === 401) { token = null; try { if (storage) storage.removeItem(SESSION_KEY); } catch (x) { /* nothing to remove */ } return null; }
+          throw e;
+        });
+      },
+      invite: function (code) { return call('POST', '/api/invite', { code: code }); },
+      lookup: function (repo, signal) { return call('GET', repoPath(repo) + '/lookup', undefined, signal && { signal: signal }); },
+      createProject: function (repo, answers) { return call('POST', '/api/projects', { repo: repo, answers: answers }); },
+      copilotAuthorize: function (repo, path) { return call('POST', path || '/api/copilot/authorize', { repo: repo }); }, // `path` = the plan's relay path (notoken.js)
+      runnerToken: function (repo) { return call('POST', '/api/runner/registration-token', { repo: repo }); },
+      copilotStatus: function (repo) { return call('GET', '/api/copilot/status?repo=' + encodeURIComponent(repo)); },
+      progress: function (repo) { return call('GET', repoPath(repo) + '/progress'); },
+      handover: function (repo, signal, privateOnly) { return call('POST', repoPath(repo) + '/handover', privateOnly ? { privateOnly: true } : {}, { signal: signal }); }, // `privateOnly`: 409 `project-public` unless nobody else can read the project
+      endHandover: function (repo, given, signal) { return call('DELETE', repoPath(repo) + '/handover', { token: given }, { keepalive: true, signal: signal }); }, // keepalive: it gets there even when the page is being closed
+    };
+  }
+
+  /** The fake backend for development and tests: the same shapes, in memory, steps advance by calls (`o.lookupAfter`, `o.stepEvery`). Records what it was given in `calls`. */
+  function createDemoApi(o) {
+    var lookupAfter = (o && o.lookupAfter) || 2;
+    var stepEvery = (o && o.stepEvery) || 1;
+    var scenario = (o && o.scenario) || '';
+    var base = String((o && o.base) || '').replace(/\/+$/, '');
+    var lookups = 0;
+    var polls = 0;
+    var started = false; // the installation issue was opened (`createProject`): from then on the steps advance
+    var chat = false; // the Claude path was asked for: the last step is `ai`, not `secret`
+    var api = {
+      demo: true,
+      calls: [],
+      loginUrl: function () { return '#demo-login'; },
+      hasSession: function () { return true; },
+      exchangeCode: function () { return Promise.resolve(true); },
+      me: function () { return Promise.resolve(Object.assign({ login: 'demo-user' }, scenario === 'invited' || scenario === 'closed' ? { invited: scenario === 'invited' } : null)); }, // `closed` = nobody without an invitation
+      invite: function (code) { api.calls.push(['invite', code]); return Promise.reject(ApiError(403, '', 'invite-invalid')); },
+      lookup: function (repo) {
+        api.calls.push(['lookup', repo]);
+        lookups += 1;
+        // scenarios of `?demo=1&scenario=` : `errors` = the first checks fail (network, then a 502), `expired` = 401, `all` = the app is installed on ALL repositories until the 3rd check after that
+        if (scenario === 'expired') return Promise.reject(ApiError(401, '', 'unauthorized'));
+        if (scenario === 'errors' && lookups <= 4) return Promise.reject(lookups === 4 ? ApiError(502, '', 'installation') : new Error('network'));
+        var seen = lookups > lookupAfter - 1;
+        var installed = lookups > lookupAfter;
+        // a private repository is invisible (exists false) until the app is installed on it: the link then has no `repo`
+        var tooWide = scenario === 'all' && installed && lookups <= lookupAfter + 5;
+        return Promise.resolve({
+          exists: seen, fromTemplate: seen, appInstalled: installed, private: seen && scenario !== 'public',
+          installUrl: 'https://github.com/apps/teamwain-demo/installations/new?demo=1', scope: installed ? (tooWide ? 'all' : 'selected') : null, installationId: installed ? 99 : null,
+        });
+      },
+      createProject: function (repo, answers) { api.calls.push(['createProject', repo, answers]); started = true; chat = !!(answers && answers.aiMode === 'chat-task'); return Promise.resolve({ url: 'https://github.com/demo-user/' + repo + '/issues/1' }); },
+      copilotAuthorize: function (repo) { api.calls.push(['copilotAuthorize', repo]); return Promise.resolve({ url: base + '/api/copilot/authorize?ticket=demo' }); },
+      runnerToken: function (repo) { api.calls.push(['runnerToken', repo]); return Promise.resolve({ token: 'DEMO-NOT-A-REAL-TOKEN', expiresAt: new Date(Date.now() + 3600000).toISOString() }); },
+      copilotStatus: function (repo) { api.calls.push(['copilotStatus', repo]); return Promise.resolve({ authorized: api.calls.some(function (c) { return c[0] === 'copilotAuthorize'; }) }); },
+      handover: function (repo) { api.calls.push(['handover', repo]); return Promise.resolve({ token: 'DEMO-NOT-A-REAL-TOKEN' }); },
+      endHandover: function (repo) { api.calls.push(['endHandover', repo]); return Promise.resolve(null); },
+      progress: function (repo) {
+        api.calls.push(['progress', repo]);
+        polls += 1;
+        var done = started ? Math.floor(polls / stepEvery) : 0;
+        var ids = chat ? STEP_IDS.slice(0, 3).concat('ai') : STEP_IDS;
+        var steps = ids.map(function (id, i) { var st = i < done ? 'done' : i === done ? 'running' : 'pending'; return { id: id, state: id === 'secret' || (id === 'ai' && st !== 'done') ? 'pending' : st }; }); // `secret` (older projects): only the person fills it, on GitHub
+        return Promise.resolve({ steps: steps, pulpitUrl: done >= STEP_IDS.length - 1 ? 'https://example.github.io/' + repo + '/teamwain/' : '' }); // like the real backend: the address is known once the software is set up
+      },
+    };
+    return api;
+  }
+
+  return { createApi: createApi, createDemoApi: createDemoApi, STEP_IDS: STEP_IDS, SESSION_KEY: SESSION_KEY };
+});

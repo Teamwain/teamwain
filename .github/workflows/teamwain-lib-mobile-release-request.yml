@@ -1,0 +1,67 @@
+name: teamwain mobile release request
+
+# Reusable workflow (workflow_call), T95c2 (#924). Not run on its own: the project template `mobile-release-request.yml` owns the trigger (`workflow_dispatch` ONLY). A person asks for a version of the mobile app:
+# the version, what is new, the exact commit of the default branch and its green tests -> a pending status `release-train/mobile-release` on that commit with HMAC marks and ONE message with two buttons through the approve
+# adapter (`mobile-release --request`). It starts no build, creates no tag and publishes nothing. The answer is written by `teamwain-lib-mobile-release-tap.yml`.
+# SECURITY: the approval HMAC key is a secret of the workflows ENVIRONMENT (default branch only), in the env of one step. No code of a PR is read or run. No key of a store or of the build service exists here.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch).', type: string, required: true }
+      workflows-environment: { description: 'Environment of the approval HMAC key (names.environment).', type: string, required: true }
+    secrets:
+      # the first one belongs to the workflows ENVIRONMENT (in a job with an environment the environment secret wins)
+      APPROVAL_HMAC_KEY: { required: false }
+      NOTIFY_BOT_TOKEN: { required: false }
+      EVENT_HMAC: { required: false }
+      NOTIFY_CHAT_ID: { required: false }
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  request:
+    name: Ask for the approval of the version
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    environment: ${{ inputs.workflows-environment }}
+    # GitHub-hosted: a job with the HMAC key must not run on a shared server
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 10
+    permissions:
+      # the settings, the version files, the tags and what is new
+      contents: read
+      # the tests of the commit
+      checks: read
+      # the pending status of the request
+      statuses: write
+      # GET of the workflows environment and its branch list
+      actions: read
+      # the open issue of the platform brake
+      issues: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # The wanted version is read by the script from the event file (free text of a person never reaches `run:` or `args:`).
+      - name: Check the version and send the request
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: mobile-release
+          args: --request

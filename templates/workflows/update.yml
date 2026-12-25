@@ -1,0 +1,31 @@
+name: Teamwain update
+
+# Caller of the teamwain reusable workflow `teamwain-lib-update.yml` (T12c): once a week it checks whether a newer teamwain exists and tells you in plain words (ONE issue "New teamwain version" with
+# the changelog and the clicks). The automatic token may not change `.github/workflows/`, so by default you confirm the change yourself. Optional: add the secret TEAMWAIN_UPDATE_TOKEN (a token that may
+# change workflows) and the same run opens a ready pull request instead. Owns the triggers and `concurrency`. The cron is UTC; a manual run: Actions -> Teamwain update -> Run workflow. The same weekly run also watches the AI models of your config (T40): one issue "An AI model is ending" while a model ends within 30 days or has ended.
+
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: teamwain-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    permissions:
+      contents: read
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-update.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+      # T24d: the environment of the optional token (a repository VARIABLE, empty = none); doctor explains the steps
+      update-environment: ${{ vars.TEAMWAIN_UPDATE_ENVIRONMENT }}
+    secrets:
+      UPDATE_TOKEN: ${{ secrets.TEAMWAIN_UPDATE_TOKEN }}

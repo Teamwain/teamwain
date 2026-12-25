@@ -1,0 +1,62 @@
+name: teamwain review record
+
+# Reusable workflow (workflow_call), port of upstream review-record.yml: SHIP-SHA-1 STEP 1. Not run on its own - the project template `review-record.yml` owns the
+# trigger (`pull_request_target`, types [labeled]).
+# On the label `ready-to-ship` it writes the commit status `release-train/review-sha` on the EXACT head SHA of the event payload (description: `by=<who labelled> · r=<HMAC-SHA256(key,
+# review:<PR>:<sha>:<login>)>`). The captain then merges only a head that is this SHA or derived from it by a merge of the default branch. A label time cannot be compared with a commit
+# date; only `pull_request.head.sha` of the `labeled` event gives the head at the moment of the label reliably.
+#
+# 🔴 SECURITY - `pull_request_target` runs with the rights and the secrets of the BASE branch, so:
+#   * PR code is NEVER checked out, read or run: the checkout is the DEFAULT BRANCH (`ref: inputs.default-branch`, no sparse list of paths of the project), the scripts come from the pinned
+#     teamwain action; the project data (`teamwain.config.json`, the release-train data) are read from the default branch through the contents API as everywhere in the captain CLIs,
+#   * the token has `statuses: write` + `contents: read` (the checkout); nothing else (no pull-requests, no issues, no contents: write),
+#   * values of the event (PR number, SHA, login, label, head repo) go only through `env`, never expanded into a command,
+#   * the approval HMAC key is a secret of the workflows ENVIRONMENT (deployment only from the default branch; `pull_request_target` runs over the base),
+#   * GitHub-hosted runner (`ubuntu-slim`, never the runner of the project): a control runner must not take `pull_request*` triggers.
+# Who labelled is checked by the captain (trust.actors) - here it is only written, so it cannot be forged afterwards. Upstream has NO fork guard here and this port adds none (the record
+# writes only a status of the SHA of the event; `recordReview` checks the head repo and the label itself) - a test pins that nothing else is written.
+# Security: explicit event (`pull_request_target` + `labeled` of the caller), `github.repository == inputs.repo`.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch); the scripts and the data come from it, never from the PR.', type: string, required: true }
+      workflows-environment: { description: 'Environment of the approval HMAC key (names.environment).', type: string, required: true }
+      ready-label: { description: 'Label that triggers the record (labels.ready of the release-train data).', type: string, required: true }
+    secrets:
+      # the key belongs to the workflows ENVIRONMENT (in a job with an environment the environment secret wins)
+      APPROVAL_HMAC_KEY: { required: false }
+
+permissions: {}
+
+jobs:
+  record:
+    name: Record the reviewed SHA
+    if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'labeled' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.ready-label != '' && github.event.label.name == inputs.ready-label }}
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never the head of the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Write the status release-train/review-sha
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          LOGIN: ${{ github.event.sender.login }}
+          LABEL: ${{ github.event.label.name }}
+        with:
+          task: review-record

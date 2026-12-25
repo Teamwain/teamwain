@@ -1,0 +1,167 @@
+name: teamwain batch gate
+
+# Reusable workflow (workflow_call), port of upstream release-batch-gate.yml: ONE gate `check:full` over the commit of the batch (the whole batch, or a prefix when bisecting).
+# Called ONLY by teamwain-batch.yml (jobs gate0..gate3). Does not start by itself; the caller owns triggers, run-name and concurrency.
+#
+# SECURITY: this is the job where PR code (the tree of the batch) runs, on the gate runner (runners.gate, may be self-hosted). It has `contents: read` and NO secret and NO
+# `github.token` in the steps. The stamp and the merge are written only by the job `finish` of teamwain-batch.yml (token with write access); nothing is written here.
+# The verdict is the exit code of actions/gate-run: a TRUSTED copy of the teamwain scripts (from the pinned ref of the action) and the project data from origin/<defaultBranch> run
+# `local-checks --full --gate --root <checkout>`; the digest of the copy (incl. the Node binary) is verified after the only PR-controlled steps (docs/workflows.md, "Brána").
+# Differences from upstream, all of them deliberate:
+#   - the checkout is the commit of the batch (`sha` of the manifest), not a PR head; BEFORE any PR code the job prints the TREE it tests (output `tree`) - `finish` compares it
+#     with the manifest, so the gate cannot test anything other than what is then merged;
+#   - the gate class comes from the trusted classifier (actions/trusted-classify: rules of the default branch via `git archive`), never from the checkout; the fast path `docs`
+#     only when the preparation AND this step agree (as ship-one);
+#   - the runner copy / digest / Node check live in actions/gate-run (not copied into this file); the data of the project (checks list) come from origin/<defaultBranch>;
+#   - NOT carried over: the dependency cache (upstream `actions/cache@v4` is not pinned to a SHA and the path list is product specific; speed only), the sibling checkout of the
+#     app repository with DOCS_VERIFY_TOKEN (`--no-sibling` in gate-run, as T2g1 / T2g2a), `vendor-core.mjs --prepare` (a PM script; the project passes it as `prepare-command`).
+# Outputs `kind` and `tree` are made by steps BEFORE the PR code (GITHUB_OUTPUT is per step, a later step cannot overwrite them). Inputs never go into `run:` (only through env).
+
+on:
+  workflow_call:
+    inputs:
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch).', type: string, required: true }
+      gate-runs-on: { description: 'JSON of the gate-runner label(s) (runners.gate).', type: string, required: false, default: '"ubuntu-24.04"' }
+      install-command: { description: 'Dependency install command of the gate (no secrets).', type: string, required: false, default: 'npm ci --ignore-scripts --no-audit --no-fund' }
+      prepare-command: { description: 'Optional project command before the digest check of the trusted copy (actions/gate-run).', type: string, required: false, default: '' }
+      gate-node: { description: 'Root-owned Node on a self-hosted gate runner (actions/gate-run).', type: string, required: false, default: '' }
+      sha:
+        description: 'Commit of the batch to test (from the manifest: the tip of the batch, or a prefix when bisecting)'
+        type: string
+        required: true
+      label:
+        description: 'Label for the log (e.g. "whole batch (5 PRs)" or "prefix 3 of 6")'
+        type: string
+        required: true
+      prepared_kind:
+        description: 'Class of the batch from the preparation (docs / code); the fast path docs only when the trusted classifier agrees'
+        type: string
+        required: false
+        default: code
+    outputs:
+      kind:
+        description: 'Gate class (docs / code) for the stamp'
+        value: ${{ jobs.gate.outputs.kind }}
+      tree:
+        description: 'Tree of the commit the gate tested (printed before the PR code)'
+        value: ${{ jobs.gate.outputs.tree }}
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gate:
+    name: Batch gate check:full
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.gate-runs-on) }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      kind: ${{ steps.kind.outputs.kind }}
+      tree: ${{ steps.tree.outputs.tree }}
+    steps:
+      # T24n (#816): own server only - a per-job TMPDIR under RUNNER_TEMP (emptied by the runner at the start and the end of each job) and an early
+      # warning when the disk is nearly full. Same two steps in every job that runs project code (scripts/workflows/__tests__/job-tmp.test.mjs).
+      - name: Job temp folder and free disk space (own runner)
+        id: twtmp
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          # A runner with a TMPDIR of its own (the JIT pool removes it itself) keeps it; an empty one, the shared /tmp and ~/tmp of the install script (core/server/simple-runner.mjs, nobody empties it) are replaced.
+          use=${TMPDIR:-/tmp}
+          make=
+          if [ "${use%/}" = /tmp ] || [ "${use%/}" = "${HOME:-}/tmp" ]; then
+            # Unix socket paths are limited to about 107 characters; a long RUNNER_TEMP keeps the TMPDIR of the runner.
+            if [ $((${#RUNNER_TEMP} + 8)) -le 70 ]; then use=$RUNNER_TEMP; make=1
+            else echo "::warning::RUNNER_TEMP is too long for a per-job TMPDIR; temporary files of this job are not removed."; fi
+          fi
+          [ -d "$use" ] || use=$RUNNER_TEMP
+          free_mb=$(df -Pm "$use" | awk 'NR==2 {print $4}') || true # an unknown value never stops the job
+          inodes=$(df -Pi "$use" | awk 'NR==2 {print ($2+0 > 0) ? $4 : "unlimited"}') || true
+          low() { [ "$free_mb" -lt "$1" ] || { [ "$inodes" != unlimited ] && [ "$inodes" -lt "$2" ]; }; } 2>/dev/null
+          advice="Delete old files of the runner user on the server (Teamwain docs/servery.md)."
+          if low 200 5000; then
+            echo "::error::The disk of this runner is full (free: $free_mb MB, $inodes inodes; needed: 200 MB, 5000 inodes). $advice Then run the job again."
+            exit 1
+          fi
+          if low 2048 100000; then echo "::warning::The disk of this runner is almost full (free: $free_mb MB, $inodes inodes). $advice"; fi
+          if [ -n "$make" ]; then
+            dir=$(mktemp -d "$RUNNER_TEMP/tXXXXXX")
+            chmod 0711 "$dir" # tests that switch to another user (sudo -u) must be able to pass through, as in /tmp
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      # actions/checkout v5.0.1 - the commit of the batch, full history (origin/<default branch> for the trusted data and the classifier)
+      - name: Checkout of the batch (commit from the manifest)
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # The tree that is tested, BEFORE the PR code. Also guards that the checkout really gave the requested commit.
+      - name: Tree of the batch (what the gate tests)
+        id: tree
+        env:
+          WANT_SHA: ${{ inputs.sha }}
+          LABEL: ${{ inputs.label }}
+        run: |
+          HEAD_SHA=$(git rev-parse HEAD)
+          if [ "$HEAD_SHA" != "$WANT_SHA" ]; then echo "::error::checkout gave $HEAD_SHA, expected $WANT_SHA"; exit 1; fi
+          TREE=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$TREE" >> "$GITHUB_OUTPUT"
+          echo "The gate tests commit ${HEAD_SHA:0:8}, tree ${TREE:0:8} ($LABEL)"
+          echo "### Batch gate: $LABEL - tree \`${TREE:0:8}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # A second, independent view of the class straight from git. The classifier and its configuration come from origin/<default branch> (`git archive`), NOT from the checkout
+      # of the batch: a PR cannot change the rules it is judged by. Anything else (no classifier, error, disagreement) = the full gate.
+      - name: Class of the batch (check from git, classifier from the default branch)
+        id: cls
+        uses: teamwain/teamwain/actions/trusted-classify@v0.5.0
+        with:
+          default-branch: ${{ inputs.default-branch }}
+
+      - name: Gate class
+        id: kind
+        env:
+          PREPARED_KIND: ${{ inputs.prepared_kind }}
+          GIT_KIND: ${{ steps.cls.outputs.kind }}
+        run: |
+          KIND=code
+          if [ "$PREPARED_KIND" = docs ] && [ "$GIT_KIND" = docs ]; then KIND=docs; fi
+          echo "kind=$KIND" >> "$GITHUB_OUTPUT"
+          echo "### Class of the batch: \`$KIND\` (preparation: ${PREPARED_KIND:-?}, git: ${GIT_KIND:-?})" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Environment diagnostics
+        run: |
+          node -v; npm -v; uname -m; df -h . | tail -1; nproc; free -m
+
+      # The verdict is the exit code of the TRUSTED copy (actions/gate-run), not of PR code. The install and the project's prepare command are the only steps before it that touch the
+      # PR tree; the digest of the copy is verified after them (mismatch = exit 5). `docs` (both views agree) = no heavy tests; otherwise the full check:full.
+      - name: check:full
+        uses: teamwain/teamwain/actions/gate-run@v0.5.0
+        with:
+          default-branch: ${{ inputs.default-branch }}
+          kind: ${{ steps.kind.outputs.kind }}
+          install-command: ${{ inputs.install-command }}
+          prepare-command: ${{ inputs.prepare-command }}
+          node-path: ${{ inputs.gate-node }}
+      # T24n (#816): a step output cannot be overwritten by a later step; a failure here never turns green tests red.
+      - name: Remove the job temp folder (own runner)
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        env:
+          JOB_TMP: ${{ steps.twtmp.outputs.dir }}
+        run: |
+          # The step shell has -e: a file of another user makes chmod fail and must not stop the removal of the rest.
+          if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ] && [ ! -L "$JOB_TMP" ]; then
+            chmod -R u+rwX -- "$JOB_TMP" 2>/dev/null || true
+            rm -rf -- "$JOB_TMP" || echo "::warning::Some temporary files of this job could not be removed."
+          fi

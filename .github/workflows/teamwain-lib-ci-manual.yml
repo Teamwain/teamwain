@@ -1,0 +1,117 @@
+name: teamwain CI manual
+
+# Reusable workflow (workflow_call), port of the upstream manual CI workflow: build + tests of the whole project on a runner chosen by the project
+# (upstream: a self-hosted runner). The caller template triggers it ONLY by workflow_dispatch - never by pull_request or push: a self-hosted runner
+# is a machine GitHub does not own, an automatic trigger from a PR would run code from a foreign branch on it.
+# NO DEPLOY AND NO SECRETS: no secrets, no cloud login, no id-token, no environment; it only builds and tests (emulator project demo-*).
+# Generalisation: the PM-specific build steps (codebases, vendor-core, rules tests) are the project's own `check:full` list (files.localChecks),
+# run by local-checks with the same flags as upstream's full run; the install command is an input of the caller template.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch); the checks list is taken from its tree as in the PR tests.
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the runner label(s), e.g. '["self-hosted","Linux","ARM64"]'.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      install-command:
+        description: Dependency install command of the project (set by the caller template).
+        type: string
+        required: false
+        default: 'npm ci --ignore-scripts --no-audit --no-fund'
+      timeout-minutes:
+        type: number
+        required: false
+        default: 45
+
+permissions:
+  contents: read
+
+# One run at a time: the runner has limits and a half-built tree must not be interrupted by a new run.
+concurrency:
+  group: teamwain-ci-manual
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build + tests (manual)
+    if: ${{ github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      # T24n (#816): own server only - a per-job TMPDIR under RUNNER_TEMP (emptied by the runner at the start and the end of each job) and an early
+      # warning when the disk is nearly full. Same two steps in every job that runs project code (scripts/workflows/__tests__/job-tmp.test.mjs).
+      - name: Job temp folder and free disk space (own runner)
+        id: twtmp
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          # A runner with a TMPDIR of its own (the JIT pool removes it itself) keeps it; an empty one, the shared /tmp and ~/tmp of the install script (core/server/simple-runner.mjs, nobody empties it) are replaced.
+          use=${TMPDIR:-/tmp}
+          make=
+          if [ "${use%/}" = /tmp ] || [ "${use%/}" = "${HOME:-}/tmp" ]; then
+            # Unix socket paths are limited to about 107 characters; a long RUNNER_TEMP keeps the TMPDIR of the runner.
+            if [ $((${#RUNNER_TEMP} + 8)) -le 70 ]; then use=$RUNNER_TEMP; make=1
+            else echo "::warning::RUNNER_TEMP is too long for a per-job TMPDIR; temporary files of this job are not removed."; fi
+          fi
+          [ -d "$use" ] || use=$RUNNER_TEMP
+          free_mb=$(df -Pm "$use" | awk 'NR==2 {print $4}') || true # an unknown value never stops the job
+          inodes=$(df -Pi "$use" | awk 'NR==2 {print ($2+0 > 0) ? $4 : "unlimited"}') || true
+          low() { [ "$free_mb" -lt "$1" ] || { [ "$inodes" != unlimited ] && [ "$inodes" -lt "$2" ]; }; } 2>/dev/null
+          advice="Delete old files of the runner user on the server (Teamwain docs/servery.md)."
+          if low 200 5000; then
+            echo "::error::The disk of this runner is full (free: $free_mb MB, $inodes inodes; needed: 200 MB, 5000 inodes). $advice Then run the job again."
+            exit 1
+          fi
+          if low 2048 100000; then echo "::warning::The disk of this runner is almost full (free: $free_mb MB, $inodes inodes). $advice"; fi
+          if [ -n "$make" ]; then
+            dir=$(mktemp -d "$RUNNER_TEMP/tXXXXXX")
+            chmod 0711 "$dir" # tests that switch to another user (sudo -u) must be able to pass through, as in /tmp
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      # actions/checkout v5.0.1
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Environment diagnostics
+        run: |
+          node -v
+          npm -v
+          uname -m
+          df -h .
+
+      - name: Install dependencies
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+        run: bash -ec "$INSTALL_COMMAND"
+
+      - name: Full checks (check:full, no sibling repo, no emulator)
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: local-checks
+          args: --full --no-sibling --no-emulator
+      # T24n (#816): a step output cannot be overwritten by a later step; a failure here never turns green tests red.
+      - name: Remove the job temp folder (own runner)
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        env:
+          JOB_TMP: ${{ steps.twtmp.outputs.dir }}
+        run: |
+          # The step shell has -e: a file of another user makes chmod fail and must not stop the removal of the rest.
+          if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ] && [ ! -L "$JOB_TMP" ]; then
+            chmod -R u+rwX -- "$JOB_TMP" 2>/dev/null || true
+            rm -rf -- "$JOB_TMP" || echo "::warning::Some temporary files of this job could not be removed."
+          fi

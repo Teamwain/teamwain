@@ -1,0 +1,8 @@
+# T99a (#1030): the building blocks everybody gets with a public release. A block that is not here stays out of it, with its tests and its line in the index: what is published cannot be taken back.
+# Adding a line is a decision of the owner, never of a session.
+consent
+export-print
+import-data
+photos
+reminders
+trash

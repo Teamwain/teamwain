@@ -1,0 +1,18 @@
+name: Help
+description: Something does not work or you do not know what to do next?
+title: "Help: "
+labels: ["teamwain:help"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe in your own words what is happening. The factory looks at the last failure and writes here what happened and what to do.
+
+        **Do not paste passwords or keys.**
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is happening?
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true

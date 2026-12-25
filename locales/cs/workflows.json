@@ -1,0 +1,21 @@
+{
+  "close.mergedInPr": "Sloučeno v PR #{pr}.",
+  "close.mergedInPrSha": "Sloučeno v PR #{pr} ({sha}).",
+  "close.merged": "Sloučeno.",
+  "close.verification": "Provozní ověření: registr zapojení.",
+  "sweep.title": "### Úklid zadání a větví",
+  "sweep.titleDry": "### Úklid zadání a větví (dry-run — nic nezapsáno)",
+  "sweep.closedIssues": "- zavřená zadání {label}: {count} ({list})",
+  "sweep.syncedIssues": "- zadání srovnaná ze sloučeného PR: {count} ({list})",
+  "sweep.deletedBranches": "- smazané větve: {count} ({list})",
+  "sweep.deletedBranchesDry": "- by smazané větve: {count} ({list})",
+  "sweep.skippedBranches": "- přeskočené větve: {count} ({list})",
+  "sweep.capped": "- ⚠️ limit dosažen: {list}",
+  "sweep.errors": "- ⚠️ chyby: {count}",
+  "sweep.cappedMergedIssues": "issue slouceno {count}>{max}",
+  "sweep.cappedOpenPulls": "otevřená PR nejdou načíst celá — větve se v tomto běhu nemažou",
+  "sweep.cappedBranches": "větve {count}>{max}",
+  "sweep.skipGone": "{ref} (neexistuje)",
+  "sweep.skipHeadDiffers": "{ref} (hlava se liší od PR)",
+  "sweep.branchError": "větev {ref}: {message}"
+}

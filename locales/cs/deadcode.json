@@ -1,0 +1,18 @@
+{
+  "issue.titleFiles": "Nepoužitý kód: {files} souborů",
+  "issue.titleFilesOne": "Nepoužitý kód: 1 soubor",
+  "issue.titleDeps": "Nepoužitý kód: {deps} závislostí",
+  "issue.titleDepsOne": "Nepoužitý kód: 1 závislost",
+  "issue.intro": "Týdenní sken našel kód, který už nic nepoužívá (zbytky po úpravách, nepoužité závislosti). Je to jen nápověda: nic se samo nemaže a nic se neblokuje. Soubor, který se načítá způsobem, jejž sken nevidí, patří mezi vstupní body v configu.",
+  "issue.files": "Soubory, které nikdo nepoužívá ({n}):",
+  "issue.deps": "Závislosti, které nikdo nepoužívá ({n}):",
+  "issue.more": "... a dalších {n} (seznam je zkrácený).",
+  "issue.run": "Sken: {url}",
+  "issue.after": "Až nálezy zmizí (smaž kód, nebo přidej vstupní bod do configu), tento úkol se při dalším týdenním skenu sám zavře.",
+  "issue.closed": "Sken už nenachází žádný nepoužitý kód, zavírám.",
+  "summary.found": "Nepoužitý kód: {files} souborů, {deps} závislostí (knip {version}, {seconds} s).",
+  "summary.clean": "Žádný nepoužitý kód (knip {version}, {seconds} s).",
+  "summary.skipped": "Přeskočeno: {reason}.",
+  "skip.noPackage": "projekt nemá package.json",
+  "skip.python": "profil Python se zatím neskenuje"
+}

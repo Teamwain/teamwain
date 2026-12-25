@@ -1,0 +1,434 @@
+name: teamwain deploy manual gate
+
+# Reusable workflow (workflow_call), port of the upstream manual gate workflow (T4f / #155): the gate `check:full` and the stamp `brana/check-full` for ONE PR that the captain does not merge (for example a hotfix of the
+# captain's own path). It does NOT merge: the person merges after the stamp (the ruleset of the default branch asks for the stamp). Called from templates/workflows/deploy-manual-gate.yml, which owns the trigger
+# (workflow_dispatch ONLY), the inputs, `run-name` and `concurrency` (its own group: two manual gates never run at once, and the gate does not wait for the train or a deploy; a group in the callee AND the caller would block the run).
+#
+# FLOW: guard (default branch only, valid PR number, PR open, base = the default branch, not a fork; head + approval target `<pr>-<sha12 of the head>`) -> approve (WAITS for the required reviewers of the GitHub environment) ->
+# gate (`check:full` over the head, locally merged with the default branch when the head is behind, run from a TRUSTED copy of the teamwain scripts) -> stamp (only after a GREEN gate and only on the head the gate tested).
+#
+# REPLACES the upstream approval (decision, docs/rozhodnuti/T4f-rucni-nasazeni.md; pattern of PR #120 / #130): the upstream job `approve` (the Telegram approval `manual-gate <pr>-<sha12>`, a second (approvals) service account,
+# Firestore REST, consumed BEFORE the gate) is replaced by a job that runs in `environment: <approval-environment>`; the project sets the required reviewers in the repository settings. Without the input an
+# EMPTY environment would give no gate at all, so the guard REFUSES a run without it (fail closed) and the job `approve` has the same condition in its `if`. The job has no cloud identity, no secret and no checkout (upstream had
+# `id-token: write` there). What the approver approves is the head the guard printed in its summary: the gate checks out exactly THAT sha (never the branch), and the stamp is refused when the head moved after the guard.
+# The optional input `expect` (the target `<pr>-<sha12>` the person read from a previous run or from the PR) must equal the target of this run, otherwise the guard stops.
+#
+# WHAT IS NOT PORTED: the sibling checkout of the APP repository (a product repository; the same decision as the captain gate, T2g2a) and the dependency cache of the upstream gate (project install commands come from the config).
+# Everything that runs code of the PR is the ONE job `gate` (`contents: read`, no token, no secret, no environment, no id-token); the verdict is the exit code of the TRUSTED copy (actions/gate-run).
+#
+# LEAST PRIVILEGE PER JOB (workflow-level `permissions: {}`; every job at most the upstream one):
+#   guard   - contents + pull-requests: read, control runner: the default branch only, workflow_dispatch only, the PR number (regex); outputs the head, the target, the default-branch sha for the local merge, the class docs / code.
+#   approve - contents: read, the environment of the approval. No cloud identity, no secret, no checkout, first attempt only.
+#   gate    - contents: read, gate runner, NO token with a write right and NO secret; the only job with code of the PR.
+#   stamp   - contents: read, statuses: write, checks: read, pull-requests: read, control runner: reads the PR again; the stamp only when the head is still the one the gate tested and the PR is open. Code of the PR does not run here.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control); runs no PR code and has no cloud identity.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      gate-runs-on:
+        description: JSON of the gate-runner label(s) (runners.gate); the only job with code of the PR runs there.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      approval-environment:
+        description: 'GitHub environment with required reviewers that gates the gate (the job `approve`). Empty = the workflow refuses to run (fail closed).'
+        type: string
+        required: true
+      pr:
+        description: 'Number of the PR (digits only, no #).'
+        type: string
+        required: true
+      expect:
+        description: 'Optional: the approval target `<pr>-<sha12 of the head>`; the run stops when the head of the PR is another one.'
+        type: string
+        required: false
+        default: ''
+      install-command:
+        description: Dependency install command of the gate (no secrets; set by the caller template, never by the PR).
+        type: string
+        required: false
+        default: 'npm ci --ignore-scripts --no-audit --no-fund'
+      prepare-command:
+        description: Optional project command before the digest check of the trusted copy (actions/gate-run); an error on a GitHub-hosted runner.
+        type: string
+        required: false
+        default: ''
+      gate-node:
+        description: Root-owned Node on a self-hosted gate runner (actions/gate-run).
+        type: string
+        required: false
+        default: ''
+
+# No workflow-level `permissions` (T94q): every job asks for what it needs; ONLY `environment-check` has no block and takes the rights of the caller (why: at the job). A test guards that no other job is without one.
+
+# `bash` = `bash --noprofile --norc -eo pipefail {0}` for every `run` step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Inputs reach the scripts through env (never `${{ }}` inside `run`); validated in the guard.
+  IN_PR: ${{ inputs.pr }}
+  IN_EXPECT: ${{ inputs.expect }}
+  IN_APPROVAL_ENV: ${{ inputs.approval-environment }}
+  GUARD_REPO: ${{ inputs.repo }}
+  GUARD_REF: refs/heads/${{ inputs.default-branch }}
+
+jobs:
+  guard:
+    name: Check of the branch, the PR number and the head
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.pr.outputs.pr }}
+      sha: ${{ steps.head.outputs.sha }}
+      target: ${{ steps.target.outputs.target }}
+      master: ${{ steps.head.outputs.master }}
+      kind: ${{ steps.c.outputs.kind }}
+    steps:
+      # FIRST step: nothing else (not even a checkout) runs outside the default branch of this repository.
+      - name: Guard (default branch of this repository only, workflow_dispatch only, an approval gate is set)
+        env:
+          IN_BRANCH: ${{ inputs.default-branch }}
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The manual gate is allowed only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+          [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || { echo "::error::workflow_dispatch only."; exit 1; }
+          case "$IN_BRANCH" in ''|-*|*[!A-Za-z0-9_./-]*|*..*) echo "::error::Invalid input: default-branch"; exit 1;; esac
+          # Fail closed: without a gate of required reviewers nothing is approved by anybody, so the workflow does not start.
+          [[ "$IN_APPROVAL_ENV" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || { echo "::error::The manual gate needs the input approval-environment (a GitHub environment with required reviewers); an empty one is refused."; exit 1; }
+
+      # The input only through env (never `${{ }}` in `run`); the same pattern of the number as upstream (no `#`).
+      - name: PR number
+        id: pr
+        run: |
+          [[ "$IN_PR" =~ ^[1-9][0-9]{0,6}$ ]] || { echo "::error::pr must be the number of the PR (1-7 digits, no #)."; exit 1; }
+          [[ "$IN_EXPECT" =~ ^([1-9][0-9]{0,6}-[0-9a-f]{12})?$ ]] || { echo "::error::expect must be empty or <pr>-<12 hex characters>."; exit 1; }
+          echo "pr=$IN_PR" >> "$GITHUB_OUTPUT"
+
+      # The PR is open, its base is the default branch, the head comes from this repository (a fork = other code than the captain knows). The head = 40 hex. When the head does not contain today's default branch
+      # (behind_by > 0) the gate merges it locally with that sha (CAPTAIN-STALE-WF-1 upstream) - the branch of the PR is not changed. REST only (`gh api`).
+      - name: Head of the PR and the default branch
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.pr }}
+          BASE_BRANCH: ${{ inputs.default-branch }}
+        run: |
+          set -euo pipefail
+          read -r STATE BASE HEADREPO SHA < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '[.state, .base.ref, (.head.repo.full_name // "none"), .head.sha] | @tsv')
+          [ "$STATE" = open ] || { echo "::error::PR #$PR is not open (${STATE:-unreadable})."; exit 1; }
+          [ "$BASE" = "$BASE_BRANCH" ] || { echo "::error::PR #$PR does not target $BASE_BRANCH ($BASE)."; exit 1; }
+          [ "$HEADREPO" = "$GITHUB_REPOSITORY" ] || { echo "::error::PR #$PR comes from a fork - the manual gate is only for branches of this repository."; exit 1; }
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::invalid head sha."; exit 1; }
+          BASESHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BASE_BRANCH" --jq .sha)
+          [[ "$BASESHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::invalid sha of the default branch."; exit 1; }
+          BEHIND=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASESHA...$SHA" --jq .behind_by)
+          [[ "$BEHIND" =~ ^[0-9]+$ ]] || { echo "::error::the comparison with the default branch failed."; exit 1; }
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          if [ "$BEHIND" -gt 0 ]; then echo "master=$BASESHA" >> "$GITHUB_OUTPUT"; fi
+          echo "### Manual gate of PR #$PR: head \`${SHA:0:8}\`, default branch \`${BASESHA:0:8}\` (the head is behind by $BEHIND)" >> "$GITHUB_STEP_SUMMARY"
+
+      # The target of the approval = <pr>-<first 12 characters of the head>. The approver approves THIS head: the gate checks out exactly this sha, a new push after the guard = no stamp.
+      - name: Target of the approval (pr-sha12)
+        id: target
+        env:
+          PR: ${{ steps.pr.outputs.pr }}
+          SHA: ${{ steps.head.outputs.sha }}
+        run: |
+          [[ "$PR" =~ ^[1-9][0-9]{0,6}$ ]] && [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::invalid PR number / head."; exit 1; }
+          T="$PR-${SHA:0:12}"
+          if [ -n "$IN_EXPECT" ] && [ "$IN_EXPECT" != "$T" ]; then
+            echo "::error::The head of PR #$PR is now $T, not the expected $IN_EXPECT - nothing is approved or tested."
+            exit 1
+          fi
+          echo "target=$T" >> "$GITHUB_OUTPUT"
+          echo "Approval target: \`$T\` (the head the gate tests and the stamp is written to)" >> "$GITHUB_STEP_SUMMARY"
+
+      # actions/checkout v5.0.1 - scripts of the default branch only, the code of the PR is not read here.
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # TRAIN-FAST-1 upstream: the class of the PR from the API (the classifier of the default branch). An error of the step = no output `kind` = the gate takes the PR as code (fail closed).
+      - name: PR class (docs / code)
+        id: c
+        continue-on-error: true
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: gate-classify
+          args: --pr ${{ steps.pr.outputs.pr }} --sha ${{ steps.head.outputs.sha }} --github-output
+
+  # T94q (#1008): BEFORE the job that names the approval environment (GitHub creates a missing one without any protection as soon as a job uses it): it must exist, have required reviewers and accept only
+  # the default branch. A real run only; anything unclear = a red job, nothing is approved or deployed. Rule: core/approval/environment.mjs.
+  environment-check:
+    name: 'Manual gate: check of the approval environment'
+    needs: guard
+    if: ${{ inputs.approval-environment != '' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    # NO own `permissions` block, on purpose: reading the environment of a private repository needs `actions: read`, and a job that asked for it would stop every run (the dry run too) of a caller file from before
+    # T94q ("requesting 'actions: read', but is only allowed 'actions: none'"). So the job takes what the caller grants and an old caller gets a sentence of the task. No checkout, no project code, no login.
+    # GIVE THE BLOCK BACK (`contents: read`, `actions: read`, and `permissions: {}` at the workflow level) in the first release that requires refreshed caller files anyway (a new major part, scripts/release/callers.mjs):
+    # until then this job holds every right of the caller, so it may never check out or run anything but the one task below (environmentCheckProblems in scripts/workflows/__tests__/wf-helpers.mjs).
+    steps:
+      # FIRST step: nothing else runs outside the default branch of this repository.
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The approval only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: The environment has reviewers and accepts only the default branch
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVAL_ENVIRONMENT: ${{ inputs.approval-environment }}
+          DEFAULT_BRANCH: ${{ inputs.default-branch }}
+        with:
+          task: environment-check
+          args: --for manual-gate
+
+  # The approval of the gate: this job WAITS for the required reviewers of the GitHub environment `approval-environment` (upstream: consume of a Telegram approval BEFORE the gate, a failed gate asks for a new one).
+  # No cloud identity, no secret, no checkout: it only holds the run until a human approves. The first attempt only (a re-run = a new approval, a new run).
+  approve:
+    name: Approval of the manual gate environment
+    needs: [guard, environment-check]
+    if: ${{ inputs.approval-environment != '' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.approval-environment }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      IN_PR_G: ${{ needs.guard.outputs.pr }}
+      IN_TARGET: ${{ needs.guard.outputs.target }}
+    steps:
+      # FIRST step: nothing else runs outside the default branch of this repository.
+      - name: Guard (default branch, first attempt)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The approval only from $GUARD_REF of $GUARD_REPO."
+            exit 1
+          fi
+          # POUCENI(#1148 upstream): the approval is spent BEFORE the gate - a repeated run (Re-run) would hand a new approval to an old run. A new approval = a new run.
+          if [ "$GITHUB_RUN_ATTEMPT" != "1" ]; then
+            echo "::error::A repeated run (attempt $GITHUB_RUN_ATTEMPT) gets no approval: a new run through Run workflow."
+            exit 1
+          fi
+          [[ "$IN_PR_G" =~ ^[1-9][0-9]{0,6}$ ]] && [[ "$IN_TARGET" =~ ^${IN_PR_G}-[0-9a-f]{12}$ ]] || { echo "::error::The guard returned no valid PR number / target."; exit 1; }
+          echo "Approved by the environment: manual gate $IN_TARGET." >> "$GITHUB_STEP_SUMMARY"
+
+  # The same gate as the captain's (steps from the checkout to check:full as in teamwain-ship-one.yml). The only job with code of the PR: `contents: read`, no github.token in env, no environment, no id-token.
+  gate:
+    name: Gate check:full (manual gate)
+    needs: [guard, approve]
+    if: ${{ needs.approve.result == 'success' && github.run_attempt == 1 && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.gate-runs-on) }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    # The outputs are made BEFORE the step with code of the PR; later steps cannot overwrite them (GITHUB_OUTPUT is per step).
+    outputs:
+      kind: ${{ steps.kind.outputs.kind }}
+      tree: ${{ steps.tree.outputs.tree }}
+    steps:
+      # T24n (#816): own server only - a per-job TMPDIR under RUNNER_TEMP (emptied by the runner at the start and the end of each job) and an early
+      # warning when the disk is nearly full. Same two steps in every job that runs project code (scripts/workflows/__tests__/job-tmp.test.mjs).
+      - name: Job temp folder and free disk space (own runner)
+        id: twtmp
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          # A runner with a TMPDIR of its own (the JIT pool removes it itself) keeps it; an empty one, the shared /tmp and ~/tmp of the install script (core/server/simple-runner.mjs, nobody empties it) are replaced.
+          use=${TMPDIR:-/tmp}
+          make=
+          if [ "${use%/}" = /tmp ] || [ "${use%/}" = "${HOME:-}/tmp" ]; then
+            # Unix socket paths are limited to about 107 characters; a long RUNNER_TEMP keeps the TMPDIR of the runner.
+            if [ $((${#RUNNER_TEMP} + 8)) -le 70 ]; then use=$RUNNER_TEMP; make=1
+            else echo "::warning::RUNNER_TEMP is too long for a per-job TMPDIR; temporary files of this job are not removed."; fi
+          fi
+          [ -d "$use" ] || use=$RUNNER_TEMP
+          free_mb=$(df -Pm "$use" | awk 'NR==2 {print $4}') || true # an unknown value never stops the job
+          inodes=$(df -Pi "$use" | awk 'NR==2 {print ($2+0 > 0) ? $4 : "unlimited"}') || true
+          low() { [ "$free_mb" -lt "$1" ] || { [ "$inodes" != unlimited ] && [ "$inodes" -lt "$2" ]; }; } 2>/dev/null
+          advice="Delete old files of the runner user on the server (Teamwain docs/servery.md)."
+          if low 200 5000; then
+            echo "::error::The disk of this runner is full (free: $free_mb MB, $inodes inodes; needed: 200 MB, 5000 inodes). $advice Then run the job again."
+            exit 1
+          fi
+          if low 2048 100000; then echo "::warning::The disk of this runner is almost full (free: $free_mb MB, $inodes inodes). $advice"; fi
+          if [ -n "$make" ]; then
+            dir=$(mktemp -d "$RUNNER_TEMP/tXXXXXX")
+            chmod 0711 "$dir" # tests that switch to another user (sudo -u) must be able to pass through, as in /tmp
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      # actions/checkout v5.0.1 - exactly the head the guard read (the approver approved that sha), the full history (merge base, local merge)
+      - name: Checkout PR (the head read by the guard)
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # The head is behind the default branch -> the guard output `master` (CAPTAIN-STALE-WF-1 upstream); the exact tree that the merge creates is tested. Local only: no push, no token, hooks off; the sha must be an ancestor
+      # of origin/<default branch>. A conflict or anything odd = a red step = a red gate (the stamp writes nothing), never a test of another tree.
+      - name: Local merge with the default branch (no update-branch)
+        id: merge
+        if: ${{ needs.guard.outputs.master != '' }}
+        env:
+          MERGE_MASTER: ${{ needs.guard.outputs.master }}
+          HEAD_SHA: ${{ needs.guard.outputs.sha }}
+          BASE_BRANCH: ${{ inputs.default-branch }}
+        run: |
+          set -euo pipefail
+          case "$BASE_BRANCH" in ''|-*|*[!A-Za-z0-9_./-]*|*..*) echo "::error::invalid default branch"; exit 1;; esac
+          [[ "$MERGE_MASTER" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::invalid default-branch sha from the guard"; exit 1; }
+          [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] || { echo "::error::the checkout is not the head from the guard"; exit 1; }
+          git cat-file -e "$MERGE_MASTER^{commit}" || { echo "::error::commit $MERGE_MASTER is missing in the checkout"; exit 1; }
+          git merge-base --is-ancestor "$MERGE_MASTER" "origin/$BASE_BRANCH" || { echo "::error::$MERGE_MASTER is not an ancestor of origin/$BASE_BRANCH"; exit 1; }
+          git -c core.hooksPath=/dev/null -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            merge --no-ff --no-edit -m "Merge branch '$BASE_BRANCH' into manual-gate-local (CAPTAIN-STALE-WF-1)" "$MERGE_MASTER"
+          echo "master=$MERGE_MASTER" >> "$GITHUB_OUTPUT"
+          echo "### Local merge: head ${HEAD_SHA:0:8} + base ${MERGE_MASTER:0:8} -> tree $(git rev-parse 'HEAD^{tree}' | cut -c1-8)" >> "$GITHUB_STEP_SUMMARY"
+
+      # EFEKT-4 upstream: the tree the gate runs over (for the description of the stamp only). Written BEFORE the step with code of the PR.
+      - name: Tree of the gate (for the description of the stamp)
+        id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
+      # TRAIN-FAST-1: a second, independent view of the PR class straight from git. The classifier and its configuration come from origin/<default branch> (trusted-classify: `git archive`), NOT from the PR checkout.
+      # The fast path only when the guard (API) AND this step (git) agree; anything else = the full gate.
+      - name: PR class (check from git, classifier from the default branch)
+        id: cls
+        uses: teamwain/teamwain/actions/trusted-classify@v0.5.0
+        with:
+          default-branch: ${{ inputs.default-branch }}
+
+      - name: Gate class
+        id: kind
+        env:
+          PREPARED_KIND: ${{ needs.guard.outputs.kind }}
+          GIT_KIND: ${{ steps.cls.outputs.kind }}
+        run: |
+          KIND=code
+          if [ "$PREPARED_KIND" = docs ] && [ "$GIT_KIND" = docs ]; then KIND=docs; fi
+          echo "kind=$KIND" >> "$GITHUB_OUTPUT"
+          echo "### PR class: \`$KIND\` (guard: ${PREPARED_KIND:-?}, git: ${GIT_KIND:-?})" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Environment diagnostics
+        run: |
+          node -v; npm -v; uname -m; df -h . | tail -1; nproc; free -m
+
+      # DLUH-163 (#1287 upstream): the verdict is the exit code of the TRUSTED copy (actions/gate-run), not of PR code. The install and the project's prepare command are the only steps before it that touch the PR tree;
+      # the digest of the copy is verified after them (mismatch = exit 5). `docs` (both views agree) = no heavy tests; otherwise the full check:full.
+      - name: check:full
+        uses: teamwain/teamwain/actions/gate-run@v0.5.0
+        with:
+          default-branch: ${{ inputs.default-branch }}
+          kind: ${{ steps.kind.outputs.kind }}
+          install-command: ${{ inputs.install-command }}
+          prepare-command: ${{ inputs.prepare-command }}
+          node-path: ${{ inputs.gate-node }}
+      # T24n (#816): a step output cannot be overwritten by a later step; a failure here never turns green tests red.
+      - name: Remove the job temp folder (own runner)
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        env:
+          JOB_TMP: ${{ steps.twtmp.outputs.dir }}
+        run: |
+          # The step shell has -e: a file of another user makes chmod fail and must not stop the removal of the rest.
+          if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ] && [ ! -L "$JOB_TMP" ]; then
+            chmod -R u+rwX -- "$JOB_TMP" 2>/dev/null || true
+            rm -rf -- "$JOB_TMP" || echo "::warning::Some temporary files of this job could not be removed."
+          fi
+
+  # The stamp only after a GREEN gate (a red one = nothing, a new run needs a new approval) and only on the head the gate tested. Code of the PR does not run here (the default branch is checked out, the script is from it). It does NOT merge.
+  stamp:
+    name: Stamp brana/check-full (manual gate)
+    needs: [guard, approve, gate]
+    if: ${{ needs.approve.result == 'success' && needs.gate.result == 'success' && github.run_attempt == 1 && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: write
+      checks: read
+      pull-requests: read
+    steps:
+      # actions/checkout v5.0.1
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # A head changed between the guard and the stamp (a new push) = no stamp: the gate tested another code. A closed PR = no stamp.
+      - name: The head of the PR is still the one of the gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.guard.outputs.pr }}
+          SHA: ${{ needs.guard.outputs.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[1-9][0-9]{0,6}$ ]] && [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::invalid outputs of the guard."; exit 1; }
+          read -r STATE NOW < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '[.state, .head.sha] | @tsv')
+          [ "$STATE" = open ] || { echo "::error::PR #$PR is no longer open (${STATE:-unreadable}) - the stamp is not written."; exit 1; }
+          if [ "$NOW" != "$SHA" ]; then
+            echo "::error::The head of PR #$PR changed (${SHA:0:8} -> ${NOW:0:8}) - the stamp is not written, start a new manual gate (a new approval)."
+            exit 1
+          fi
+
+      # The stamp of the gate (the same CLI as the captain's finish). The result, the class and the tree go through env, never split into arguments.
+      - name: Stamp of the gate (brana/check-full)
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATE_RESULT: ${{ needs.gate.result }}
+          GATE_KIND: ${{ needs.gate.outputs.kind }}
+          GATE_TREE: ${{ needs.gate.outputs.tree }}
+        with:
+          task: gate-stamp
+          args: --sha ${{ needs.guard.outputs.sha }} --source manual --strict
+
+      - name: Summary
+        env:
+          PR: ${{ needs.guard.outputs.pr }}
+          SHA: ${{ needs.guard.outputs.sha }}
+        run: |
+          {
+            echo "### ✅ Manual gate of PR #$PR - the stamp \`brana/check-full\` on \`${SHA:0:8}\`"
+            echo ""
+            echo "The workflow does NOT merge: the person merges in the PR (the ruleset of the default branch asks for the stamp)."
+          } >> "$GITHUB_STEP_SUMMARY"

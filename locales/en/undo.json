@@ -1,0 +1,20 @@
+{
+  "prTitle": "Undo change #{number}",
+  "prIntro": "This pull request **undoes change #{number}** ({link}). Nothing is lost: the original change stays in the history, and this one only puts the previous state back.",
+  "prWhat": "What the change was called: {title}",
+  "prNext": "What happens next: it goes through the same checks as any other change. If it needs your approval, it waits for it. Once it is merged, the project is back to the state before #{number}.",
+  "prChecks": "The checks of this pull request are started by the automatic run right after it is made; if they do not show up within a few minutes, close this pull request and reopen it, that starts them.",
+  "originalComment": "An undo of this change was prepared: #{undo}. Nothing happens until it is approved and merged.",
+  "created": "Done. The undo of change #{number} is ready as pull request #{undo}: {url}. Nothing has been changed yet; it takes effect once the pull request is merged.",
+  "createdChecks": "Done. The undo of change #{number} is ready as pull request #{undo}: {url}, and its checks have been started. Nothing has been changed yet; it takes effect once the pull request is merged.",
+  "createdNoChecks": "Done. The undo of change #{number} is ready as pull request #{undo}: {url}. The checks could not be started automatically: close the pull request and reopen it, that starts them. Nothing has been changed yet; it takes effect once the pull request is merged.",
+  "exists": "The undo of change #{number} is already waiting as pull request #{undo}: {url}. No second one was made.",
+  "nothing": "There is no merged change to undo (nothing was merged into the {branch} branch yet). Nothing was changed.",
+  "badInput": "Enter the number of the change (for example 42), or leave the field empty to undo the last merged change. Nothing was changed.",
+  "notFound": "Change #{number} does not exist in this project. Nothing was changed.",
+  "notMerged": "Change #{number} was never merged into the {branch} branch, so there is nothing to undo. Nothing was changed.",
+  "noCommit": "GitHub does not know the merge of change #{number} (too old or already removed), so it cannot be undone this way. Nothing was changed.",
+  "conflict": "Change #{number} cannot be undone automatically: later changes touch the same places, so the two would collide. Nothing was changed. Undo the later changes first, or ask for help (the Help button on the dashboard).",
+  "refused": "GitHub did not let the automatic run prepare the undo ({why}). Nothing was changed. Check: Settings -> Actions -> General -> \"Allow GitHub Actions to create and approve pull requests\" must be on.",
+  "summary": "Undo: {status}"
+}

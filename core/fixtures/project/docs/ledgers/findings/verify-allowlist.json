@@ -1,0 +1,19 @@
+{
+  "note": "verify.mjs runs only a command that matches ONE pattern as a whole. No shell (argv), no downloads (npx resolves to node_modules/.bin). Extending = review of this file.",
+  "commands": [
+    {
+      "name": "functions-jest",
+      "cwd": "functions",
+      "pattern": "^npx jest( src/[A-Za-z0-9_./-]+\\.test\\.ts)+$",
+      "node_modules": ["functions"],
+      "note": "unit tests, only named files"
+    },
+    {
+      "name": "node-test",
+      "cwd": ".",
+      "pattern": "^node --test( scripts/[A-Za-z0-9_./-]+\\.test\\.mjs)+$",
+      "node_modules": [],
+      "note": "tool tests in scripts/ (node --test)"
+    }
+  ]
+}

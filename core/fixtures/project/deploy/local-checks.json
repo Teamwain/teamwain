@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "checks": [
+    {
+      "name": "secret-scan",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "-e",
+        "process.exit(0)"
+      ],
+      "secGate": true
+    },
+    {
+      "name": "build prep",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "-e",
+        "console.log('prep ok')"
+      ],
+      "prerequisite": true
+    },
+    {
+      "name": "frontmatter",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "-e",
+        "console.log('frontmatter ok')"
+      ]
+    },
+    {
+      "name": "docs-verify",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "-e",
+        "console.log('docs-verify ok')"
+      ]
+    },
+    {
+      "name": "lint",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "-e",
+        "console.log('lint ok')"
+      ]
+    },
+    {
+      "name": "docs lint",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "-e",
+        "console.log('docs lint ok')"
+      ]
+    },
+    {
+      "name": "unit tests",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "-e",
+        "console.log('unit ok')"
+      ],
+      "fullOnly": true
+    },
+    {
+      "name": "admin typecheck",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "-e",
+        "console.log('typecheck ok')"
+      ],
+      "fullOnly": true
+    },
+    {
+      "name": "workers test",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "-e",
+        "console.log('workers ok')"
+      ],
+      "fullOnly": true
+    },
+    {
+      "name": "jest",
+      "kind": "functions-tests",
+      "argv": [
+        "node",
+        "-e",
+        "console.log(process.env.NODE_OPTIONS ?? '')"
+      ],
+      "env": {
+        "NODE_OPTIONS": {
+          "append": "--max-old-space-size=4096"
+        }
+      }
+    },
+    {
+      "name": "test:rules",
+      "kind": "emulator",
+      "argv": [
+        "node",
+        "-e",
+        "console.log('rules ok')"
+      ]
+    }
+  ]
+}

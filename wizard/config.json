@@ -1,0 +1,12 @@
+{
+  "backendUrl": "https://teamwain-wizard.fhemerka.workers.dev",
+  "templateOwner": "teamwain",
+  "templateName": "teamwain-start",
+  "claudeUrl": "https://claude.ai/new",
+  "chatgptUrl": "https://chatgpt.com/",
+  "pollMs": 3000,
+  "siteUrl": "https://teamwain.app",
+  "contactEmail": "hello@teamwain.app",
+  "handover": true,
+  "hours": false
+}

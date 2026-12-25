@@ -1,0 +1,20 @@
+{
+  "second-ai-review.title": "Second AI review",
+  "second-ai-review.off": "The original AI reviews as before. Changes do not wait.",
+  "multi-project-queue.title": "One queue for several projects",
+  "multi-project-queue.off": "Each project runs on its own.",
+  "answer-quality.title": "Checking AI answers",
+  "answer-quality.off": "Answers are no longer measured. Releases are not blocked and the questions stay in the project.",
+  "subscription-usage.title": "Subscription usage overview",
+  "subscription-usage.off": "The overview is no longer refreshed.",
+  "app-links.title": "Connections between apps",
+  "app-links.off": "Existing connections keep working, new ones cannot be added. Disconnecting is always possible.",
+  "google-cloud-signin.title": "Google sign-in through the company cloud",
+  "google-cloud-signin.off": "The usual Google sign-in is used again.",
+  "github-enterprise.title": "GitHub Enterprise",
+  "github-enterprise.off": "No more updates and support for GitHub Enterprise. The last version stays.",
+  "store-publishing.title": "Automatic publishing to app stores",
+  "store-publishing.off": "Published apps keep running. A new build is started by hand.",
+  "other-git.title": "Another git service instead of GitHub",
+  "other-git.off": "No more updates and support. The last version stays."
+}

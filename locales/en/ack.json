@@ -1,0 +1,9 @@
+{
+  "at": "✓ Received. Claude will start on it by {time} at the latest.",
+  "within": "✓ Received. Claude will start on it within the hour.",
+  "morning": "✓ Received. Claude will start on it at {time} ({zone}). It does not work before that.",
+  "tomorrow": "✓ Received. Claude will start on it tomorrow at {time} ({zone}). It does not work before that.",
+  "zone.utc": "UTC",
+  "zone.yours": "your time",
+  "now": "Want it now? Open {url} and press \"Run now\" on the task."
+}

@@ -1,0 +1,53 @@
+name: teamwain ai-stall
+
+# Reusable workflow (workflow_call), T53 (#548): the watcher "Claude did not start" of the hourly chat task (`ai.mode: chat-task`), NO AI, no call to claude.ai. The caller (templates/workflows/ai-stall.yml) owns the triggers:
+#   schedule (every 2 hours inside `ai.window`, rendered by `teamwain sync`) + workflow_dispatch -> when the time promised by the ack comment is more than 20 minutes behind and the work still waits, ONE comment under the oldest waiting item
+#   ("Claude has not started yet. Most common reason: the plan limit is used up or the task is switched off. Try Run now ...").
+# ONE job, no separate gate: outside `ai.mode: chat-task` the task `ai-stall` ends at its first lines (nothing is read, nothing written).
+# Reads `.teamwain/ai-schedule.json` + the queue (read-only). One comment per item (hidden marker). Nothing from the repo is run; the checkout is the DEFAULT BRANCH without credentials.
+# No secret: the workflow token (`issues: write`, `pull-requests: read`, `contents: read`) is the only credential.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  stall:
+    name: AI did not start (watcher)
+    # a scheduled / manual run of THIS repository (no fork), on the default branch only
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Say once that the AI did not start
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          task: ai-stall

@@ -1,0 +1,84 @@
+name: teamwain unblock on push
+
+# Reusable workflow (workflow_call), port of upstream release-unblock-on-push.yml. Not run on its own - the project template `unblock-on-push.yml` owns the trigger
+# (`pull_request_target`, types [synchronize]) and the `concurrency` group per PR.
+# SMYCKA-1 (#924), job `unblock`: the captain gives a PR that fails the gate the label `ship-blocked`, turns it back to a draft and writes the judged head into a comment
+# (`<!-- captain:blocked sha=... -->`). After a push of the fix this job removes the label (core/train/captain.mjs > unblockOnPush) and nothing else: the PR stays a draft and the
+# label `ready-to-ship` is given by the Reviewer again. It removes it ONLY when: the PR is from this repository, has no `needs-human`, the label was last given by `github-actions[bot]`, the last
+# comment of the captain about the block (by the bot) carries a SHA and the current head is another one.
+# READY-PO-PUSHI-1 (#1642), job `ready`: a new head after `ready-to-ship` (not by the bot, not a clean merge of the default branch) removes the label - the Reviewer takes the PR again.
+# A push with the token of a run (update-branch of the captain, a push of a batch) triggers no event, so only a push of a session / a person unblocks.
+#
+# 🔴 SECURITY - `pull_request_target` (the workflow and the scripts come from the DEFAULT BRANCH, a PR cannot forge them), so:
+#   * PR code is NEVER checked out, read or run: the checkout is the default branch (`ref: inputs.default-branch`), the scripts come from the pinned teamwain action, only the GitHub API,
+#   * the token: `pull-requests: write` + `issues: write` (the label), `contents: read` (the checkout of the default branch); nothing else, no secret and no environment,
+#   * values of the event (PR number, sender, before) go only through `env`, never expanded into a command (the CLI replaces the inline `node -e` of upstream - no script text with a value),
+#   * a PR from a fork is refused already in `if:` (and again in the script by the head repo),
+#   * GitHub-hosted runner (`ubuntu-slim`, never the runner of the project): a control runner must not take `pull_request*` triggers.
+# Security: explicit event (`pull_request_target` + `synchronize` of the caller), `github.repository == inputs.repo`, empty label inputs make the job not run.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch); the scripts and the data come from it, never from the PR.', type: string, required: true }
+      blocked-label: { description: 'Label of a blocked PR (labels.blocked of the release-train data).', type: string, required: true }
+      ready-label: { description: 'Label of a reviewed PR (labels.ready of the release-train data).', type: string, required: true }
+
+permissions: {}
+
+jobs:
+  unblock:
+    name: Remove ship-blocked after a new push
+    if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'synchronize' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.blocked-label != '' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, inputs.blocked-label) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      # actions/checkout v5.0.1 - only the default branch (never the head of the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Remove ship-blocked (only after a block by the captain and a new head)
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        with:
+          task: unblock-on-push
+
+  # READY-PO-PUSHI-1 (#1642): the same safety rules as above - the checkout of the default branch only, no PR code, `sender` and the PR number only through `env`.
+  ready:
+    name: Remove ready-to-ship after a push that is not derived
+    if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'synchronize' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.ready-label != '' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, inputs.ready-label) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      # PUSHWF-STITEK-1 (upstream #2113): read the captain marker (status release-train/captain-sync) and verify its captain run - read only.
+      statuses: read
+      actions: read
+    steps:
+      # actions/checkout v5.0.1 - only the default branch (never the head of the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Remove ready-to-ship (only after a head that is not derived from the approved one)
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SENDER: ${{ github.event.sender.login }}
+          BEFORE: ${{ github.event.before }}
+        with:
+          task: ready-on-push

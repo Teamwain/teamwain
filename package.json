@@ -1,0 +1,56 @@
+{
+  "name": "teamwain",
+  "version": "0.5.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/teamwain/teamwain.git"
+  },
+  "license": "FSL-1.1-MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=4 \"scripts/**/__tests__/*.test.mjs\" \"core/**/__tests__/*.test.mjs\" \"adapters/**/__tests__/*.test.mjs\" \"bin/__tests__/*.test.mjs\" \"scripts/e2e/en-no-czech.test.mjs\"",
+    "ruleset": "node core/github/bin/ruleset.mjs",
+    "merge-pr": "node core/merge/bin/merge-pr.mjs",
+    "findings:add": "node core/findings/bin/add.mjs",
+    "findings:close": "node core/findings/bin/close.mjs",
+    "findings:lint": "node core/findings/bin/lint.mjs",
+    "findings:status": "node core/findings/bin/status.mjs",
+    "findings:verify": "node core/findings/bin/verify.mjs",
+    "secret-scan": "node core/security/bin/secret-scan.mjs",
+    "ai-addon-guard": "node core/security/bin/ai-addon-guard.mjs",
+    "endpoint-scan": "node core/security/bin/endpoint-scan.mjs",
+    "endpoint-probe": "node core/security/bin/endpoint-probe.mjs",
+    "deps-audit": "node core/security/bin/deps-audit.mjs",
+    "semgrep-run": "node core/security/bin/semgrep-run.mjs",
+    "workflow-diff-guard": "node core/security/bin/workflow-diff-guard.mjs",
+    "self-check": "node core/checks/bin/self-check.mjs",
+    "registry-check": "node scripts/workflows/registry-check.mjs",
+    "verify-records": "node scripts/workflows/verify-records.mjs",
+    "teamwain": "node bin/teamwain.mjs",
+    "template:build": "node bin/teamwain.mjs template build",
+    "sync:stamps": "node scripts/sync/stamps.mjs",
+    "sync:report": "node scripts/sync/report.mjs",
+    "sync:clone": "node scripts/sync/clone-upstream.mjs",
+    "compat:snapshot": "node scripts/release/compat.mjs --write",
+    "sync:diff": "node scripts/sync/import.mjs --check --list scripts/sync/import-list.txt",
+    "parity:tests": "node scripts/parity/run-upstream-tests.mjs",
+    "parity:coverage": "node scripts/parity/coverage.mjs",
+    "parity:names": "node scripts/parity/parity.mjs"
+  },
+  "imports": {
+    "#core/*": "./core/*",
+    "#adapters/*": "./adapters/*",
+    "#bin/*": "./bin/*"
+  },
+  "devDependencies": {
+    "typescript": "5.2.2",
+    "yaml": "2.6.1"
+  },
+  "bin": {
+    "teamwain": "bin/teamwain.mjs"
+  }
+}

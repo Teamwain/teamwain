@@ -1,0 +1,20 @@
+{
+  "second-ai-review.title": "Kontrola druhou AI",
+  "second-ai-review.off": "Kontroluje původní AI jako dřív. Změny nečekají.",
+  "multi-project-queue.title": "Společná fronta pro víc projektů",
+  "multi-project-queue.off": "Každý projekt jede sám za sebe.",
+  "answer-quality.title": "Kontrola kvality odpovědí AI",
+  "answer-quality.off": "Odpovědi se už neměří. Vydání to neblokuje a otázky zůstanou v projektu.",
+  "subscription-usage.title": "Přehled využití předplatného",
+  "subscription-usage.off": "Přehled se už neobnovuje.",
+  "app-links.title": "Propojení appek",
+  "app-links.off": "Hotová propojení běží dál, nová nejdou přidat. Odpojit jde vždy.",
+  "google-cloud-signin.title": "Přihlášení ke Googlu přes firemní cloud",
+  "google-cloud-signin.off": "Použije se zase běžné přihlášení ke Googlu.",
+  "github-enterprise.title": "GitHub Enterprise",
+  "github-enterprise.off": "Skončí aktualizace a podpora pro GitHub Enterprise. Poslední verze zůstane.",
+  "store-publishing.title": "Automatické vydávání do obchodů",
+  "store-publishing.off": "Vydané appky běží dál. Nové sestavení se spouští ručně.",
+  "other-git.title": "Jiná služba místo GitHubu",
+  "other-git.off": "Skončí aktualizace a podpora. Poslední verze zůstane."
+}

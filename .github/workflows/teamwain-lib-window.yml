@@ -1,0 +1,205 @@
+name: teamwain window
+
+# Reusable workflow (workflow_call), port of upstream release-window.yml: the deploy window. Jobs guard -> run. Called from templates/workflows/window.yml, which owns the triggers (the hourly
+# `schedule` crons, workflow_dispatch with source / dry_run), `run-name` and `concurrency` (group `release-train`, shared with the captain - a group in the callee AND the caller would block the run).
+# Once per window it dispatches the project's deploy workflow (the deploy ADAPTER decides which one: `deploy.workflow` of the release-train data; deploy-none = nothing to dispatch) with origin=window and
+# a context, checks that the run appeared and ends. It has NO deploy identity (the name of this file is not a deploy workflow, so a cloud identity is never issued to it): it only "presses the button" (actions: write).
+# The plan of the window is counted by the deploy job (T2g4 #81); the summary, hosting and the notification are the `after` job of the deploy workflow.
+# Switched OFF until the repository variable RELEASE_TRAIN_ENABLED=true (a dry run from hand always works and deploys nothing). ROLLBACK_ENABLED=true (repository variable, default off): the dispatch
+# carries rollback=true and the window checks the brake (an open release-halt issue = do not deploy) before the dispatch.
+#
+# Security: events are explicit (`schedule` / `workflow_dispatch` of the CALLER); every job checks `github.repository == inputs.repo`; no PR code runs here (checkout of the default branch only, scripts of the pinned
+# teamwain ref); the dry-run switch fails closed (live ONLY for schedule or the exact value `false`); the outputs of the guard reach the next job through env and are validated there before use.
+# Secrets are NAMED secrets of the caller, read only by the step that sends a notification (as upstream); `secrets: inherit` nowhere. Environment secrets: see docs/workflows.md.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control); never runs PR code.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      notify-environment:
+        description: GitHub environment of the notification secrets (names.notifyEnvironment).
+        type: string
+        required: true
+      brake-label:
+        description: 'Label of the platform brake issue (labels.platformBrake of the release-train data; the same value as brake-train.yml).'
+        type: string
+        required: true
+      window-workflow:
+        description: File name of the CALLER workflow of this window (names.windowWorkflow); the guard lists its runs to see that the server timer already served the window.
+        type: string
+        required: true
+      source:
+        description: "manual | timer (the guard watches the window as for cron, live only). Anything else = manual."
+        type: string
+        required: false
+        default: manual
+      dry-run:
+        description: "Live ONLY with the exact value 'false' (schedule = live by design, workflow_dispatch passes the input); anything else = dry run."
+        type: string
+        required: false
+        default: 'true'
+      enabled-variable:
+        description: Repository variable that must be exactly `true` for a live run. Only a taken-over project (T94j) passes another name, so that the switch of its own older automation never starts this one.
+        type: string
+        required: false
+        default: RELEASE_TRAIN_ENABLED
+    secrets:
+      NOTIFY_BOT_TOKEN:
+        required: false
+      NOTIFY_CHAT_ID:
+        required: false
+      EVENT_HMAC:
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  guard:
+    name: Deploy window (time zone)
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # reads the own run (created_at): a cron delay is measured from the creation of the run, not from the end of the queue wait
+      actions: read
+      # reads open issues with the brake label (input brake-label); nothing else
+      issues: read
+    outputs:
+      go: ${{ steps.g.outputs.go }}
+      window: ${{ steps.g.outputs.window }}
+      dry: ${{ steps.mode.outputs.dry }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch only (scripts of the pinned teamwain ref, data of the project)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Mode
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_INPUT: ${{ inputs.dry-run }}
+        run: |
+          # fail closed: live only for schedule, or workflow_dispatch with the exact value false
+          if [ "$EVENT" = schedule ] || [ "$DRY_INPUT" = false ]; then echo "dry=false" >> "$GITHUB_OUTPUT"; else echo "dry=true" >> "$GITHUB_OUTPUT"; fi
+
+      # A valid cron pair is recognised by the expression that started the run (github.event.schedule), not by the clock: GitHub cron comes hours late. Late (> toleranceMin.late) = skip
+      # and warn the notification channel. Without the API (outage) the guard takes the clock - worse only by the queue wait, not broken. Context files go through GITHUB_ENV (paths and flags, no secrets).
+      - name: Collect context for the window guard
+        id: ctx
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.source || '' }}
+          WORKFLOW_FILE_INPUT: ${{ inputs.window-workflow }}
+          BRAKE_LABEL: ${{ inputs.brake-label }}
+        run: |
+          case "$WORKFLOW_FILE_INPUT" in ''|*[!A-Za-z0-9._-]*) echo "::error::invalid window-workflow"; exit 1 ;; esac
+          case "$BRAKE_LABEL" in ''|*[!A-Za-z0-9._\ :-]*) echo "::error::invalid brake-label"; exit 1 ;; esac
+          if [ "$EVENT" = schedule ] || [ "$SOURCE" = timer ]; then
+            RUN_CREATED_AT=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at 2>/dev/null || true)
+            echo "RUN_CREATED_AT=$RUN_CREATED_AT" >> "$GITHUB_ENV"
+          fi
+          # Backup (cron): runs of this workflow since yesterday, so the guard knows the server timer (source=timer) already served the window. No list = no dedupe.
+          if [ "$EVENT" = schedule ]; then
+            RUNS_FILE="$RUNNER_TEMP/runs.json"
+            if gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW_FILE_INPUT/runs" -f event=workflow_dispatch -f per_page=100 \
+                 -f created=">=$(date -u -d '1 day ago' +%F)" > "$RUNS_FILE" 2>/dev/null; then echo "RUNS_FILE=$RUNS_FILE" >> "$GITHUB_ENV"; fi
+          fi
+          # platform brake = an open issue with the brake label -> go=false, even in a dry run; if the API fails, fail closed.
+          BRAKE_ISSUES="$RUNNER_TEMP/brake.json"
+          if gh api -X GET "repos/$GITHUB_REPOSITORY/issues" -f state=open -f labels="$BRAKE_LABEL" -f per_page=100 \
+               --jq '[.[] | select(.pull_request == null) | {number}]' > "$BRAKE_ISSUES" 2>/dev/null; then BRAKE_CHECK=ok; else BRAKE_CHECK=failed; fi
+          { echo "BRAKE_ISSUES=$BRAKE_ISSUES"; echo "BRAKE_CHECK=$BRAKE_CHECK"; } >> "$GITHUB_ENV"
+
+      - name: Does this cron count?
+        id: g
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          KIND: deploy
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ steps.mode.outputs.dry }}
+          ENABLED: ${{ vars[inputs.enabled-variable] }}
+          ENABLED_VARIABLE: ${{ inputs.enabled-variable }}
+          MORNING_ENABLED: ${{ vars.RELEASE_MORNING_ENABLED }}
+          SCHEDULE: ${{ github.event.schedule }}
+          SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.source || '' }}
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: window-guard
+          args: --github-output
+
+  run:
+    name: Start the deployment
+    needs: guard
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.guard.outputs.go == 'true' }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    # 10 min (T8-2): the window does not wait for the end of the deployment. Check of the deploy group (R1) + dispatch + check that the run appeared (<= 5 min).
+    timeout-minutes: 10
+    # issues: read only for the brake after a rollback (an open release-halt issue); without ROLLBACK_ENABLED=true it is not used.
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # The outputs of the guard are produced by trusted code, yet they are validated here before they reach the CLI (never trusted blindly, never put into an argument).
+      - name: Validate the guard outputs
+        env:
+          WINDOW: ${{ needs.guard.outputs.window }}
+          DRY: ${{ needs.guard.outputs.dry }}
+          EVENT: ${{ github.event_name }}
+          SOURCE_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.source || github.event_name }}
+        run: |
+          case "$WINDOW" in noon|evening|morning|hourly|manual|w[0-9][0-9][0-9][0-9]) ;; *) echo "::error::invalid window from the guard"; exit 1 ;; esac
+          case "$DRY" in true|false) ;; *) echo "::error::invalid dry flag from the guard"; exit 1 ;; esac
+          case "$SOURCE_INPUT" in manual|timer|schedule) ;; *) echo "::error::invalid source"; exit 1 ;; esac
+
+      # Without --dry-run only when the guard said dry=false; the argument is a literal chosen by an expression, never a value of an output.
+      - name: Start the deployment (no waiting; the plan of the window is counted by the deploy job, the summary is sent by the job after)
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WINDOW: ${{ needs.guard.outputs.window }}
+          # manual | timer | schedule -> context.source for the job after (validateContext).
+          SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.source || github.event_name }}
+          # Rollback after an error (docs/release-train.md): default OFF (repository variable not set).
+          ROLLBACK_ENABLED: ${{ vars.ROLLBACK_ENABLED }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: window-run
+          args: ${{ needs.guard.outputs.dry == 'true' && '--dry-run' || '' }}

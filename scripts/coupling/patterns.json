@@ -1,0 +1,25 @@
+{
+  "categories": {
+    "identita": ["partner-moo[d]-web", "FilHerCZ", "partnermoo[d]", "partner-moo[d]-final"],
+    "infra": ["pm-arm64", "pm-deploy", "pm-ctl", "aif-server", "aif-", "pmdeploy", "pmadmin", "/home/", "/opt/"],
+    "gcp-firebase": ["europe-west1", "firebase ", "gcloud "],
+    "pm-names": ["pm-fn-", "pm-rules-deployer", "pm-deployer", "@partner-moo[d]-web\\.iam"],
+    "telegram": ["telegram", "chat_id", "TELEGRAM_"],
+    "pm-data": ["functions-registry\\.json", "runtime-sa\\.json", "functions/src", "admin/", "(^|[^\\w-])web/", "modules-functions/"]
+  },
+  "caseInsensitive": ["telegram"],
+  "areas": {
+    "release": ["scripts/release/"],
+    "deploy": ["scripts/deploy/"],
+    "security": ["scripts/security/"],
+    "findings": ["scripts/findings/"],
+    "ops": ["scripts/ops/"],
+    "lib": ["scripts/lib/"],
+    "workflows": [".github/workflows/"],
+    "routines": [".claude/routines/"],
+    "config": ["deploy/*.json", ".claude/settings.json", ".claude/rules/"],
+    "server": ["deploy/server/"]
+  },
+  "defaultArea": "ostatni",
+  "testPathRegex": "(__tests__/|\\.test\\.mjs$)"
+}

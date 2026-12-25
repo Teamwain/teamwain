@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "routines": {
+    "implementator-sonnet": {
+      "druh": "implementator",
+      "model": "sonnet",
+      "enabled": true
+    },
+    "recenzent-a": {
+      "druh": "recenzent",
+      "model": "sonnet",
+      "enabled": true,
+      "riziko": "A",
+      "sharesWith": "implementator-sonnet"
+    },
+    "zadavatel-sonnet": {
+      "druh": "zadavatel",
+      "model": "sonnet",
+      "enabled": true,
+      "sharesWith": "implementator-sonnet"
+    },
+    "opravar-sonnet": {
+      "druh": "opravar",
+      "model": "sonnet",
+      "enabled": false
+    },
+    "dorovnani": {
+      "druh": "dorovnani",
+      "model": "sonnet",
+      "enabled": false
+    },
+    "hlidka-chatu-sonnet": {
+      "druh": "chat",
+      "model": "sonnet",
+      "enabled": false
+    }
+  },
+  "model": {
+    "extraOpusPaths": []
+  },
+  "chat": {
+    "waitMin": 5,
+    "minIntervalMin": 15
+  },
+  "captain": {
+    "workflow": "teamwain-captain.yml",
+    "staleHours": 2
+  }
+}

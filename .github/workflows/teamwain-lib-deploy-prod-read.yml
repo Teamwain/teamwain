@@ -1,0 +1,297 @@
+name: teamwain deploy prod read
+
+# Reusable workflow (workflow_call), port of the upstream production-read workflow (T4f / #155): reads production for the Dispatcher WITHOUT a token and a key on the server - the plan against production (`plan --live`), the scheduler
+# (`scheduler-check --probe` and `--report`) and the live env against the defaults in the code (`check-live-env --all`) - through Workload Identity Federation as the READ-ONLY account. The Dispatcher starts it (workflow_dispatch) and reads
+# the summary / the artifact `prod-read`. It deploys NOTHING and writes NOTHING (no push, no PR, no API write): the only job has `contents: read` and `id-token: write`.
+# Called from templates/workflows/deploy-prod-read.yml, which owns the trigger (workflow_dispatch ONLY), `run-name` and `concurrency` (its own group, not the deploy one: a read neither waits for a deploy nor cancels a waiting deploy).
+#
+# WHY THE CALLER FILE IS NAMED `deploy-*.yml`: the WIF provider of the project may let in only a `workflow_ref` that starts with `.github/workflows/deploy-` (+ the default branch + the event workflow_dispatch). For a reusable workflow
+# that claim is the CALLER file, so the template stays `deploy-prod-read.yml`. Nothing here is a security boundary by itself: the guards below only fail fast and clearly; the boundary is the WIF condition of the READER account,
+# which must have read roles only (Cloud Functions viewer, Cloud Run viewer, Cloud Scheduler viewer) - the preflight below lists what the reads need.
+#
+# Differences from upstream (everything else is 1:1 - the order of the steps, the collected results, the red job at the END so that one failed read does not hide the others):
+#  * NOT PORTED: `backup-check` (backups of the two product databases) and `apply-monitoring --check` (monitoring policies repo <-> live): data and tools of the product, see docs/rozhodnuti/T4g-hranicni.md and docs/rozhodnuti/T4-audit-pokryti.md (B2, B3). The preflight profile `prod-read`
+#    lists only the permissions the ported reads need.
+#  * Generalised: project id, WIF provider, the READER account, runners, the live-env defaults file, install / build commands come from INPUTS (the caller template fills them from teamwain.config.json); `vendor-core --prepare|--check` = the optional
+#    `prepareCommand` / `checkCommand` of the deploy adapter (task `project-command`).
+#  * TOKEN (decision of Chat, 9. 12. 2026): the CLIs of the port read an access token from the environment (no ADC, no credentials file): the auth action asks for `token_format: access_token`; the output goes ONLY into the `env` of the steps
+#    that read it (GCP_ACCESS_TOKEN), never into GITHUB_ENV, a job output or the log. `id-token` is in the ONE job of this workflow, as upstream (the job reads nothing from a PR: it runs from the default branch).
+#
+# Security: `permissions: {}` on the workflow; the dependencies are installed with NPM_CONFIG_IGNORE_SCRIPTS (an install script would see the OIDC token endpoint of the job); every input is validated before use and reaches a script
+# through `env` or a validated run-task argument, never `${{ inputs.* }}` inside `run:`.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on-deploy:
+        description: JSON of the deploy-runner label(s) (runners.deploy); the plan reads the build of every codebase (install + build). Should be an ephemeral runner.
+        type: string
+        required: true
+      project-id:
+        description: Cloud project id (adapterOptions.deploy-firebase.projectId).
+        type: string
+        required: true
+      wif-provider:
+        description: 'Full name of the Workload Identity provider (projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>).'
+        type: string
+        required: true
+      reader-sa:
+        description: E-mail of the READ-ONLY service account (viewer roles only); the WIF provider lets it in for this caller file.
+        type: string
+        required: true
+      act-as-role:
+        description: Role printed in the fix commands of the IAM preflight (the preflight only prints them, never runs them).
+        type: string
+        required: false
+        default: roles/iam.serviceAccountUser
+      live-env-defaults:
+        description: Path of the live-env defaults data file in the project (check-live-env --defaults).
+        type: string
+        required: true
+      install-command:
+        description: Dependency install command of the project; runs with NPM_CONFIG_IGNORE_SCRIPTS=true (set by the caller template).
+        type: string
+        required: false
+        default: 'npm ci --ignore-scripts --no-audit --no-fund'
+      build-command:
+        description: Build command of the project (all codebases); runs after prepareCommand / checkCommand (set by the caller template).
+        type: string
+        required: false
+        default: 'npm run build'
+      node-options:
+        description: 'Optional NODE_OPTIONS of the job (for example --dns-result-order=ipv4first on a server without IPv6).'
+        type: string
+        required: false
+        default: ''
+
+# Nothing at the workflow level; the job asks for what it needs.
+permissions: {}
+
+# `bash` = `bash --noprofile --norc -eo pipefail {0}` for every `run` step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  GUARD_REPO: ${{ inputs.repo }}
+  GUARD_REF: refs/heads/${{ inputs.default-branch }}
+  NODE_OPTIONS: ${{ inputs.node-options }}
+
+jobs:
+  read:
+    name: Plan --live and the scheduler (read only)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-deploy) }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # FIRST step: nothing else (not even a checkout) runs outside the default branch of this repository.
+      - name: Guard (default branch of this repository only, workflow_dispatch only, valid inputs)
+        env:
+          IN_PROJECT: ${{ inputs.project-id }}
+          IN_WIF: ${{ inputs.wif-provider }}
+          IN_READER_SA: ${{ inputs.reader-sa }}
+          IN_ROLE: ${{ inputs.act-as-role }}
+          IN_DEFAULTS: ${{ inputs.live-env-defaults }}
+          IN_NODE_OPTIONS: ${{ inputs.node-options }}
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The production read is allowed only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+          [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || { echo "::error::workflow_dispatch only."; exit 1; }
+          fail() { echo "::error::Invalid input: $1"; exit 1; }
+          [[ "$IN_PROJECT" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || fail "project-id"
+          [[ "$IN_WIF" =~ ^projects/[0-9]+/locations/global/workloadIdentityPools/[A-Za-z0-9._-]+/providers/[A-Za-z0-9._-]+$ ]] || fail "wif-provider"
+          [[ "$IN_READER_SA" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$ ]] || fail "reader-sa"
+          [[ "$IN_ROLE" =~ ^roles/[A-Za-z0-9_.]{1,100}$ ]] || fail "act-as-role"
+          [[ "$IN_DEFAULTS" =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]{0,100}$ && "$IN_DEFAULTS" != *..* ]] || fail "live-env-defaults"
+          [[ "$IN_NODE_OPTIONS" =~ ^[A-Za-z0-9=_.\ -]*$ ]] || fail "node-options"
+
+      # actions/checkout v5.0.1
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      # Nothing is installed here: Node and firebase-tools are on the PATH of the deploy runner. Only a check.
+      - name: Check of the tools
+        run: |
+          node -v; firebase --version
+          [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ] || { echo "::error::Node >= 22 is required."; exit 1; }
+
+      # No lifecycle scripts (B1 upstream): `id-token: write` exposes the OIDC token endpoint to EVERY step of the job, so the postinstall script of a dependency could ask for a JWT itself.
+      - name: Install dependencies (no lifecycle scripts)
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+        run: bash -ec "$INSTALL_COMMAND"
+
+      # The optional commands of the deploy adapter (prepareCommand / checkCommand, argv, no shell) = upstream `vendor-core --prepare` and `--check`; not configured = the step logs and ends.
+      - name: Prepare (prepareCommand of the config, optional)
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: project-command
+          args: --which=prepare
+
+      - name: Check what was prepared (checkCommand of the config, optional)
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: project-command
+          args: --which=check
+
+      # ONE build of all codebases (the plan reads their exports).
+      - name: Build (all codebases)
+        env:
+          BUILD_COMMAND: ${{ inputs.build-command }}
+        run: bash -ec "$BUILD_COMMAND"
+
+      # google-github-actions/auth v3.0.0 - only the exchange of the OIDC token, no key; a short access token for REST (no credentials file).
+      - name: Login to the cloud (Workload Identity) - reader
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.reader-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: false
+
+      - name: Mask the access token
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          [ -n "$GCP_ACCESS_TOKEN" ] || { echo "::error::The login did not return an access token."; exit 1; }
+          echo "::add-mask::$GCP_ACCESS_TOKEN"
+
+      # IAM-PREFLIGHT-1 upstream (#603): before anything else is read, testIamPermissions (read only) says whether the reader has the read rights the steps below need. A hole in the rights shows up as one sentence, not a 403 in the middle.
+      # A missing right, an API error and a missing token = a red step (fail closed), but ONE missing right must not stop the other reads: the listing goes to the summary, the reads run and the job turns red in the last step.
+      - name: Permissions of the reader (testIamPermissions, read only)
+        id: iampre
+        continue-on-error: true
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        with:
+          task: iam-preflight
+          args: --profile prod-read --reader=${{ inputs.reader-sa }} --act-as-role=${{ inputs.act-as-role }}
+
+      # The results of the reads are collected and the job turns red at the END (the scheduler is read even when the plan reports a frozen function). Each read: `allow-failure`, the exit code is judged in the last step.
+      - name: Plan against production (text)
+        id: plan_txt
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        with:
+          task: plan
+          args: --live
+          stdout-file: plan.txt
+          allow-failure: 'true'
+
+      - name: Plan against production (JSON)
+        id: plan_json
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        with:
+          task: plan
+          args: --live --json
+          stdout-file: plan.json
+          allow-failure: 'true'
+
+      - name: Scheduler - read of the job list (probe)
+        id: sched_probe
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        with:
+          task: scheduler-check
+          args: --probe
+          stdout-file: scheduler-probe.txt
+          allow-failure: 'true'
+
+      # MK1-A upstream: the scheduler (schedules against the build) - READ ONLY. A 403 = a sentence "a permission is missing" (the block at the top of the summary), not a crash.
+      - name: Scheduler - schedules and the last attempt (read only)
+        id: sched_report
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        with:
+          task: scheduler-check
+          args: --report
+          stdout-file: scheduler-report.txt
+          allow-failure: 'true'
+
+      # ENV-1 upstream (review of Chat): which live env variables that differ from the defaults in the code would the first deploy with a dotenv drop (every function of the registry). READ ONLY. The output carries
+      # function and variable NAMES only, never values. A difference = a red step, after the other reads.
+      - name: Live env against the defaults in the code (ENV-1, read only)
+        id: live_env
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        with:
+          task: check-live-env
+          args: --defaults ${{ inputs.live-env-defaults }} --all
+          stdout-file: live-env.txt
+          allow-failure: 'true'
+
+      # The summary of all reads and the verdict: a failed read is a RED job (after all the reads), never a silently green one.
+      - name: Summary and the verdict of the reads
+        if: ${{ !cancelled() }}
+        env:
+          CODE_PLAN: ${{ steps.plan_txt.outputs.code }}
+          CODE_PLAN_JSON: ${{ steps.plan_json.outputs.code }}
+          CODE_PROBE: ${{ steps.sched_probe.outputs.code }}
+          CODE_REPORT: ${{ steps.sched_report.outputs.code }}
+          CODE_ENV: ${{ steps.live_env.outputs.code }}
+          IAMPRE_OUTCOME: ${{ steps.iampre.outcome }}
+        run: |
+          mkdir -p prod-read
+          for f in plan.txt plan.json scheduler-probe.txt scheduler-report.txt live-env.txt; do [ -f "$f" ] && mv -- "$f" "prod-read/$f" || : ; done
+          rc=0
+          missing=$(grep -hiE 'permission.*(missing|denied)|(missing|denied).*permission' prod-read/*.txt 2>/dev/null || true)
+          {
+            if [ -n "$missing" ]; then echo '### ⚠️ A permission is missing'; echo '```'; echo "$missing"; echo '```'; fi
+            echo '### Plan against production (plan --live)'; echo '```'; sed -n '1,200p' prod-read/plan.txt 2>/dev/null || echo '(no output)'; echo '```'
+            echo '### Scheduler (scheduler-check --probe)'; echo '```'; cat prod-read/scheduler-probe.txt 2>/dev/null || echo '(no output)'; echo '```'
+            echo '### Scheduler - schedules and the last attempt (scheduler-check --report)'; echo '```'; cat prod-read/scheduler-report.txt 2>/dev/null || echo '(no output)'; echo '```'
+            echo '### Live env against the defaults in the code (check-live-env --all)'; echo '```'; cat prod-read/live-env.txt 2>/dev/null || echo '(no output)'; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          judge() { [ "$2" = 0 ] || { echo "::error::$1 ended with exit ${2:-?}."; rc=1; }; }
+          judge "plan --live" "$CODE_PLAN"
+          [ -s prod-read/plan.json ] || { echo "::error::plan --live --json produced no plan."; rc=1; }
+          judge "plan --live --json" "$CODE_PLAN_JSON"
+          judge "scheduler-check --probe (has the reader cloudscheduler.jobs.list?)" "$CODE_PROBE"
+          judge "scheduler-check --report" "$CODE_REPORT"
+          judge "check-live-env --all (a difference of the live env against the code, or a read error)" "$CODE_ENV"
+          if [ "$IAMPRE_OUTCOME" != success ]; then
+            echo "::error::The check of the permissions of the reader failed (a missing right or an API error) - the listing is in the summary of the run, the other reads ran."
+            rc=1
+          fi
+          exit "$rc"
+
+      - name: Clean up the credentials file
+        if: always()
+        run: |
+          if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ] && [ -f "$GOOGLE_APPLICATION_CREDENTIALS" ]; then rm -f -- "$GOOGLE_APPLICATION_CREDENTIALS"; fi
+          rm -f -- gha-creds-*.json
+
+      # actions/upload-artifact v4.6.2 - only the texts of the plan and the scheduler (no cloud files).
+      - name: Upload the result (artifact prod-read)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: prod-read
+          path: prod-read
+          retention-days: 7
+          if-no-files-found: warn

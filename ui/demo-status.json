@@ -1,0 +1,292 @@
+{
+  "v": 1,
+  "generatedAt": "2026-12-16T12:00:00.000Z",
+  "source": "local",
+  "language": "en",
+  "progress": {
+    "done": 1,
+    "total": 3
+  },
+  "items": [
+    {
+      "id": "step-labels",
+      "who": "auto",
+      "state": "done",
+      "optional": false,
+      "minutes": 1,
+      "url": null,
+      "text": {
+        "en": {
+          "what": "Create the labels",
+          "why": "The queue needs them."
+        },
+        "cs": {
+          "what": "Založit štítky",
+          "why": "Fronta je potřebuje."
+        },
+        "de": {
+          "what": "Create the labels",
+          "why": "The queue needs them."
+        }
+      }
+    },
+    {
+      "id": "routines",
+      "who": "user",
+      "state": "todo",
+      "optional": false,
+      "minutes": 15,
+      "url": "https://github.com/acme/demo/settings/secrets/actions",
+      "text": {
+        "en": {
+          "what": "Paste one token",
+          "why": "Only you may store it."
+        },
+        "cs": {
+          "what": "Vlož jeden token",
+          "why": "Uložit ho smíš jen ty."
+        },
+        "de": {
+          "what": "Paste one token",
+          "why": "Only you may store it."
+        }
+      }
+    },
+    {
+      "id": "first-run",
+      "who": "ai",
+      "state": "unknown",
+      "optional": false,
+      "minutes": 0,
+      "url": "https://github.com/acme/demo/issues",
+      "text": {
+        "en": {
+          "what": "First task",
+          "why": "Proves it works."
+        },
+        "cs": {
+          "what": "První zadání",
+          "why": "Ověří, že to funguje."
+        },
+        "de": {
+          "what": "First task",
+          "why": "Proves it works."
+        }
+      }
+    },
+    {
+      "id": "step-ruleset",
+      "who": "user",
+      "state": "todo",
+      "optional": true,
+      "minutes": 2,
+      "url": "https://github.com/acme/demo/settings/rules",
+      "text": {
+        "en": {
+          "what": "Protect the main branch",
+          "why": "Safer.",
+          "risk": "Without it anyone with write access can push to main."
+        },
+        "cs": {
+          "what": "Chránit hlavní větev",
+          "why": "Bezpečnější.",
+          "risk": "Bez toho může do main pushnout každý s právem zápisu."
+        },
+        "de": {
+          "what": "Protect the main branch",
+          "why": "Safer.",
+          "risk": "Without it anyone with write access can push to main."
+        }
+      }
+    }
+  ],
+  "activity": [
+    {
+      "kind": "issue",
+      "number": 12,
+      "url": "https://github.com/acme/demo/issues/12",
+      "status": "running",
+      "text": {
+        "en": {
+          "text": "The AI is working on it."
+        },
+        "cs": {
+          "text": "AI na tom pracuje."
+        },
+        "de": {
+          "text": "The AI is working on it."
+        }
+      }
+    },
+    {
+      "kind": "pr",
+      "number": 13,
+      "url": "https://github.com/acme/demo/pull/13",
+      "status": "review",
+      "text": {
+        "en": {
+          "text": "Waiting for your approval – tap here."
+        },
+        "cs": {
+          "text": "Čeká na tvoje schválení – klepni sem."
+        },
+        "de": {
+          "text": "Waiting for your approval – tap here."
+        }
+      }
+    }
+  ],
+  "app": {
+    "url": "https://acme.github.io/demo/"
+  },
+  "secrets": {
+    "name": "TEAMWAIN_DISPATCH_ENV",
+    "url": "https://github.com/acme/demo/settings/secrets/actions",
+    "roles": [
+      {
+        "role": "implementator",
+        "idName": "ROUTINE_IMPLEMENTATOR_ID",
+        "tokenName": "ROUTINE_IMPLEMENTATOR_TOKEN"
+      },
+      {
+        "role": "recenzent",
+        "idName": "ROUTINE_RECENZENT_ID",
+        "tokenName": "ROUTINE_RECENZENT_TOKEN"
+      }
+    ]
+  },
+  "help": {
+    "url": "https://github.com/acme/demo/issues/new?template=help.yml"
+  },
+  "costs": {
+    "github": "https://github.com/pricing",
+    "claude": "https://claude.com/pricing"
+  },
+  "undo": {
+    "url": "https://github.com/acme/demo/actions/workflows/undo.yml"
+  },
+  "pulpit": {
+    "project": {
+      "name": "demo",
+      "doneUrl": "https://github.com/acme/demo/pulls?q=is%3Apr+is%3Amerged"
+    },
+    "approvals": [
+      {
+        "number": 13,
+        "url": "https://github.com/acme/demo/pull/13",
+        "checks": {
+          "tests": "ok",
+          "review": "unknown"
+        },
+        "changes": {
+          "en": {
+            "text": "This change touches 3 files."
+          },
+          "cs": {
+            "text": "Tahle změna se týká 3 souborů."
+          },
+          "de": {
+            "text": "This change touches 3 files."
+          }
+        }
+      }
+    ],
+    "idea": {
+      "url": "https://github.com/acme/demo/issues/new?template=new-idea.yml"
+    },
+    "ask": {
+      "url": "https://github.com/teamwain/teamwain/blob/v1.0.0/templates/advisor/prompt.en.md",
+      "summary": {
+        "en": {
+          "text": "Project demo (web-pwa)."
+        },
+        "cs": {
+          "text": "Projekt demo (web-pwa)."
+        },
+        "de": {
+          "text": "Project demo (web-pwa)."
+        }
+      }
+    },
+    "settings": {
+      "people": {
+        "url": "https://github.com/acme/demo/settings/access"
+      },
+      "codex": {
+        "url": "https://chatgpt.com/codex"
+      },
+      "pause": {
+        "url": "https://github.com/acme/demo/issues/7"
+      }
+    },
+    "rules": [
+      {
+        "number": 41,
+        "url": "https://github.com/acme/demo/issues/41",
+        "text": {
+          "en": {
+            "text": "Tasks keep stopping because the task text lacks something the AI needs to know."
+          },
+          "cs": {
+            "text": "Zadání se opakovaně zastavují, protože v textu chybí něco, co AI potřebuje vědět."
+          },
+          "de": {
+            "text": "Aufgaben bleiben immer wieder stehen, weil im Aufgabentext etwas fehlt, was die KI wissen muss."
+          }
+        }
+      },
+      {
+        "number": 44,
+        "url": "https://github.com/acme/demo/issues/44",
+        "text": {
+          "en": {
+            "text": "The review keeps sending changes back for the same points."
+          },
+          "cs": {
+            "text": "Kontrola vrací změny znovu a znovu kvůli stejným bodům."
+          },
+          "de": {
+            "text": "Die Prüfung schickt Änderungen immer wieder wegen derselben Punkte zurück."
+          }
+        }
+      }
+    ]
+  },
+  "retro": {
+    "week": {
+      "tasks": 5,
+      "firstPass": 3,
+      "pct": 60
+    },
+    "month": {
+      "tasks": 18,
+      "firstPass": 11,
+      "pct": 61
+    },
+    "trend": [
+      {
+        "stops": 3,
+        "fixRounds": 7
+      },
+      {
+        "stops": 2,
+        "fixRounds": 5
+      },
+      {
+        "stops": 1,
+        "fixRounds": 4
+      },
+      {
+        "stops": 1,
+        "fixRounds": 2
+      }
+    ]
+  },
+  "update": {
+    "state": "available",
+    "current": "v0.3.2",
+    "latest": "v0.4.0",
+    "notesUrl": "https://github.com/teamwain/teamwain/releases/tag/v0.4.0",
+    "prUrl": "https://github.com/acme/demo/pull/14"
+  }
+}

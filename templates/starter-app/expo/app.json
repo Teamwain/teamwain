@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "My app",
+    "slug": "my-app",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "primaryColor": "#1f4fd8",
+    "splash": { "backgroundColor": "#ffffff" },
+    "platforms": ["ios", "android", "web"],
+    "ios": { "supportsTablet": true },
+    "web": { "bundler": "metro", "output": "single" }
+  }
+}

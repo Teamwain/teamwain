@@ -1,0 +1,100 @@
+{
+  "$comment": "T2d2: self-check plan data. Converted from scripts/ops/lib/self-check-plan.mjs @ 8e2a265 (APP_DIRS, deploy / release / Agent Eval rules, PATH_LITERAL, docs-sync + hardcoded-paths in the APP repo). Data only.",
+  "appDirs": [
+    "admin",
+    "web",
+    "functions"
+  ],
+  "testDirNames": [
+    "__tests__",
+    "test"
+  ],
+  "suites": [
+    {
+      "id": "tests:scripts/deploy/__tests__",
+      "when": [
+        "deploy/",
+        "scripts/deploy/"
+      ],
+      "testDir": "scripts/deploy/__tests__"
+    },
+    {
+      "id": "tests:scripts/release/__tests__",
+      "when": [
+        "scripts/release/",
+        ".github/workflows/"
+      ],
+      "testDir": "scripts/release/__tests__"
+    },
+    {
+      "id": "agent-eval-report",
+      "when": [
+        "modules-functions/",
+        "functions/src/platform/agents/"
+      ],
+      "label": "Agent Eval report (bez --write)",
+      "bin": "node",
+      "args": [
+        "modules-functions/agents/eval/harness/cli.mjs",
+        "report"
+      ],
+      "onFail": "Reporty se liší — přegeneruj: node modules-functions/agents/eval/harness/cli.mjs report --write"
+    },
+    {
+      "id": "agent-eval-gate",
+      "when": [
+        "modules-functions/",
+        "functions/src/platform/agents/"
+      ],
+      "label": "Agent Eval brána",
+      "bin": "node",
+      "args": [
+        "scripts/agents/eval-gate.mjs"
+      ]
+    }
+  ],
+  "literalPaths": {
+    "roots": [
+      "docs",
+      "scripts",
+      "deploy",
+      "pk_docs",
+      "functions",
+      "admin",
+      "web"
+    ],
+    "extensions": [
+      "md",
+      "mjs",
+      "js",
+      "ts",
+      "json",
+      "yml"
+    ]
+  },
+  "docsVerify": {
+    "requires": "../example-mobile",
+    "steps": [
+      {
+        "id": "docs-sync",
+        "label": "docs-sync",
+        "bin": "node",
+        "args": [
+          "../example-mobile/scripts/docs-sync/index.js",
+          "--root=.",
+          "--base=origin/master",
+          "--head=HEAD"
+        ]
+      },
+      {
+        "id": "hardcoded-paths",
+        "label": "hardcoded-paths (F4-4)",
+        "bin": "node",
+        "args": [
+          "../example-mobile/scripts/docs-checks/hardcoded-paths.js",
+          "--repo=web"
+        ]
+      }
+    ]
+  }
+}

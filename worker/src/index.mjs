@@ -1,0 +1,32 @@
+// worker/src/index.mjs — entry of the Cloudflare Worker of the install wizard (T28d, #468); setup and deploy: worker/README.md.
+// Bindings (wrangler.toml): SESSIONS (KV, encrypted sessions), RATE_LIMIT, DESK_LIMIT and INVITE_LIMIT (rate limiting), INVITES_DB (D1, only while INVITES is on: scripts/wizard/deploy-config.mjs adds it). Secrets via `wrangler secret put` only.
+import { createApp, isStopped } from './app.mjs';
+import { makeLog } from './log.mjs';
+import { runStepsCron } from './steps-cron.mjs';
+import { runTickCron } from './tick-cron.mjs';
+
+const limiter = (binding) => async (key) => {
+  // no binding = the limit cannot be enforced: refuse instead of running unlimited (fail closed)
+  if (!binding?.limit) return false;
+  const { success } = await binding.limit({ key });
+  return success === true;
+};
+
+export default {
+  async fetch(request, env, ctx) {
+    const app = createApp({
+      fetch: (...a) => fetch(...a),
+      kv: env.SESSIONS,
+      limits: { general: limiter(env.RATE_LIMIT), desk: limiter(env.DESK_LIMIT), invite: limiter(env.INVITE_LIMIT) },
+      sink: console,
+      waitUntil: (work) => ctx?.waitUntil(work), // T92q: what is written after the answer has left
+    });
+    return app(request, env);
+  },
+  // T69g (#655): Cron Trigger (wrangler.toml [triggers]); default mode is shadow = log only
+  async scheduled(_controller, env, ctx) {
+    if (isStopped(env)) { makeLog(console, 'cron')('emergency-stop'); return; } // T88i (#871)
+    const job = { fetch: (...a) => fetch(...a), kv: env.SESSIONS, env, now: Date.now(), sink: console };
+    ctx.waitUntil(runTickCron(job).then(() => runStepsCron(job))); // T92q (#1048): together they fit in the calls of one invocation
+  },
+};

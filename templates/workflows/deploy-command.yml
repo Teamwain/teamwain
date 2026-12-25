@@ -1,0 +1,77 @@
+name: Deploy command
+
+# Caller of the teamwain reusable workflow `teamwain-lib-deploy-command.yml` (adapter `deploy-command`, T5d): the project deploys with its OWN script (see `adapterOptions.deploy-command`).
+# Owns what a reusable workflow must not: the trigger (workflow_dispatch ONLY - the window and the hotfix start it through the deploy adapter, a hand run is the same event), the inputs, `run-name` and `concurrency`.
+#
+# `deploy.workflow` of the release-train data names THIS file; the inputs below are the ones the window and the hotfix send (codebase, only, dry_run, include_critical, mode, origin, context) - the adapter has
+# ONE unit and deploys it as a whole, so `codebase`, `only`, `include_critical` and `mode` are accepted and ignored (the window needs `mode` declared and `deploy.mode: fast`).
+# A dry run is the default: the gate checks the config and prints the plan, nothing is installed, built or deployed. A real deploy ONLY with dry_run=false, and then the job `deploy` WAITS for the approval of the
+# GitHub environment `__DEPLOY_COMMAND_ENVIRONMENT__` (set its required reviewers in the repository settings; an empty value = a real run is refused). The deploy token is an environment secret of that environment.
+
+on:
+  workflow_dispatch:
+    inputs:
+      codebase:
+        description: 'Ignored (one unit); kept for the window'
+        type: string
+        default: all
+      only:
+        description: 'Ignored (one unit); kept for the window'
+        type: string
+        default: ''
+      dry_run:
+        description: 'true = only the gate and the plan (default), false = a real deploy after the approval of the environment'
+        type: boolean
+        default: true
+      include_critical:
+        description: 'Ignored; kept for the window'
+        type: boolean
+        default: false
+      mode:
+        description: 'Ignored; kept for the window (it needs the input declared and deploy.mode fast)'
+        type: choice
+        options: [batch, fast]
+        default: batch
+      origin:
+        description: 'Who started it: manual = by hand (default), window / hotfix = the job after sends the summary'
+        type: choice
+        options: [manual, window, hotfix]
+        default: manual
+      context:
+        description: 'JSON for the summary (window, source, reason, runUrl, manualOnly, rollback) - sent by the window / hotfix, leave {} by hand'
+        type: string
+        default: '{}'
+
+permissions: {}
+
+# One deploy at a time, a started run is not cancelled (the group the window / hotfix check before they dispatch).
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+run-name: Deploy command (${{ inputs.dry_run && 'dry-run' || 'live' }}, origin=${{ inputs.origin }})
+
+jobs:
+  command:
+    # a called workflow may not ask for more than this job grants: the union of its jobs (gate, deploy: contents read; after: actions write, issues write)
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-deploy-command.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      runs-on-deploy: '__RUNS_ON_DEPLOY__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      approval-environment: '__DEPLOY_COMMAND_ENVIRONMENT__'
+      token-secret: '__DEPLOY_COMMAND_TOKEN_SECRET__'
+      install-command: '__INSTALL_COMMAND__'
+      origin: ${{ inputs.origin }}
+      context: ${{ inputs.context }}
+      dry-run: ${{ format('{0}', inputs.dry_run) }}
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}

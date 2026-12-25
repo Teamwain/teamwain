@@ -1,0 +1,576 @@
+name: teamwain ship workflows
+
+# Reusable workflow (workflow_call), port of upstream release-ship-workflows.yml: CAPTAIN-WF-1 Z (docs § 2.4b). Not run on its own - the project template `ship-workflows.yml` owns the trigger
+# (`workflow_dispatch` only: the approval webhook of the project dispatches it from the default branch; by hand only the owner with the inputs of the button), `run-name` and `concurrency`
+# (group `release-ship-wf-<PR>` - NOT `release-train`, see the template).
+# Merges ONE PR that changes `.github/workflows/` after the owner approved it with the button in the notification channel. Previous step: the captain (teamwain-ship-one.yml > await_wf)
+# took the PR through the gate, wrote the commit status release-train/workflows-approval = pending with an HMAC fingerprint of the nonce and sent the button. Nothing of that is taken as verified
+# here - `verify` checks again: the environment (default branch only), head of the PR = sha, a pending status from github-actions[bot] younger than 24 h with the fingerprint of THIS nonce,
+# the gate stamp for sha.
+#
+# SECURITY: WORKFLOWS_TOKEN (the `workflows` right) is a secret of the workflows ENVIRONMENT, which only a run from the default branch may use; in this workflow it is read ONLY by the step "Merge"
+# of the jobs `merge`, `merge_r1`, `merge_r2` (scripts from the pinned action, PR code runs nowhere except the regate jobs `gate_r1` / `gate_r2`, which have no token and no secret). The merge goes through
+# the API with `sha` (GitHub refuses when the head changed meanwhile) and only when the default branch has not moved since the gate (`--up-to-date`). Otherwise a comment into the PR.
+# The status of the approval is closed at the end (job `close`) -> the button is used; another tap finds a closed status and starts nothing.
+#
+# REGATE (#1265, KAPITAN-WF-SCHVALENI-NEPROPADNE): when the default branch moved during the wait in the queue (no conflict, other files of .github/workflows/), the approval does NOT expire: the merge
+# returns `regate` + the GitHub test merge (refs/pull/N/merge = [default branch from the API, head sha]); `gate_r1` runs the gate over it and `merge_r1` verifies the approval again, writes the stamp
+# and merges - only when the tree from the gate = the tree of the test merge and the default branch has not moved since. At most 2 regates per tap (`merge_r2` has --regates-left 0); then a failure
+# with the reason and a new request in the next window.
+# Port: upstream called `release-batch-gate.yml` (T2g3, the batch) for the regate; here `gate_r1` / `gate_r2` are the same gate (tree of the commit before PR code + `actions/gate-run`, class `code`)
+# written in place - the batch workflow is not in teamwain yet; T2g3 may switch them to one reusable gate. The sibling checkout of the app repository (DOCS_VERIFY_TOKEN) is not ported (as T2g2a).
+#
+# VETO (#1267): with mode=veto the tap is replaced by a veto - started by the captain (teamwain-ship-one.yml > await_wf) after the period `riskB.vetoMin`, only when `riskB.workflowVeto` is on. `verify` and
+# `merge_r*` decide again with the code of the default branch (`wf-veto-verify`: patches from the API, signature of Reviewer B on the exact head, the period, no /veto_N and no b-reject, the gate stamp);
+# `merge` verifies the veto once more right before the merge. Without a valid tap or veto nothing merges. The token with the `workflows` right stays only in merge*.
+#
+# NONCE: the scripts read it from the event file of the dispatch ($GITHUB_EVENT_PATH); it is neither an input of this workflow nor in an `env:` / `run:` / `with:` (SHIP-B-2). GitHub prints the `env:` of a
+# step into the log header before `::add-mask::` and the log of a run is read by everybody with the Actions right.
+# Security: explicit event (`workflow_dispatch` of the caller), the default branch only and `github.repository == inputs.repo` on every job; the mode is exactly `tap` or `veto` (anything else = nothing runs).
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch).', type: string, required: true }
+      runs-on: { description: 'JSON of the control-runner label(s) (runners.control).', type: string, required: false, default: '"ubuntu-24.04"' }
+      gate-runs-on: { description: 'JSON of the gate-runner label(s) (runners.gate).', type: string, required: false, default: '"ubuntu-24.04"' }
+      workflows-environment: { description: 'Environment of the workflows token and the approval HMAC key (names.environment).', type: string, required: true }
+      notify-environment: { description: 'Environment of the notification secrets (names.notifyEnvironment).', type: string, required: true }
+      install-command: { description: 'Dependency install command of the regate gate (no secrets).', type: string, required: false, default: 'npm ci --ignore-scripts --no-audit --no-fund' }
+      prepare-command: { description: 'Optional project command before the digest check of the trusted copy (actions/gate-run).', type: string, required: false, default: '' }
+      gate-node: { description: 'Root-owned Node on a self-hosted gate runner (actions/gate-run).', type: string, required: false, default: '' }
+      pr: { description: 'PR number (changes workflows, waits for the approval).', type: number, required: true }
+      sha: { description: 'Head of the PR the gate saw (40 hex).', type: string, required: true }
+      mode: { description: 'tap = a tap in the notification channel, veto = a merge by veto after the period (started by the captain, #1267).', type: string, required: false, default: 'tap' }
+    secrets:
+      # the first two belong to the workflows ENVIRONMENT (in a job with an environment the environment secret wins); the HMAC key is read by verify, merge_r1, merge_r2 and close only,
+      # the workflows token by the step "Merge" of merge, merge_r1 and merge_r2 only
+      APPROVAL_HMAC_KEY: { required: false }
+      WORKFLOWS_TOKEN: { required: false }
+      NOTIFY_BOT_TOKEN: { required: false }
+      EVENT_HMAC: { required: false }
+      NOTIFY_CHAT_ID: { required: false }
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: Verify the approval
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) && (inputs.mode == 'tap' || inputs.mode == 'veto') }}
+    # Environment because of the key RELEASE_APPROVAL_HMAC_KEY (default branch only); GitHub-hosted, the nonce must not reach a shared server.
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # GET of the environment and its branch list
+      actions: read
+      # reading the statuses (approval, gate stamp) and closing at a refusal
+      statuses: write
+      pull-requests: write
+      issues: write
+    outputs:
+      ok: ${{ steps.vt.outputs.ok || steps.vv.outputs.ok }}
+      result: ${{ steps.vt.outputs.result || steps.vv.outputs.result }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch (scripts and data are trusted; never the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      # The values go into `args` of a task whose arguments are split by spaces: a SHA with a space could smuggle a flag. Every later job needs `verify.ok`, so a bad value stops all of them.
+      - name: Validate the inputs
+        env:
+          SHA: ${{ inputs.sha }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be 40 hex characters"; exit 1; }
+          [ "$MODE" = tap ] || [ "$MODE" = veto ] || { echo "::error::mode must be tap or veto"; exit 1; }
+      - name: Environment, head of the PR, approval fingerprint and gate stamp (tap)
+        id: vt
+        if: ${{ inputs.mode == 'tap' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+        with:
+          task: captain-approval
+          args: --verify --pr ${{ inputs.pr }} --sha ${{ inputs.sha }}
+      - name: Veto instead of a tap (mode=veto)
+        id: vv
+        if: ${{ inputs.mode == 'veto' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+        with:
+          task: wf-veto-verify
+          args: --verify --pr ${{ inputs.pr }} --sha ${{ inputs.sha }}
+
+  merge:
+    name: Merge (identity with the workflows right)
+    needs: verify
+    if: ${{ needs.verify.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    environment: ${{ inputs.workflows-environment }}
+    # GitHub-hosted (NOT the control runner): the WORKFLOWS_TOKEN (the workflows right) must not reach a shared server.
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: write
+      pull-requests: write
+      issues: write
+    outputs:
+      result: ${{ steps.f.outputs.result || steps.r.outputs.result }}
+      regate: ${{ steps.f.outputs.regate }}
+      master: ${{ steps.f.outputs.master }}
+      test_merge: ${{ steps.f.outputs.test_merge }}
+      tree: ${{ steps.f.outputs.tree }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch (scripts and data are trusted; never the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      # #1267: /veto_N may have come while the run waited in the queue -> the veto is verified again right before the merge (without the token with the workflows right).
+      - name: Veto still holds (mode veto only)
+        id: r
+        if: ${{ inputs.mode == 'veto' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: wf-veto-verify
+          args: --recheck --pr ${{ inputs.pr }} --sha ${{ inputs.sha }}
+      # The token with the workflows right ONLY in this step. GATE_RESULT=success: the gate is verified by the stamp in the job verify.
+      - name: Merge
+        id: f
+        if: ${{ inputs.mode != 'veto' || steps.r.outputs.ok == 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          # only for the comment "deferred", should the secret be missing in the environment
+          GH_TOKEN: ${{ github.token }}
+          CAPTAIN_WORKFLOWS_TOKEN: ${{ secrets.WORKFLOWS_TOKEN }}
+          GATE_RESULT: success
+        with:
+          task: captain-finish
+          args: --pr ${{ inputs.pr }} --sha ${{ inputs.sha }} --workflows --up-to-date --regates-left 2
+      - name: Notification - a new gate (the approval holds)
+        if: ${{ steps.f.outputs.regate == 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: captain-finish
+          args: --regate-note --pr ${{ inputs.pr }}
+
+  gate_r1:
+    name: Regate 1 - check:full over the head + the new default branch
+    needs: merge
+    if: ${{ needs.merge.outputs.regate == 'true' && needs.merge.outputs.test_merge != '' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.gate-runs-on) }}
+    timeout-minutes: 45
+    # PR code runs ONLY here (the tested merge of the head and the new default branch): `contents: read`, NO github.token, NO secret, NO environment.
+    permissions:
+      contents: read
+    outputs:
+      kind: ${{ steps.kind.outputs.kind }}
+      # the tree of the commit the gate tests (printed BEFORE the PR code); merge_r1 compares it with the tree of the test merge
+      tree: ${{ steps.tree.outputs.tree }}
+    steps:
+      # T24n (#816): own server only - a per-job TMPDIR under RUNNER_TEMP (emptied by the runner at the start and the end of each job) and an early
+      # warning when the disk is nearly full. Same two steps in every job that runs project code (scripts/workflows/__tests__/job-tmp.test.mjs).
+      - name: Job temp folder and free disk space (own runner)
+        id: twtmp
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          # A runner with a TMPDIR of its own (the JIT pool removes it itself) keeps it; an empty one, the shared /tmp and ~/tmp of the install script (core/server/simple-runner.mjs, nobody empties it) are replaced.
+          use=${TMPDIR:-/tmp}
+          make=
+          if [ "${use%/}" = /tmp ] || [ "${use%/}" = "${HOME:-}/tmp" ]; then
+            # Unix socket paths are limited to about 107 characters; a long RUNNER_TEMP keeps the TMPDIR of the runner.
+            if [ $((${#RUNNER_TEMP} + 8)) -le 70 ]; then use=$RUNNER_TEMP; make=1
+            else echo "::warning::RUNNER_TEMP is too long for a per-job TMPDIR; temporary files of this job are not removed."; fi
+          fi
+          [ -d "$use" ] || use=$RUNNER_TEMP
+          free_mb=$(df -Pm "$use" | awk 'NR==2 {print $4}') || true # an unknown value never stops the job
+          inodes=$(df -Pi "$use" | awk 'NR==2 {print ($2+0 > 0) ? $4 : "unlimited"}') || true
+          low() { [ "$free_mb" -lt "$1" ] || { [ "$inodes" != unlimited ] && [ "$inodes" -lt "$2" ]; }; } 2>/dev/null
+          advice="Delete old files of the runner user on the server (Teamwain docs/servery.md)."
+          if low 200 5000; then
+            echo "::error::The disk of this runner is full (free: $free_mb MB, $inodes inodes; needed: 200 MB, 5000 inodes). $advice Then run the job again."
+            exit 1
+          fi
+          if low 2048 100000; then echo "::warning::The disk of this runner is almost full (free: $free_mb MB, $inodes inodes). $advice"; fi
+          if [ -n "$make" ]; then
+            dir=$(mktemp -d "$RUNNER_TEMP/tXXXXXX")
+            chmod 0711 "$dir" # tests that switch to another user (sudo -u) must be able to pass through, as in /tmp
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      # actions/checkout v5.0.1 - the test merge from the job merge, full history (merge base)
+      - name: Checkout the test merge (regate 1)
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ needs.merge.outputs.test_merge }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Tree of the tested commit (what the gate tests)
+        id: tree
+        env:
+          WANT_SHA: ${{ needs.merge.outputs.test_merge }}
+          PR: ${{ inputs.pr }}
+        run: |
+          HEAD_SHA=$(git rev-parse HEAD)
+          if [ "$HEAD_SHA" != "$WANT_SHA" ]; then echo "::error::checkout gave $HEAD_SHA, expected $WANT_SHA"; exit 1; fi
+          TREE=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$TREE" >> "$GITHUB_OUTPUT"
+          echo "### Regate 1 (#$PR) - tree \`${TREE:0:8}\`" >> "$GITHUB_STEP_SUMMARY"
+      # Class of the regate: always the full gate (as the batch gate upstream with the default prepared class `code`).
+      - name: Gate class
+        id: kind
+        run: echo "kind=code" >> "$GITHUB_OUTPUT"
+      # DLUH-163 (#1287): the verdict is the exit code of the TRUSTED copy (actions/gate-run), not of PR code; the digest of the copy is verified after the install and the prepare command.
+      - name: check:full
+        uses: teamwain/teamwain/actions/gate-run@v0.5.0
+        with:
+          default-branch: ${{ inputs.default-branch }}
+          kind: code
+          install-command: ${{ inputs.install-command }}
+          prepare-command: ${{ inputs.prepare-command }}
+          node-path: ${{ inputs.gate-node }}
+      # T24n (#816): a step output cannot be overwritten by a later step; a failure here never turns green tests red.
+      - name: Remove the job temp folder (own runner)
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        env:
+          JOB_TMP: ${{ steps.twtmp.outputs.dir }}
+        run: |
+          # The step shell has -e: a file of another user makes chmod fail and must not stop the removal of the rest.
+          if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ] && [ ! -L "$JOB_TMP" ]; then
+            chmod -R u+rwX -- "$JOB_TMP" 2>/dev/null || true
+            rm -rf -- "$JOB_TMP" || echo "::warning::Some temporary files of this job could not be removed."
+          fi
+
+  merge_r1:
+    name: Regate 1 - merge
+    needs: [merge, gate_r1]
+    if: ${{ !cancelled() && needs.merge.outputs.regate == 'true' && needs.merge.outputs.master != '' && needs.merge.outputs.test_merge != '' && needs.merge.outputs.tree != '' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    environment: ${{ inputs.workflows-environment }}
+    # GitHub-hosted (NOT the control runner): the WORKFLOWS_TOKEN must not reach a shared server.
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: write
+      pull-requests: write
+      issues: write
+      checks: read
+      actions: read
+    outputs:
+      result: ${{ steps.f.outputs.result || steps.vt.outputs.result || steps.vv.outputs.result }}
+      regate: ${{ steps.f.outputs.regate }}
+      master: ${{ steps.f.outputs.master }}
+      test_merge: ${{ steps.f.outputs.test_merge }}
+      tree: ${{ steps.f.outputs.tree }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch (scripts and data are trusted; never the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      # The approval (head, nonce, 24 h) is verified again BEFORE the stamp; a refusal = a comment + a closed status as in the job verify.
+      - name: Approval still holds (tap)
+        id: vt
+        if: ${{ inputs.mode == 'tap' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+        with:
+          task: captain-approval
+          args: --verify --pr ${{ inputs.pr }} --sha ${{ inputs.sha }}
+      - name: Approval still holds (veto)
+        id: vv
+        if: ${{ inputs.mode == 'veto' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+        with:
+          task: wf-veto-verify
+          args: --verify --pr ${{ inputs.pr }} --sha ${{ inputs.sha }}
+      - name: Gate stamp (brana/check-full, tree of the regate)
+        if: ${{ steps.vt.outputs.ok == 'true' || steps.vv.outputs.ok == 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATE_RESULT: ${{ needs.gate_r1.result }}
+          GATE_KIND: ${{ needs.gate_r1.outputs.kind }}
+          GATE_TREE: ${{ needs.gate_r1.outputs.tree }}
+        with:
+          task: gate-stamp
+          args: --sha ${{ inputs.sha }} --source captain
+      - name: Merge
+        id: f
+        if: ${{ steps.vt.outputs.ok == 'true' || steps.vv.outputs.ok == 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CAPTAIN_WORKFLOWS_TOKEN: ${{ secrets.WORKFLOWS_TOKEN }}
+          GATE_RESULT: ${{ needs.gate_r1.result }}
+          GATE_TREE: ${{ needs.gate_r1.outputs.tree }}
+          GATE_MASTER: ${{ needs.merge.outputs.master }}
+        with:
+          task: captain-finish
+          args: --pr ${{ inputs.pr }} --sha ${{ inputs.sha }} --workflows --up-to-date --master ${{ needs.merge.outputs.master }} --test-merge ${{ needs.merge.outputs.test_merge }} --tested-tree ${{ needs.merge.outputs.tree }} --regates-left 1
+      - name: Notification - a new gate (the approval holds)
+        if: ${{ steps.f.outputs.regate == 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: captain-finish
+          args: --regate-note --pr ${{ inputs.pr }}
+
+  gate_r2:
+    name: Regate 2 - check:full over the head + the new default branch
+    needs: merge_r1
+    if: ${{ needs.merge_r1.outputs.regate == 'true' && needs.merge_r1.outputs.test_merge != '' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.gate-runs-on) }}
+    timeout-minutes: 45
+    # PR code runs ONLY here (the tested merge of the head and the new default branch): `contents: read`, NO github.token, NO secret, NO environment.
+    permissions:
+      contents: read
+    outputs:
+      kind: ${{ steps.kind.outputs.kind }}
+      # the tree of the commit the gate tests (printed BEFORE the PR code); merge_r2 compares it with the tree of the test merge
+      tree: ${{ steps.tree.outputs.tree }}
+    steps:
+      # T24n (#816): own server only - a per-job TMPDIR under RUNNER_TEMP (emptied by the runner at the start and the end of each job) and an early
+      # warning when the disk is nearly full. Same two steps in every job that runs project code (scripts/workflows/__tests__/job-tmp.test.mjs).
+      - name: Job temp folder and free disk space (own runner)
+        id: twtmp
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          # A runner with a TMPDIR of its own (the JIT pool removes it itself) keeps it; an empty one, the shared /tmp and ~/tmp of the install script (core/server/simple-runner.mjs, nobody empties it) are replaced.
+          use=${TMPDIR:-/tmp}
+          make=
+          if [ "${use%/}" = /tmp ] || [ "${use%/}" = "${HOME:-}/tmp" ]; then
+            # Unix socket paths are limited to about 107 characters; a long RUNNER_TEMP keeps the TMPDIR of the runner.
+            if [ $((${#RUNNER_TEMP} + 8)) -le 70 ]; then use=$RUNNER_TEMP; make=1
+            else echo "::warning::RUNNER_TEMP is too long for a per-job TMPDIR; temporary files of this job are not removed."; fi
+          fi
+          [ -d "$use" ] || use=$RUNNER_TEMP
+          free_mb=$(df -Pm "$use" | awk 'NR==2 {print $4}') || true # an unknown value never stops the job
+          inodes=$(df -Pi "$use" | awk 'NR==2 {print ($2+0 > 0) ? $4 : "unlimited"}') || true
+          low() { [ "$free_mb" -lt "$1" ] || { [ "$inodes" != unlimited ] && [ "$inodes" -lt "$2" ]; }; } 2>/dev/null
+          advice="Delete old files of the runner user on the server (Teamwain docs/servery.md)."
+          if low 200 5000; then
+            echo "::error::The disk of this runner is full (free: $free_mb MB, $inodes inodes; needed: 200 MB, 5000 inodes). $advice Then run the job again."
+            exit 1
+          fi
+          if low 2048 100000; then echo "::warning::The disk of this runner is almost full (free: $free_mb MB, $inodes inodes). $advice"; fi
+          if [ -n "$make" ]; then
+            dir=$(mktemp -d "$RUNNER_TEMP/tXXXXXX")
+            chmod 0711 "$dir" # tests that switch to another user (sudo -u) must be able to pass through, as in /tmp
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      # actions/checkout v5.0.1 - the test merge from the job merge, full history (merge base)
+      - name: Checkout the test merge (regate 2)
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ needs.merge_r1.outputs.test_merge }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Tree of the tested commit (what the gate tests)
+        id: tree
+        env:
+          WANT_SHA: ${{ needs.merge_r1.outputs.test_merge }}
+          PR: ${{ inputs.pr }}
+        run: |
+          HEAD_SHA=$(git rev-parse HEAD)
+          if [ "$HEAD_SHA" != "$WANT_SHA" ]; then echo "::error::checkout gave $HEAD_SHA, expected $WANT_SHA"; exit 1; fi
+          TREE=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$TREE" >> "$GITHUB_OUTPUT"
+          echo "### Regate 2 (#$PR) - tree \`${TREE:0:8}\`" >> "$GITHUB_STEP_SUMMARY"
+      # Class of the regate: always the full gate (as the batch gate upstream with the default prepared class `code`).
+      - name: Gate class
+        id: kind
+        run: echo "kind=code" >> "$GITHUB_OUTPUT"
+      # DLUH-163 (#1287): the verdict is the exit code of the TRUSTED copy (actions/gate-run), not of PR code; the digest of the copy is verified after the install and the prepare command.
+      - name: check:full
+        uses: teamwain/teamwain/actions/gate-run@v0.5.0
+        with:
+          default-branch: ${{ inputs.default-branch }}
+          kind: code
+          install-command: ${{ inputs.install-command }}
+          prepare-command: ${{ inputs.prepare-command }}
+          node-path: ${{ inputs.gate-node }}
+      # T24n (#816): a step output cannot be overwritten by a later step; a failure here never turns green tests red.
+      - name: Remove the job temp folder (own runner)
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        env:
+          JOB_TMP: ${{ steps.twtmp.outputs.dir }}
+        run: |
+          # The step shell has -e: a file of another user makes chmod fail and must not stop the removal of the rest.
+          if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ] && [ ! -L "$JOB_TMP" ]; then
+            chmod -R u+rwX -- "$JOB_TMP" 2>/dev/null || true
+            rm -rf -- "$JOB_TMP" || echo "::warning::Some temporary files of this job could not be removed."
+          fi
+
+  # Like merge_r1; --regates-left 0 = another move of the default branch starts no regate (a failure with the reason, a new request in the next window).
+  merge_r2:
+    name: Regate 2 - merge
+    needs: [merge_r1, gate_r2]
+    if: ${{ !cancelled() && needs.merge_r1.outputs.regate == 'true' && needs.merge_r1.outputs.master != '' && needs.merge_r1.outputs.test_merge != '' && needs.merge_r1.outputs.tree != '' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    environment: ${{ inputs.workflows-environment }}
+    # GitHub-hosted (NOT the control runner): the WORKFLOWS_TOKEN must not reach a shared server.
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: write
+      pull-requests: write
+      issues: write
+      checks: read
+      actions: read
+    outputs:
+      result: ${{ steps.f.outputs.result || steps.vt.outputs.result || steps.vv.outputs.result }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch (scripts and data are trusted; never the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      # The approval (head, nonce, 24 h) is verified again BEFORE the stamp; a refusal = a comment + a closed status as in the job verify.
+      - name: Approval still holds (tap)
+        id: vt
+        if: ${{ inputs.mode == 'tap' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+        with:
+          task: captain-approval
+          args: --verify --pr ${{ inputs.pr }} --sha ${{ inputs.sha }}
+      - name: Approval still holds (veto)
+        id: vv
+        if: ${{ inputs.mode == 'veto' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+        with:
+          task: wf-veto-verify
+          args: --verify --pr ${{ inputs.pr }} --sha ${{ inputs.sha }}
+      - name: Gate stamp (brana/check-full, tree of the regate)
+        if: ${{ steps.vt.outputs.ok == 'true' || steps.vv.outputs.ok == 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATE_RESULT: ${{ needs.gate_r2.result }}
+          GATE_KIND: ${{ needs.gate_r2.outputs.kind }}
+          GATE_TREE: ${{ needs.gate_r2.outputs.tree }}
+        with:
+          task: gate-stamp
+          args: --sha ${{ inputs.sha }} --source captain
+      - name: Merge
+        id: f
+        if: ${{ steps.vt.outputs.ok == 'true' || steps.vv.outputs.ok == 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CAPTAIN_WORKFLOWS_TOKEN: ${{ secrets.WORKFLOWS_TOKEN }}
+          GATE_RESULT: ${{ needs.gate_r2.result }}
+          GATE_TREE: ${{ needs.gate_r2.outputs.tree }}
+          GATE_MASTER: ${{ needs.merge_r1.outputs.master }}
+        with:
+          task: captain-finish
+          args: --pr ${{ inputs.pr }} --sha ${{ inputs.sha }} --workflows --up-to-date --master ${{ needs.merge_r1.outputs.master }} --test-merge ${{ needs.merge_r1.outputs.test_merge }} --tested-tree ${{ needs.merge_r1.outputs.tree }} --regates-left 0
+
+  # The status of the approval is closed by the LAST result (merged / deferred / blocked); `regate` without a following regate = error.
+  close:
+    name: Close the approval status
+    needs: [verify, merge, merge_r1, merge_r2]
+    # Mode veto has no approval status with a nonce -> nothing to close (#1267).
+    if: ${{ always() && needs.verify.outputs.ok == 'true' && inputs.mode != 'veto' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write
+    outputs:
+      # true = this job closed the status -> the job report announces the request as settled
+      closed: ${{ steps.c.outputs.closed }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch (scripts and data are trusted; never the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Close the approval status
+        id: c
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          RESULT: ${{ needs.merge_r2.outputs.result || needs.merge_r1.outputs.result || needs.merge.outputs.result }}
+        with:
+          task: captain-approval
+          args: --close --pr ${{ inputs.pr }} --sha ${{ inputs.sha }}
+
+  report:
+    name: Result (notification)
+    needs: [verify, merge, merge_r1, merge_r2, close]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    # A control job (PR code does not run here): the runner of the project; the environment of the notification secrets only.
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch (scripts and data are trusted; never the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Result of the merge
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          # the CLI reads the project data of the default branch through the contents API (`contents: read` is enough)
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.merge_r2.outputs.result || needs.merge_r1.outputs.result || needs.merge.outputs.result || needs.verify.outputs.result }}
+          CLOSED: ${{ needs.close.outputs.closed }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: captain-report
+          args: --ship-workflows --pr ${{ inputs.pr }}

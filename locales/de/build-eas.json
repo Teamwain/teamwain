@@ -1,0 +1,10 @@
+{
+  "diagnose.options": "{k} fehlt – der Build-Adapter hat weder Projekt-ID noch Profil",
+  "diagnose.projectId": "{k}.projectId ist leer, noch der Platzhalter von `teamwain init`, oder keine gültige Projekt-ID",
+  "diagnose.profileMissing": "{k}.profile fehlt (oder liste die eas.json-Profile in {k}.profiles auf)",
+  "diagnose.profile": "{k}.profile ist leer, noch der Platzhalter von `teamwain init`, oder kein gültiger eas.json-Profilname",
+  "diagnose.profilesEntry": "{k}.profiles.{name} ist kein gültiges Paar Name -> eas.json-Profil (Platzhalter oder ungültiger Name)",
+  "diagnose.platform": "{k}.platform muss eines von diesen sein: {platforms}",
+  "diagnose.tokenEnv": "{k}.tokenEnv ist nicht der NAME einer Umgebungsvariable (A-Z, 0-9, _) – ein Token gehört nie in die Konfiguration",
+  "diagnose.tokenMissing": "die Variable {name} ist in dieser Umgebung nicht gesetzt – `teamwain build` schlägt fehl, bis sie gesetzt ist"
+}

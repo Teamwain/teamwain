@@ -1,0 +1,113 @@
+name: teamwain dispatch tick
+
+# Reusable workflow (workflow_call), T6c: the Dispatcher tick WITHOUT a server of its own (`dispatch.mode: actions`). The same `teamwain dispatch tick` that the systemd timer runs, started by the `schedule` of the
+# caller (templates/workflows/dispatch-tick.yml, which owns the triggers, the cron from `dispatch.actions.cron` and the `concurrency` group `dispatch-tick`, one tick at a time, a started tick is never cancelled).
+# NO change of the tick: the mode file (`live` exactly), the ledger, the cooldowns and the caps are the ones of the server. What the server keeps on disk is carried between runs by the cache (docs/rozhodnuti/T6c-dispecer-actions.md):
+#   restore (newest entry of the prefix) -> prepare (mode of THIS run, files 600) -> save `pre` -> tick -> finish -> save `post`.
+# FAIL CLOSED: no cache, a cache without a valid marker, or a `pre` entry without its `post` (the run died / the save failed) = this run is `shadow` whatever `mode` says, until a person starts the workflow by hand with
+# `confirm_state: true` (the ledger is the dedupe of the starts - a lost one would start the same session twice). Only the default branch (cron and a manual run from it); no PR code runs, the checkout is the default branch.
+# Secrets are the ENVIRONMENT secrets of `dispatch-environment` (read only by the `prepare` step; the tick gets them through its own environment, nothing else of the runner environment): TEAMWAIN_DISPATCH_ENV = the lines
+# of the server file dispatch.env (Routine ids / tokens, notify credentials), TEAMWAIN_DISPATCH_GITHUB_TOKEN = an optional token that writes labels / comments / the state issue (without it the workflow token, whose label writes do not trigger other workflows).
+# Not available without a server (docs/servery.md): the command channel of the bot, the signing daemon of the B reviewer, the usage measurement, the 1-minute rhythm.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      dispatch-environment:
+        description: GitHub environment of the Dispatcher secrets (dispatch.actions.environment).
+        type: string
+        required: true
+      confirm-state:
+        description: "For workflow_dispatch: the exact value 'true' confirms a lost / unclean state (this run may then be live). Anything else = not confirmed."
+        type: string
+        required: false
+        default: 'false'
+    secrets:
+      TEAMWAIN_DISPATCH_ENV:
+        required: false
+      TEAMWAIN_DISPATCH_GITHUB_TOKEN:
+        required: false
+
+# T71e2: NO `permissions` here (neither at the top nor on the job): the job inherits exactly what the CALLER job grants (docs: Reusing workflows, "permissions can only be maintained or reduced"), so a caller rendered before T71e2 (no `id-token`) keeps working
+# and the new caller adds `id-token: write` for the Copilot relay (OIDC; no cloud trust is configured). The caller's grant is the one guarded set (dispatch-tick.test.mjs).
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tick:
+    name: Dispatcher tick
+    # explicit events of the CALLER; a manual run only from the default branch
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    environment: ${{ inputs.dispatch-environment }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # actions/cache v4.3.0; the newest entry of the prefix (a `post` of the last run, else its `pre`); a miss is not an error - prepare turns it into shadow
+      - name: Restore the state
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/teamwain-dispatch-state
+          key: teamwain-dispatch-state-none-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: teamwain-dispatch-state-
+
+      - name: Prepare (mode of this run, files of the run)
+        id: prepare
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          EVENT: ${{ github.event_name }}
+          CONFIRM_STATE: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm-state == 'true' && 'true' || 'false' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TEAMWAIN_DISPATCH_ENV: ${{ secrets.TEAMWAIN_DISPATCH_ENV }}
+          TEAMWAIN_DISPATCH_GITHUB_TOKEN: ${{ secrets.TEAMWAIN_DISPATCH_GITHUB_TOKEN }}
+        with:
+          task: dispatch-actions
+          args: prepare
+
+      # `pre`: the marker says `running`. If this run dies or its `post` save fails, the next run finds `running` and stays shadow.
+      - name: Save the state (pre)
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/teamwain-dispatch-state
+          key: teamwain-dispatch-state-${{ github.run_id }}-${{ github.run_attempt }}-1pre
+
+      - name: Tick
+        id: tick
+        # shorter than the job: the save below must still run after a timeout
+        timeout-minutes: 15
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: dispatch-actions
+          args: tick
+
+      - name: Finish (state files back, marker done)
+        id: finish
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: dispatch-actions
+          args: finish
+
+      - name: Save the state (post)
+        if: ${{ always() && steps.finish.outcome == 'success' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/teamwain-dispatch-state
+          key: teamwain-dispatch-state-${{ github.run_id }}-${{ github.run_attempt }}-2post

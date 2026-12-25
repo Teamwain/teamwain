@@ -1,0 +1,51 @@
+# __APP_NAME__
+
+Interní appka firmy. Dostane se do ní jen ten, koho správce přidal na stránce „Lidé ve firmě“ (složka `web-internal-people`, nastav ji jako první).
+
+- Zámek `src/index.mjs` běží před každým souborem i daty. Ověří přihlášení od Cloudflare a při **každém** načtení se zeptá seznamu lidí.
+- Chybí nastavení, přihlášení nebo odpověď seznamu? Appka ukáže jen „Zamčeno“.
+- Vlastní appku piš do `src/app.mjs` a `public/`. Vše v `public/` je za zámkem.
+- Zámek každé odpovědi přepíše hlavičky `Cross-Origin-Resource-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` a `X-Frame-Options: DENY`. Soubory appky tak nejde načíst z jiné appky firmy, uložit do mezipaměti ani vložit do rámu.
+- Zápisy (vše kromě GET a HEAD) musí přijít z adresy appky (hlavička `Origin`), jinak je zámek odmítne. Jeden zápis smí mít nejvýš 1 MB (`MAX_BODY` v `src/index.mjs`).
+
+## Citlivá data = vlastní účet
+
+Appky firmy sdílejí jeden účet Cloudflare. Appka, kde jsou **mzdy, zdraví nebo hodnocení lidí**, patří do **samostatného účtu Cloudflare**. Jen samostatný účet appky opravdu oddělí; kontrola níže chrání ostatní appky. Špatný kód ale pořád může poslat ven data **své** appky a vypnout její vlastní zámek.
+
+## Nastavení
+
+Nejdřív nastav seznam lidí (`web-internal-people`). Žádný z údajů není tajný. Zapisuješ je do Cloudflare, ne do repozitáře, aby je změna kódu nemohla přepsat. Dělá to správce, ne běžný uživatel.
+
+1. **GitHub:** zamkni hlavní větev, ať se změna dostane dovnitř jen po schválení. U soukromého repozitáře je k tomu potřeba placený GitHub Team.
+2. **Cloudflare:** Workers & Pages → Create application → GitHub → vyber repozitář. Jméno musí mít každá appka jiné; stejné jméno by přepsalo jinou appku. Nastav:
+   **V kartě „Set up your application“ se nejdřív posuň dolů.** Pole Deploy command, Preview command a proměnné jsou vidět až potom. Bez nich by nasazení proběhlo výchozím `npx wrangler deploy` bez kontroly.
+   - **Build command:** nech prázdné.
+   - **Proměnná sestavení (Build variable):** `SKIP_DEPENDENCY_INSTALL` s hodnotou `1`.
+   - **Enable Preview Builds:** vypni. Do příkazu pro náhledy (Preview command) navíc napiš `exit 1`. Jinak by neschválený kód běžel s klíčem ke všem tvým appkám.
+   - **Build cache:** vypni.
+   - **Deploy command:** zkopíruj celý řádek a nahraď slova `SET_…` (tabulka níže). `SET_ACCESS_AUD` zatím nech.
+
+```sh
+V=SET_TEAMWAIN_COMMIT && APP=$PWD && cd "$(mktemp -d)" && git init -q tw && git -C tw fetch -q --depth 1 https://github.com/teamwain/teamwain "$V" && git -C tw checkout -q "$V" && node tw/core/security/bin/internal-guard.mjs --app "$APP" --out ready --name SET_APP_SLUG --team SET_TEAM_DOMAIN --aud SET_ACCESS_AUD && cd ready && npx --cache "$(mktemp -d)" --yes wrangler@4.177.0 deploy
+```
+
+| Slovo | Co tam patří |
+|---|---|
+| `SET_TEAMWAIN_COMMIT` | dlouhý kód (40 znaků) verze Teamwainu, ze stránky vydání na GitHubu; jméno verze (`v1.2.3`) neprojde |
+| `SET_APP_SLUG` | jméno appky z kroku 2 |
+| `SET_TEAM_DOMAIN` | jméno firmy v Cloudflare, tedy `firma.cloudflareaccess.com` |
+| `SET_ACCESS_AUD` | číslo appky, viz krok 4 |
+
+3. Nasaď. V Zero Trust musí být zapnutý způsob přihlášení **One-time PIN** (Integrations → Identity providers → Add new identity provider). Přiřaď appce pravidlo „Lidé“ v rozsahu **All traffic**. Předvolené „Previews only“ nestačí. **Každá appka má v Access vlastní aplikaci jen se svou adresou**, a tedy vlastní číslo. Sdílená aplikace ani `*.firma.workers.dev` nepatří k appce: se stejným číslem seznam lidí appky nerozliší.
+4. **Teprve teď** opiš číslo appky (64 znaků), s pravidlem se mění. Dej ho do příkazu místo `SET_ACCESS_AUD` a spusť nasazení znovu.
+5. Stejné číslo přidej na stránce „Lidé ve firmě“ mezi appky a pusť do ní lidi.
+
+**Appka potřebuje databázi nebo úložiště souborů?** Založí je správce (databázi v EU) a připíše do příkazu hned za číslo appky: `--d1 číslo-databáze`, u úložiště `--r2 jméno` (v EU `--r2 eu/jméno`). Nikdy nepřidávej databázi `people` ani databázi jiné appky. Appka má tu stejnou uvedenou ve `wrangler.toml`.
+
+**Nasazení se zastavilo?** Důvod je v záznamu v Cloudflare na řádku `internal-guard`. Nic se nenasadilo, běží dál předchozí verze. Kontrolu neobcházej: nenasazuj z počítače a příkaz nezkracuj. Appka nesmí mít vlastní sestavení ani balíčky npm. V hlavní složce nesmí mít ani soubory, které určují verze nástrojů: `.tool-versions`, `.nvmrc`, `.node-version`, `.python-version`, `runtime.txt`, `.ruby-version`, `.go-version`, `.bun-version`, `.yarnrc.yml`, `.yarnrc`, `.npmrc`, `bunfig.toml`. Cloudflare je čte ještě před kontrolou a ta tomu nezabrání, jen appku nenasadí. Skutečná data proto vlož až po dokončení živé zkoušky, která to prověřuje.
+
+Než vložíš skutečná data, otevři appku v anonymním okně. Nesmí ukázat nic z obsahu.
+
+Důvod zamčení je v záznamech Workeru: `no-valid-sign-in` (přihlášení nebo nastavení), `not-on-the-list` (člověk není přidaný, nebo brána a appka mají různou verzi), `apps-closed` (správce zavřel všechny appky), `list-unavailable` (seznam neodpovídá).
+
+Po aktualizaci brány (`web-internal-people`) hned znovu nasaď všechny appky, a naopak. Do té doby ukazují „Zamčeno“.

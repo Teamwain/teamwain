@@ -1,0 +1,7 @@
+[
+  { "job": ".github/workflows/deploy-admin.yml#deploy", "reason": "Manual deploy of the administration from the protected environment `admin` (T98b, #974); its Cloudflare token must not reach a shared runner, run by hand only." },
+  { "job": ".github/workflows/deploy-site.yml#deploy", "reason": "Manual deploy of the website from the protected environment `site`; Cloudflare/Turnstile/Resend secrets are environment secrets, so the job stays on a GitHub-hosted runner by design." },
+  { "job": ".github/workflows/deploy-worker.yml#deploy", "reason": "Manual deploy of the install-wizard Worker; needs a clean hosted runner for the Cloudflare token and the GitHub App key, run by hand only." },
+  { "job": ".github/workflows/e2e-live.yml#live", "reason": "Live E2E must run on a clean GitHub-hosted runner (it pushes to the scratch repository with E2E_TOKEN, scoped to tovarna-e2e only)." },
+  { "job": ".github/workflows/teamwain-upstream-sync.yml#sync", "reason": "Weekly read-only check against the upstream; UPSTREAM_READ_TOKEN is a read-only token, a missing secret is only a notice." }
+]

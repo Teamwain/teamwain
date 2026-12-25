@@ -1,0 +1,36 @@
+name: teamwain setup-ci
+description: >-
+  Installs teamwain into THIS repository without a terminal: runs `teamwain setup --ci --from-issue N` from the pinned ref of this action. The answers are read from a filled
+  setup issue form, the result is a comment on that issue (and the output `summary`). Never writes to `.github/workflows/`, never touches a secret.
+  The calling job needs `contents: write`, `issues: write` and `pull-requests: write`, and a checkout of the repository (actions/checkout) before this step.
+inputs:
+  issue-number:
+    description: Number of the issue created from the setup form (a positive integer).
+    required: true
+  github-token:
+    description: Token for the GitHub API and for git. The default is the token of the job; what it cannot do (environments, ruleset, secrets) becomes a manual item with a link.
+    required: false
+    default: ${{ github.token }}
+outputs:
+  summary:
+    description: Markdown summary of the installation (the same text as the comment on the issue).
+    value: ${{ steps.setup.outputs.summary }}
+runs:
+  using: composite
+  steps:
+    # actions/setup-node v4.4.0
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22'
+    # The code of teamwain is this very action's checkout (two levels up from actions/setup-ci): no checkout of another repository, no dependencies to install.
+    # Inputs go through `env`, never into the script text.
+    - id: setup
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        ISSUE_NUMBER: ${{ inputs.issue-number }}
+        GIT_AUTHOR_NAME: github-actions[bot]
+        GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        GIT_COMMITTER_NAME: github-actions[bot]
+        GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      run: node "$GITHUB_ACTION_PATH/../../bin/teamwain.mjs" setup --ci --from-issue "$ISSUE_NUMBER" --dir "$GITHUB_WORKSPACE"

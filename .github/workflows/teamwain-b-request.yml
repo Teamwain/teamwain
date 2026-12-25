@@ -1,0 +1,81 @@
+name: teamwain b request
+
+# Reusable workflow (workflow_call), port of upstream release-b-request.yml (job b_request of the captain): SHIP-B-1. Not run on its own.
+# Sends ONE message to the notification channel with the PRs of risk B waiting for approval (plan output `riskb`) and writes the commit status release-train/b-approval = pending
+# with an HMAC fingerprint on the head of each. The tap is written by the b-tap workflow (T2g2b #83). Called only in the tap slots / at a live manual run; an empty list = no message.
+# A separate file, not a job of the captain: the approval HMAC key (a secret of the workflows ENVIRONMENT, default branch only) may be read by the listed jobs only, the captain
+# and the window may not. PR code does not run here (the clone is objects only); WORKFLOWS_TOKEN is not here.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch).', type: string, required: true }
+      workflows-environment: { description: 'Environment of the approval HMAC key (names.environment).', type: string, required: true }
+      riskb:
+        description: 'JSON array of PR numbers of risk B waiting for approval (captain plan output)'
+        type: string
+        required: true
+      risk:
+        description: 'JSON { PR number: A|B } - risk from the plan; the check compares it with the risk recomputed over the PR head'
+        type: string
+        required: false
+        default: '{}'
+    secrets:
+      # the first one belongs to the workflows ENVIRONMENT (in a job with an environment the environment secret wins)
+      APPROVAL_HMAC_KEY: { required: false }
+      NOTIFY_BOT_TOKEN: { required: false }
+      EVENT_HMAC: { required: false }
+      NOTIFY_CHAT_ID: { required: false }
+    outputs:
+      result:
+        description: 'JSON with the field status (sent, empty, unsent, nokey) and prs'
+        value: ${{ jobs.request.outputs.result }}
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  request:
+    name: Approval request (notification)
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    environment: ${{ inputs.workflows-environment }}
+    # GitHub-hosted (NOT the control runner): a job with an environment and the HMAC key must not run on a shared server and it reads PR objects (read only).
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # GET of the workflows environment and its branch list
+      actions: read
+      # the pending status of the request on the PR head
+      statuses: write
+      pull-requests: read
+      # comments of the Reviewer (the verdict goes into the message)
+      issues: read
+    outputs:
+      result: ${{ steps.r.outputs.result }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never the PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Approval request
+        id: r
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+          PLAN_RISKB: ${{ inputs.riskb }}
+          PLAN_RISK: ${{ inputs.risk }}
+        with:
+          task: captain-b-approval
+          args: --request

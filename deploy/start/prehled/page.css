@@ -1,0 +1,22 @@
+/* deploy/start/prehled/page.css — what the signed-in overview adds to ui/app.css (published next to it as app.css). Colours and sizes only from brand/theme.css. */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.langs { display: flex; }
+::placeholder { color: var(--muted); opacity: 1; }
+@media (max-width: 480px) { .project .lead { flex-basis: 100%; } }
+.lang[aria-pressed="true"] { color: var(--text); font-weight: 600; }
+.nav[hidden] { display: none; }
+#screen-desk, .gate { max-width: 1080px; margin: 0 auto; }
+.gate { max-width: 560px; }
+.said { white-space: pre-line; }
+.say { margin: var(--space-3) 0; font-weight: 600; }
+.say.bad { color: var(--error); }
+.say.ok { color: var(--ok); }
+.ask-yes { margin: var(--space-3) 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--field-line); border-radius: var(--radius-control); background: var(--bg); }
+.ask-yes p { margin-top: 0; }
+.button[aria-disabled="true"] { color: var(--muted); background: transparent; border-color: var(--field-line); cursor: not-allowed; }
+.work { list-style: none; margin: 0; padding: 0; }
+.work li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-4); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.work a { display: inline-flex; align-items: center; flex: 1 1 180px; min-width: 0; min-height: var(--tap); }
+[tabindex="-1"]:focus { outline: none; }
+[tabindex="-1"]:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+@media (min-width: 720px) { .langs { margin-bottom: var(--space-3); } .langs .lang { margin: 0; } }

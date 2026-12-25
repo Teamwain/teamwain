@@ -1,0 +1,6 @@
+{
+  "name": "teamwain-wizard",
+  "private": true,
+  "type": "commonjs",
+  "description": "Static install wizard (no build, no dependencies). CommonJS only so that node can load js/*.js in tests; browsers load them as classic scripts."
+}

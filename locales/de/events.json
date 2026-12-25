@@ -1,0 +1,6 @@
+{
+  "summary.b": "Risiko B: {prs}",
+  "summary.wf": "#{n} ändert einen Workflow",
+  "summary.nf": "Neue Funktionen ({count}): {names}",
+  "summary.mr": "Mobile App: Version {version} für {platforms} bauen?"
+}

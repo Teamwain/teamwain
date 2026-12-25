@@ -1,0 +1,40 @@
+# T11b (#312): development material that is NOT part of the public snapshot (one pattern per line, `#` = comment).
+#   `dir/`  = the whole directory · `*` = anything but `/` · `**` = anything including `/` · otherwise the exact path.
+# The snapshot must still pass `npm ci && npm test` (publish-public --verify). A test that needs an excluded file is excluded here too.
+# Development notes and decisions
+docs/rozhodnuti/
+docs/plan.md
+docs/testy-parita*
+docs/inventura-vazeb.md
+docs/pokryti-importu.md
+# Upstream catch-up (a private workflow of the maintainers)
+docs/dorovnani.md
+UPSTREAM.md
+scripts/sync/**
+scripts/parity/**
+.github/workflows/teamwain-upstream-sync.yml
+# Rules of the development repo itself
+CLAUDE.md
+.claude/
+# T59 provider parity: its table and rule are in the two places above, the test is of the development repo only
+core/adapters/__tests__/provider-parity.test.mjs
+# Dependabot of the development repo (T88o2, #1075): it follows folders the snapshot does not have; customers get templates/dependabot.yml
+.github/dependabot.yml
+# Company website, not part of the product
+site/
+.github/workflows/deploy-site.yml
+# Administration of Teamwain, not part of the product (T98b, #974); its tests need admin/
+admin/
+.github/workflows/deploy-admin.yml
+scripts/admin/__tests__/admin-*.mjs
+# Payment server of Teamwain, not part of the product (T87e, #1063); its tests need billing/
+billing/
+scripts/billing/
+# Tests and made-up data of the building blocks that are not public (the blocks themselves: public-blocks.txt; T99a, #1030)
+core/blocks/__tests__/blocks-recipes.test.mjs
+core/blocks/__tests__/fake-idb.mjs
+core/blocks/__tests__/fake-pdf.mjs
+core/blocks/__tests__/fake-cad/
+core/blocks/__tests__/fixtures/cad/
+core/blocks/__tests__/python/cad_*.py
+core/setup/__tests__/blocks-profile.test.mjs

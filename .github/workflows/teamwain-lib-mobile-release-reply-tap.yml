@@ -1,0 +1,223 @@
+name: teamwain mobile release reply
+
+# Reusable workflow (workflow_call), T95c4 (#936). Not run on its own: the project template `mobile-release-reply-tap.yml` owns the triggers. The release of a version of the mobile app for a project WITHOUT a channel with buttons:
+# the request is an issue and a person answers "yes" or "no" there. Two kinds of runs:
+#   workflow_dispatch  request  a person asks for a version: the checks of `teamwain-lib-mobile-release-request.yml`, then an issue and a pending status `release-train/mobile-release` with HMAC marks
+#   issue_comment      check    is it a "yes" / "no" of a person who may approve, under a request of ours? ONLY READS, has no key and writes nothing: a comment of anybody else ends here
+#                      answer   reads the same again with the key and writes the final status, by the same code as a tap (`applyTap`). Who may approve: `trust.actors` with the role `approvers`, unchanged
+#                      tag      only after an approval written by this very run: creates the tag once (`checkApproved`, `createTag`). The ONLY job with `contents: write`; runs no code of the project or of a PR
+#                      watch    reads the checks of the build service and writes the results into the issue, then closes it
+# SECURITY: a comment is text of anybody. It reaches no `run:`, `with:` or `args:`; the scripts read the event file and ask the API again (author, kind of account, app, times, the whole text). An `issue_comment` run always takes the
+# workflow and the code from the default branch. No one-time code is written anywhere: the codes are derived with the approval key from the number and the whole text of the issue, so an issue that only looks like a request opens nothing.
+# Teamwain publishes nothing (the build service may upload the app to the testers or as a draft, by its own settings); no key of a store or of the build service exists here.
+
+on:
+  workflow_call:
+    inputs:
+      group-prefix: { description: 'Start of the names of the concurrency groups in this file; a taken-over project (T94j) passes `teamwain-`.', type: string, required: false, default: '' }
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the other GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch).', type: string, required: true }
+      workflows-environment: { description: 'Environment of the approval HMAC key (names.environment).', type: string, required: true }
+      notify-environment: { description: 'Environment of the notification secrets (names.notifyEnvironment); the job `watch` only.', type: string, required: true }
+    secrets:
+      # the first one belongs to the workflows ENVIRONMENT (in a job with an environment the environment secret wins)
+      APPROVAL_HMAC_KEY: { required: false }
+      NOTIFY_BOT_TOKEN: { required: false }
+      EVENT_HMAC: { required: false }
+      NOTIFY_CHAT_ID: { required: false }
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  request:
+    name: Ask for the approval in an issue
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    environment: ${{ inputs.workflows-environment }}
+    concurrency:
+      group: ${{ inputs.group-prefix }}mobile-release-request
+      cancel-in-progress: false
+    # GitHub-hosted: a job with the HMAC key must not run on a shared server
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 10
+    permissions:
+      # the settings, the version files, the tags and what is new
+      contents: read
+      # the tests of the commit
+      checks: read
+      # the pending status of the request
+      statuses: write
+      # the issue with the question
+      issues: write
+      # GET of the workflows environment and its branch list
+      actions: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # The wanted version is read by the script from the event file (free text of a person never reaches `run:` or `args:`).
+      - name: Check the version and send the request
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: mobile-release
+          args: --request
+
+  check:
+    name: Check who answered
+    # The issue and its author are facts of GitHub; everything is checked again by the script (under a closed request it reads only a "no" that came too late). A comment under any other issue starts nothing.
+    if: ${{ github.event_name == 'issue_comment' && github.event.action == 'created' && github.event.comment.user.type == 'User' && github.event.issue.user.login == 'github-actions[bot]' && contains(github.event.issue.body, '<!-- teamwain-mobile-release v1') && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 5
+    outputs:
+      proceed: ${{ steps.check.outputs.proceed }}
+    permissions:
+      contents: read
+      # the issue and its comments, read again
+      issues: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Read who answered what
+        id: check
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: mobile-release
+          args: --check
+
+  answer:
+    name: Write the answer
+    needs: check
+    if: ${{ github.event_name == 'issue_comment' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.check.result == 'success' && needs.check.outputs.proceed == 'true' }}
+    # Environment because of the HMAC key (default branch only); GitHub-hosted, the key must not reach a shared server.
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 10
+    outputs:
+      approved: ${{ steps.answer.outputs.approved }}
+    permissions:
+      contents: read
+      # the tests of the commit are checked again
+      checks: read
+      # GET of the workflows environment; the runs of the earlier answers
+      actions: read
+      # the final status of the request
+      statuses: write
+      # the comment with the reason when nothing will be built
+      issues: write
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Check the answer and write it
+        id: answer
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: mobile-release
+          args: --answer
+
+  tag:
+    name: Create the tag after the answer
+    needs: answer
+    if: ${{ github.event_name == 'issue_comment' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.answer.result == 'success' && needs.answer.outputs.approved == 'true' }}
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 10
+    concurrency:
+      group: ${{ inputs.group-prefix }}mobile-release-tag
+      cancel-in-progress: false
+    permissions:
+      # one POST of a new tag; the script has no update and no delete
+      contents: write
+      # the approval written by the job `answer`
+      statuses: read
+      # the result comes into the issue of the request
+      issues: write
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Check the approval and create the tag
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: mobile-release
+          args: --tag
+
+  watch:
+    name: Watch the build after the answer
+    needs: [answer, tag]
+    if: ${{ github.event_name == 'issue_comment' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.tag.result == 'success' }}
+    environment: ${{ inputs.notify-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    # above the longest `watchMinutes` (300)
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      # the result comes into the issue of the request
+      issues: write
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Read the checks of the build service
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: mobile-release
+          args: --watch

@@ -1,0 +1,217 @@
+name: Deploy wizard Worker
+
+# T28h (#476): deploys the Worker of the install wizard (worker/) and, with an own domain, the wizard page (deploy/start/, T61) from GitHub, so nobody needs a terminal. Manual only (Actions -> Deploy wizard Worker -> Run workflow).
+# Repository VARIABLES (not secret): WIZARD_ORIGIN, WIZARD_URL, WORKER_ORIGIN, GH_APP_ID, GH_APP_CLIENT_ID, GH_APP_SLUG, CLOUDFLARE_ACCOUNT_ID, optional KV_NAMESPACE_ID, WORKER_DOMAIN, HANDOVER (`on` = lending for "Hand over to the AI", default off), INVITES (`on` = only invited people, needs INVITES_D1_ID; default off). A variable of the environment `worker` wins over the repository one.
+# T24b (#566): the secrets live ONLY in the environment `worker` (deployment branch: main), never as repository secrets: a repository secret is readable by a workflow pushed on ANY branch.
+# Environment SECRETS (`worker`): CLOUDFLARE_API_TOKEN (template "Edit Cloudflare Workers"), GH_APP_PRIVATE_KEY (PEM as GitHub gives it), GH_APP_CLIENT_SECRET.
+# SESSION_KEY is generated here only when the Worker has none yet (rotate_session_key = true replaces it and signs everyone out).
+# Secrets reach a step only through its `env:` block, are never printed, and temporary key files live in $RUNNER_TEMP and are deleted by a trap and by the last step.
+on:
+  workflow_dispatch:
+    inputs:
+      rotate_session_key:
+        description: Replace SESSION_KEY with a new one (signs everyone out)
+        type: boolean
+        default: false
+      unpublished_reason:
+        description: Urgent fix only - why code that is not public yet is deployed (at least 10 characters)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  # Fails loudly when started from another branch (a skipped job would look green). No environment, no secret: nothing sensitive is reachable here.
+  guard:
+    if: ${{ github.ref != 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo "::error::deploy-worker runs only from main (this run: ${GITHUB_REF})"
+          exit 1
+
+  deploy:
+    # Second lock: the environment is not even evaluated (no secret is released) when the ref is not main.
+    if: ${{ github.ref == 'refs/heads/main' }}
+    environment: worker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+
+      # T88n (#1061): only the code of the public release is deployed. On the clean checkout, before anything is installed, filled or created; names of files only.
+      - name: Compare with the public release
+        env:
+          DEPLOY_COMMIT: ${{ github.sha }}
+          UNPUBLISHED_REASON: ${{ inputs.unpublished_reason }}
+        run: node scripts/wizard/public-check.mjs
+
+      # Tests of the Worker first: a red test = no deploy. wrangler is pinned (exact version) in worker/package.json; `--no-install` never downloads another one.
+      - name: Test the Worker
+        working-directory: worker
+        run: |
+          npm ci --ignore-scripts
+          npm test
+
+      - name: Check that the secrets exist
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          GH_APP_CLIENT_SECRET: ${{ secrets.GH_APP_CLIENT_SECRET }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          missing=""
+          for n in CLOUDFLARE_API_TOKEN GH_APP_PRIVATE_KEY GH_APP_CLIENT_SECRET CLOUDFLARE_ACCOUNT_ID; do
+            [ -n "${!n}" ] || missing="$missing $n"
+          done
+          if [ -n "$missing" ]; then echo "::error::Missing secret (environment worker) or variable:$missing"; exit 1; fi
+
+      # KV namespace of the sessions: the variable KV_NAMESPACE_ID, else a namespace of this Worker that already exists, else a new one. Only the id (not secret) is kept.
+      - name: KV namespace
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          KV_VAR: ${{ vars.KV_NAMESPACE_ID }}
+        run: |
+          set -euo pipefail
+          id="$KV_VAR"
+          created=no
+          if [ -z "$id" ]; then
+            id="$(npx --no-install wrangler kv namespace list | jq -r '[.[] | select(.title == "teamwain-wizard-SESSIONS")][0].id // empty')"
+          fi
+          if [ -z "$id" ]; then
+            npx --no-install wrangler kv namespace create SESSIONS > "$RUNNER_TEMP/kv-create.txt"
+            id="$(grep -oE '[0-9a-f]{32}' "$RUNNER_TEMP/kv-create.txt" | head -n 1)"
+            rm -f "$RUNNER_TEMP/kv-create.txt"
+            created=yes
+          fi
+          if ! printf '%s' "$id" | grep -qE '^[0-9a-f]{32}$'; then echo "::error::KV namespace id not found"; exit 1; fi
+          echo "KV_NAMESPACE_ID=$id" >> "$GITHUB_ENV"
+          echo "KV_CREATED=$created" >> "$GITHUB_ENV"
+
+      # Fills every SET_ placeholder from the variables; a missing variable stops here with its NAME (nothing is deployed).
+      - name: Fill wrangler.toml
+        env:
+          WIZARD_ORIGIN: ${{ vars.WIZARD_ORIGIN }}
+          WIZARD_URL: ${{ vars.WIZARD_URL }}
+          WORKER_ORIGIN: ${{ vars.WORKER_ORIGIN }}
+          GH_APP_ID: ${{ vars.GH_APP_ID }}
+          GH_APP_CLIENT_ID: ${{ vars.GH_APP_CLIENT_ID }}
+          GH_APP_SLUG: ${{ vars.GH_APP_SLUG }}
+          WORKER_DOMAIN: ${{ vars.WORKER_DOMAIN }}
+          HANDOVER: ${{ vars.HANDOVER }}
+          DESK: ${{ vars.DESK }}
+          INVITES: ${{ vars.INVITES }}
+          INVITES_D1_ID: ${{ vars.INVITES_D1_ID }}
+        run: node scripts/wizard/deploy-config.mjs worker/wrangler.toml
+
+      # T92n (#1042): the table of the invitations, before the code that asks it. The id must belong to the database of the invitations, never to another one.
+      - name: Database of the invitations
+        if: ${{ vars.INVITES == 'on' }}
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          INVITES_D1_ID: ${{ vars.INVITES_D1_ID }}
+        run: |
+          set -euo pipefail
+          npx --no-install wrangler d1 list --json | jq -se --arg id "$INVITES_D1_ID" 'any(.[][]; .uuid == $id and .name == "teamwain-invites")' > /dev/null \
+            || { echo "::error::INVITES_D1_ID is not the database teamwain-invites"; exit 1; }
+          npx --no-install wrangler d1 migrations apply INVITES_DB --remote
+
+      - name: Deploy
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no-install wrangler deploy
+
+      # Secrets of the Worker (after the first deploy: the Worker must exist). The GitHub key is PKCS#1, Web Crypto needs PKCS#8 (openssl converts it).
+      - name: Worker secrets
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          GH_APP_PRIVATE_KEY_PEM: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          GH_APP_CLIENT_SECRET: ${{ secrets.GH_APP_CLIENT_SECRET }}
+          ROTATE: ${{ inputs.rotate_session_key }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/app.pem" "$RUNNER_TEMP/app-pkcs8.pem" "$RUNNER_TEMP/worker-secrets.json"' EXIT
+          printf '%s\n' "$GH_APP_PRIVATE_KEY_PEM" > "$RUNNER_TEMP/app.pem"
+          openssl pkcs8 -topk8 -nocrypt -in "$RUNNER_TEMP/app.pem" -out "$RUNNER_TEMP/app-pkcs8.pem"
+          export GH_APP_PRIVATE_KEY="$(cat "$RUNNER_TEMP/app-pkcs8.pem")"
+          export SESSION_KEY=""
+          if [ "$ROTATE" = "true" ] || ! npx --no-install wrangler secret list | jq -e 'any(.[]; .name == "SESSION_KEY")' > /dev/null; then
+            SESSION_KEY="$(openssl rand -base64 32)"
+            echo "::add-mask::$SESSION_KEY"
+          fi
+          jq -n 'env | {GH_APP_PRIVATE_KEY, GH_APP_CLIENT_SECRET} + (if .SESSION_KEY != "" then {SESSION_KEY} else {} end)' > "$RUNNER_TEMP/worker-secrets.json"
+          npx --no-install wrangler secret bulk "$RUNNER_TEMP/worker-secrets.json" > /dev/null
+
+      # Without a Bearer the API answers 401; anything else = the Worker is not what we think (a few tries: the new version needs seconds to spread).
+      - name: Smoke test
+        env:
+          WORKER_ORIGIN: ${{ vars.WORKER_ORIGIN }}
+        run: |
+          code=000
+          for i in 1 2 3 4 5 6; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' "${WORKER_ORIGIN%/}/api/me" || true)"
+            [ "$code" = "401" ] && break
+            sleep 5
+          done
+          echo "GET /api/me without Bearer: $code"
+          [ "$code" = "401" ] || { echo "::error::Smoke test failed: expected 401, got $code"; exit 1; }
+
+      # T61: the wizard page on its own domain (assets only, no secret in it), deployed AFTER the backend answers. Only with an own domain of the Worker (WORKER_DOMAIN); without it the page stays on GitHub Pages.
+      - name: Deploy the wizard page
+        if: ${{ vars.WORKER_DOMAIN != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WIZARD_BACKEND_URL: ${{ vars.WORKER_ORIGIN }}
+        run: |
+          set -euo pipefail
+          node scripts/wizard/stage.mjs _site/start
+          node deploy/start/headers.mjs _site/start
+          cd worker
+          npx --no-install wrangler deploy -c ../deploy/start/wrangler.toml
+
+      # The page answers 200 and points at THIS backend (a few tries: the certificate of a new domain needs a moment).
+      - name: Smoke test of the wizard page
+        if: ${{ vars.WORKER_DOMAIN != '' }}
+        env:
+          WIZARD_URL: ${{ vars.WIZARD_URL }}
+          WORKER_ORIGIN: ${{ vars.WORKER_ORIGIN }}
+        run: |
+          got=""; page=000; want="${WORKER_ORIGIN%/}"
+          for i in $(seq 1 18); do
+            page="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$WIZARD_URL" || true)"
+            got="$(curl -sS --max-time 15 "${WIZARD_URL%/}/config.json" | jq -r '.backendUrl // empty' 2>/dev/null || true)"
+            [ "$page" = "200" ] && [ "$got" = "$want" ] && break
+            sleep 10
+          done
+          echo "GET wizard page: $page, backend in config.json: $got"
+          [ "$page" = "200" ] && [ "$got" = "$want" ] || { echo "::error::Smoke test of the wizard page failed"; exit 1; }
+
+      - name: Summary
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/app.pem" "$RUNNER_TEMP/app-pkcs8.pem" "$RUNNER_TEMP/worker-secrets.json" "$RUNNER_TEMP/kv-create.txt"
+          if [ "${KV_CREATED:-no}" = "yes" ]; then
+            echo "A new KV namespace was created. Save its id into the repository variable KV_NAMESPACE_ID: ${KV_NAMESPACE_ID}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Deploy of the wizard Worker finished: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,10 @@
+.gradle
+build
+local.properties
+.idea
+*.iml
+captures
+# Never commit a signing key: the release key lives only in a GitHub environment (see README).
+*.jks
+*.keystore
+keystore.properties

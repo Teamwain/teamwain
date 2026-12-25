@@ -1,0 +1,83 @@
+name: Captain - merge of ready PRs
+
+# Caller of the teamwain reusable workflow `teamwain-lib-captain.yml` (upstream release-captain.yml). Owns what a reusable workflow must not: the triggers, `run-name` and
+# `concurrency` (group `release-train`, the same group as the deploy window - rehearsals and live runs never overlap, a started run is not cancelled).
+# SWITCHED OFF until the repository variable RELEASE_TRAIN_ENABLED=true; a dry run from hand always works. Live only for `schedule`, or `workflow_dispatch` with dry_run=false.
+#
+# Crons: upstream values in UTC for the time zone Europe/Prague (window 11:30 / 19:30; Prague changes time, so two crons per window and the `guard` job lets through only the one
+# whose local time fell into the window). Hourly slots come from the server timer (source=timer), not from cron. Adjust the pairs for another time zone (project.timezone, windows.*).
+#
+# The batch gate (T2g3a): ONE `check:full` for the whole batch instead of one per PR. It is switched on by the repository variable CAPTAIN_BATCH=true (exact value; read by the plan inside the
+# reusable workflow, nothing to set here) and needs no extra secret or input: the same secrets by name, the same environments.
+# The new-function request (T34, Firebase deploy adapter only) is switched on the same way by the repository variable CAPTAIN_NEWFN_REQUEST=true.
+
+on:
+  # TIMER-CRON-BEGIN (dropped by `teamwain init` / `sync` when servers.releaseTimer.enabled is true: the server timer is then the only trigger; core/init/workflows.mjs)
+  schedule:
+    - cron: '30 9 * * *'
+    - cron: '30 10 * * *'
+    - cron: '30 17 * * *'
+    - cron: '30 18 * * *'
+  # TIMER-CRON-END
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 'manual = by hand (the window is not watched), timer = server timer (watches the window as cron, live only)'
+        type: choice
+        options: [manual, timer]
+        default: manual
+      dry_run:
+        description: 'true = only plan and summary (nothing is merged or labelled), default'
+        type: boolean
+        default: true
+      assume_ready:
+        description: 'true = take ALL open PRs, even without the label ready-to-ship (only with dry_run=true, a live run fails)'
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release-train
+  cancel-in-progress: false
+
+# source=<manual|timer|schedule> in the run name: the cron backup recognises by display_title that the window was already served by the timer.
+run-name: Captain (${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'dry-run' || 'live' }}, source=${{ github.event_name == 'workflow_dispatch' && inputs.source || github.event_name }})
+
+jobs:
+  captain:
+    # a called workflow may not ask for more than this job grants: the union of its jobs (as the job `after` of the upstream captain)
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+      statuses: write
+      checks: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-captain.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-light: '__RUNS_ON_LIGHT__'
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+      brake-label: '__BRAKE_LABEL__'
+      runs-on: '__RUNS_ON_CONTROL__'
+      gate-runs-on: '__RUNS_ON_GATE__'
+      workflows-environment: '__WORKFLOWS_ENVIRONMENT__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      window-workflow: __WINDOW_WORKFLOW__
+      ship-workflows: __SHIP_WORKFLOWS__
+      captain-workflow: __CAPTAIN_WORKFLOW__
+      source: ${{ github.event_name == 'workflow_dispatch' && inputs.source || 'manual' }}
+      dry-run: ${{ format('{0}', github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false') }}
+      assume-ready: ${{ format('{0}', github.event_name == 'workflow_dispatch' && inputs.assume_ready || 'false') }}
+      install-command: '__INSTALL_COMMAND__'
+      prepare-command: '__PREPARE_COMMAND__'
+      gate-node: '__GATE_NODE__'
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}
+      APPROVAL_HMAC_KEY: ${{ secrets.__APPROVAL_HMAC_SECRET__ }}
+      WORKFLOWS_TOKEN: ${{ secrets.__WORKFLOWS_TOKEN_SECRET__ }}
+      DOCS_VERIFY_TOKEN: ${{ secrets.__DOCS_VERIFY_TOKEN_SECRET__ }}

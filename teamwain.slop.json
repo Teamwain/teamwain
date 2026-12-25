@@ -1,0 +1,28 @@
+{
+  "forbiddenPaths": [
+    "docs/_runlog/**",
+    "docs/audit*/**",
+    "**/*-report.md",
+    "**/zapisnik*"
+  ],
+  "docGlobs": [
+    "**/*.md"
+  ],
+  "docExclude": [
+    "site/content/**",
+    ".teamwain/**",
+    "docs/vydani/**"
+  ],
+  "maxDocRatio": 1,
+  "minDocLines": 150,
+  "budgets": {
+    "docLinesTotal": {
+      "max": 6858,
+      "exclude": [
+        "templates/**",
+        "core/blocks/__tests__/fixtures/**",
+        ".teamwain/**"
+      ]
+    }
+  }
+}

@@ -1,0 +1,71 @@
+name: Deploy admin functions
+
+# Caller of the teamwain reusable workflow `teamwain-lib-deploy-admin-fn.yml` (upstream admin deploy workflow): the deploy of the SELECTED functions of the account with WIDE rights (`wideRights` in the runtime-account map of the project)
+# through Workload Identity Federation, as the ADMIN deployer (it has actAs on their runtime accounts; the window's deployer has not). Owns what a reusable workflow must not: the trigger (workflow_dispatch ONLY), the inputs,
+# `run-name` and `concurrency`.
+#
+# KEEP THE FILE NAME `deploy-admin-fn.yml` (any name starting with `deploy-`, and then the input `caller-workflow` below): the WIF provider of the project lets in only a `workflow_ref` that starts with `.github/workflows/deploy-`;
+# for a reusable workflow that claim is THIS caller file, and the real-run guard of `admin-deploy --run` checks the same file name. The admin deployer account must be bound to THIS file only (never to the whole repository).
+# A dry run is the default: the build, the login as the READER account, the plan against production, the selection of the steps and the read of the scheduler; nothing is deployed or written. A real run (dry_run=false) needs the approval
+# of the GitHub environment `__ADMIN_FN_APPROVAL_ENVIRONMENT__` - set its required reviewers in the repository settings (create the environment first: GitHub creates a missing one WITHOUT reviewers). An empty value = the workflow
+# refuses a real run (only the dry run works). The group `deploy` is shared with the functions and hosting deploys (one deploy at a time).
+
+on:
+  workflow_dispatch:
+    inputs:
+      functions:
+        description: 'changed = every wide-rights function the plan deploys; or function names separated by commas'
+        type: string
+        required: true
+        default: changed
+      dry_run:
+        description: 'true = only the plan and the steps (default), false = a real deploy after the approval of the environment'
+        type: boolean
+        required: true
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+run-name: Admin deploy (${{ inputs.dry_run && 'dry-run' || 'deploy' }}) functions=${{ inputs.functions }}
+
+jobs:
+  admin-fn:
+    # a called workflow may not ask for more than this job grants: the union of its jobs (guard: pull-requests read; approval; iam-preflight, deploy: id-token; records: contents / pull-requests / statuses write, checks read; notify: actions write)
+    permissions:
+      contents: write
+      id-token: write
+      pull-requests: write
+      statuses: write
+      checks: read
+      actions: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-deploy-admin-fn.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      runs-on-deploy: '__RUNS_ON_DEPLOY__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      approval-environment: '__ADMIN_FN_APPROVAL_ENVIRONMENT__'
+      caller-workflow: __ADMIN_FN_WORKFLOW__
+      project-id: __GCP_PROJECT_ID__
+      wif-provider: __WIF_PROVIDER__
+      admin-deployer-sa: __ADMIN_DEPLOYER_SA__
+      reader-sa: __READER_SA__
+      act-as-role: __ACT_AS_ROLE__
+      timezone: __TIMEZONE__
+      fingerprints-dir: __FINGERPRINTS_DIR__
+      dotenv-line: __DOTENV_LINE__
+      live-env-defaults: __LIVE_ENV_DEFAULTS__
+      install-command: '__INSTALL_COMMAND__'
+      build-command: '__BUILD_COMMAND__'
+      probe-workflow: '__PROBE_WORKFLOW__'
+      functions: ${{ inputs.functions }}
+      dry-run: ${{ format('{0}', inputs.dry_run) }}
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}

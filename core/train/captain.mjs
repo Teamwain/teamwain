@@ -1,0 +1,313 @@
+// Ported from <upstream> scripts/release/lib/captain.mjs @ 8e2a2651357968b9afe7009bccd2138089b9f61a (UPSTREAM.md)
+// Port generalisation: names of workflows / environment / secrets from `names` (names.mjs), default branch in texts from `defaultBranch`, `putMerge` from ./put-merge.mjs.
+// scripts/release/lib/captain.mjs — jednotlivé kroky kapitána nad jedním PR (GitHub API). Klient se vkládá (testy).
+
+import { ensureDocsSkip, squashSubject } from './train.mjs';
+import { masterDriftAllowed, testedMasterDrift } from '#core/merge/head-derivation.mjs';
+export { gateVerdict } from '#core/gate/gate-status.mjs';
+import { touchesWorkflows, planLocalMerge } from './workflows-path.mjs';
+import { scopeGate } from './touches-scope.mjs';
+import { putMerge } from './put-merge.mjs';
+import { staleVerdict } from './wf-priority.mjs';
+import { DEFAULT_TRAIN_NAMES, trainNames } from './names.mjs';
+import { emit } from '#core/protocol/tokens.mjs';
+import { DEFER_REASON, DEFER_SETUP_REASON, tokenNoWorkflows, isWorkflowsDenied, DEFER_MARK, DEFER_CONFLICT_MARK, DEFER_SETUP_MARK, DEFER_STALE_MARK, DEFER_LOCAL_CONFLICT_MARK, DEFER_REVIEW_SETUP_MARK, DEFER_REVIEW_SETUP_REASON, TOKEN_NO_WORKFLOWS, deferStep, deferPr } from './captain-defer.mjs';
+
+// Names only for the TEXT of comments (informational): invalid / missing `names` fall back to the defaults here; the decisions (checkEnvironment) fail closed elsewhere.
+const namesOf = (cfg) => { const r = trainNames(cfg); return r.ok ? r.names : DEFAULT_TRAIN_NAMES; };
+
+// POUCENI(#1265): pohnutý master schválení workflow PR neruší → `regate` (nová brána nad testovacím sloučením); propadá jen podle staleDecision.
+const regateResult = (v) => (v.action === 'regate' ? { ok: false, regate: true, reason: v.reason, master: v.master, testMerge: v.testMerge, tree: v.tree }
+  : v.action === 'block' ? { ok: false, reason: v.reason } : { ok: false, deferred: true, how: v.how, reason: v.reason });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const MARK_READY = 'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } } }';
+
+// SMYČKA-1 (#924): po pádu brány PR zpět do draftu (Recenzent B bere jen draft bez ship-blocked) + značka s hlavou, kterou kapitán posoudil.
+const CONVERT_DRAFT = 'mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { pullRequest { isDraft } } }';
+export const BLOCKED_MARK = '<!-- captain:blocked sha=';
+export const BOT_LOGIN = 'github-actions[bot]';
+const SHA_ONLY = /^[0-9a-f]{40}$/;
+
+/**
+ * PR zpět do draftu (GraphQL `convertPullRequestToDraft`). Sdílí kapitán (`blockPr`) a hlídač konfliktů (`markConflict`, #1004).
+ * @returns {Promise<boolean>} true = PR je (teď) draft; false = nejde (chybí node_id / graphql). Chyba GraphQL se propaguje.
+ */
+export async function convertToDraft(gh, pull) {
+  if (!pull) return false;
+  if (pull.draft) return true;
+  if (!pull.node_id || !gh?.graphql) return false;
+  await gh.graphql(CONVERT_DRAFT, { id: pull.node_id });
+  return true;
+}
+
+/**
+ * Štítek `ship-blocked`, sundání `ready-to-ship`, PR zpět do draftu a komentář s důvodem (podpis Claude Code).
+ * `sha` = hlava, kterou kapitán posoudil (brána / příprava); chybí-li, vezme se aktuální hlava PR. Po pushi jiné hlavy štítek sundá
+ * release-unblock-on-push.yml (`unblockOnPush`). Převod do draftu je best effort: selže-li (práva), PR zůstane ready a komentář to řekne.
+ */
+export async function blockPr(gh, cfg, n, reason, runUrl, { sha = null, lang } = {}) {
+  const names = namesOf(cfg);
+  await gh.call('POST', `/issues/${n}/labels`, { labels: [cfg.labels.blocked] });
+  await gh.raw('DELETE', `/issues/${n}/labels/${encodeURIComponent(cfg.labels.ready)}`);
+  let pull = null;
+  try { pull = await gh.call('GET', `/pulls/${n}`); } catch { /* bez PR = bez draftu a se značkou bez SHA */ }
+  const head = SHA_ONLY.test(sha ?? '') ? sha : (SHA_ONLY.test(pull?.head?.sha ?? '') ? pull.head.sha : '');
+  let draft = Boolean(pull?.draft);
+  if (pull && !pull.draft && pull.node_id && gh.graphql) {
+    try { draft = await convertToDraft(gh, pull); } catch (err) { console.log(`#${n}: převod do draftu selhal (${String(err?.message ?? err).slice(0, 160)})`); }
+  }
+  const next = draft
+    ? `PR je zpět v draftu. Oprav ho a pushni: po novém pushi workflow \`${names.unblockOnPush}\` štítek \`${cfg.labels.blocked}\` sundá a PR znovu zrecenzuje Recenzent (štítek \`${cfg.labels.ready}\` dá on, ne session).`
+    : `Převod PR do draftu se nepovedl — přepni ho do draftu ručně. Po novém pushi workflow \`${names.unblockOnPush}\` štítek \`${cfg.labels.blocked}\` sundá a PR znovu zrecenzuje Recenzent.`;
+  const mark = head ? `${BLOCKED_MARK}${head} -->\n` : '';
+  const body = `${mark}${emit('text.captain.blocked', lang)}\n\n${emit('text.captain.reasonLabel', lang)} ${reason}\n\n${runUrl ? `${emit('text.captain.runLabel', lang)} ${runUrl}\n\n` : ''}${next}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_`;
+  await gh.call('POST', `/issues/${n}/comments`, { body });
+}
+
+/**
+ * SMYČKA-1 (#924): workflow „unblock on push“ (`pull_request` synchronize, jen API, žádný kód z PR).
+ * Sundá `ship-blocked` JEN když: PR je z tohoto repa, nemá `needs-human`, štítek naposledy přidal `github-actions[bot]`,
+ * poslední komentář kapitána o zablokování (od bota, se značkou) nese SHA a aktuální hlava je jiná. Nic jiného nemění.
+ * @returns {{ removed: boolean, reason: string }}
+ */
+export async function unblockOnPush(gh, cfg, n, { needsHuman = 'needs-human' } = {}) {
+  const no = (reason) => ({ removed: false, reason });
+  const pull = await gh.call('GET', `/pulls/${n}`);
+  if (pull.state !== 'open') return no('PR není otevřené');
+  if (pull.head?.repo?.full_name !== gh.repo) return no('PR z forku');
+  const labels = (pull.labels ?? []).map((l) => l.name);
+  if (!labels.includes(cfg.labels.blocked)) return no(`PR nemá ${cfg.labels.blocked}`);
+  if (labels.includes(needsHuman)) return no(`PR má ${needsHuman} — rozhoduje člověk`);
+  const events = await gh.paginate(`/issues/${n}/events`);
+  const lastLabeled = events.filter((e) => e.event === 'labeled' && e.label?.name === cfg.labels.blocked).at(-1);
+  if (lastLabeled?.actor?.login !== BOT_LOGIN) return no(`${cfg.labels.blocked} nedal kapitán (${lastLabeled?.actor?.login ?? 'neznámo'})`);
+  const comments = await gh.paginate(`/issues/${n}/comments`);
+  const mine = comments.filter((c) => c.user?.login === BOT_LOGIN && String(c.body ?? '').startsWith(BLOCKED_MARK)).at(-1);
+  const blockedSha = mine ? String(mine.body).slice(BLOCKED_MARK.length, BLOCKED_MARK.length + 40) : '';
+  if (!SHA_ONLY.test(blockedSha)) return no('chybí značka kapitána s posouzenou hlavou (starší zablokování) — sundá člověk');
+  if (Date.parse(mine.created_at) < Date.parse(lastLabeled.created_at) - 60_000) return no('značka kapitána je starší než štítek — sundá člověk');
+  if (pull.head.sha === blockedSha) return no(`hlava ${blockedSha.slice(0, 8)} je pořád ta zablokovaná`);
+  const r = await gh.raw('DELETE', `/issues/${n}/labels/${encodeURIComponent(cfg.labels.blocked)}`);
+  if (r.status !== 200 && r.status !== 404) return no(`sundání štítku selhalo (HTTP ${r.status})`);
+  return { removed: true, reason: `nová hlava ${pull.head.sha.slice(0, 8)} ≠ zablokovaná ${blockedSha.slice(0, 8)}` };
+}
+
+export { DEFER_MARK, DEFER_REASON, DEFER_SETUP_REASON, tokenNoWorkflows, TOKEN_NO_WORKFLOWS, isWorkflowsDenied, DEFER_CONFLICT_MARK, DEFER_SETUP_MARK, DEFER_STALE_MARK, DEFER_LOCAL_CONFLICT_MARK, DEFER_REVIEW_SETUP_MARK, DEFER_REVIEW_SETUP_REASON, deferStep, deferPr };
+
+// PR-CONFLICT-1b: komentář o automatickém vyřešení konfliktu — jeden na commit (značka nese SHA, další běh ho nepíše znovu).
+export const RESOLVED_MARK = '<!-- captain:auto-resolved';
+const STRATEGY_LABEL = {
+  master: 'verze z masteru (PR ho nemá měnit)',
+  union: 'řádky obou stran (master → PR)',
+  generated: 'vygenerované bloky a bannery z masteru + přegenerováno',
+};
+
+/** Text komentáře o automatickém vyřešení (exportovaný kvůli testům a ukázce v docs). */
+export function resolvedCommentBody({ sha, files, runUrl }) {
+  const rows = files.map((f) => `- \`${f.path}\` — ${STRATEGY_LABEL[f.strategy] ?? f.strategy}`).join('\n');
+  return `${RESOLVED_MARK} ${sha} -->\n🤝 Kapitán sloučení vyřešil konflikt s masterem automaticky — jen ve vygenerovaných souborech (allowlist konfliktů, \`core/merge/conflict-allowlist.mjs\` / config projektu):\n\n${rows}\n\nCommit \`${sha.slice(0, 8)}\` je ve větvi PR. Výsledek pak prošel stejnou bránou \`check:full\` jako každé jiné PR; konflikt v kódu by kapitán neřešil (ship-blocked).\n\n${runUrl ? `Běh: ${runUrl}\n\n` : ''}---\n_Generated by [Claude Code](https://claude.ai/code)_`;
+}
+
+export async function commentResolved(gh, n, { sha, files, runUrl }) {
+  const comments = await gh.paginate(`/issues/${n}/comments`);
+  if (comments.some((c) => String(c.body ?? '').includes(`${RESOLVED_MARK} ${sha}`))) return { commented: false };
+  await gh.call('POST', `/issues/${n}/comments`, { body: resolvedCommentBody({ sha, files, runUrl }) });
+  return { commented: true };
+}
+
+/** 422 z update-branch kvůli konfliktu s masterem (GitHub: „merge conflict between base and head“). */
+export const isMergeConflict = (r) => r.status === 422 && /conflict/i.test(String(r.data?.message ?? ''));
+
+/**
+ * Společný začátek přípravy (sériové i dávkové): PR je otevřené, z tohoto repa, má štítek ready-to-ship; draft → ready; [docs-skip] v titulku.
+ * @returns { ok: true, pull, title } | { ok: false, reason, quiet? }
+ */
+export async function readyPr(gh, cfg, n, { verifiedSha, runUrl = '' } = {}) {
+  const pull = await gh.call('GET', `/pulls/${n}`);
+  if (pull.state !== 'open') return { ok: false, reason: `PR už není otevřené (${pull.merged ? 'sloučeno' : 'zavřeno'})`, quiet: true };
+  if (pull.head.repo?.full_name !== gh.repo) return { ok: false, reason: 'PR z forku' };
+  if (!pull.labels.some((l) => l.name === cfg.labels.ready)) return { ok: false, reason: `štítek ${cfg.labels.ready} byl mezitím sundán`, quiet: true };
+
+  // SHIP-SHA-1 (re-review N2): hlava musí být ověřená PŘED jakýmkoli zápisem (draft → ready, titulek); jiná hlava = reviewChanged bez zápisu.
+  if (verifiedSha !== undefined && pull.head.sha !== verifiedSha) return { ok: false, reviewChanged: true, sha: pull.head.sha, title: pull.title, reason: `hlavička PR se změnila po ověření review (${String(verifiedSha).slice(0, 8)} → ${pull.head.sha.slice(0, 8)})` };
+
+  // TOVÁRNA T1 (#938): diff ⊆ touches zadání — jedno místo pro sériovou (preparePr) i dávkovou cestu (batch-prepare); PŘED prvním zápisem.
+  // scopeGate nikdy nehází; `report` jen komentuje, `block` vrací důvod a volající dá blockPr. `unknown` neblokuje nikdy.
+  const scope = await scopeGate(gh, cfg, n, pull, { runUrl });
+  console.log(`#${n}: ${scope.line}`);
+  if (scope.block) return { ok: false, reason: scope.reason, scope: scope.result };
+
+  if (pull.draft) await gh.graphql(MARK_READY, { id: pull.node_id });
+
+  const commits = (await gh.paginate(`/pulls/${n}/commits`)).map((c) => c.commit.message.split('\n')[0]);
+  const skip = ensureDocsSkip(pull.title, commits);
+  if (skip.problem) return { ok: false, reason: skip.problem };
+  if (skip.changed) await gh.call('PATCH', `/pulls/${n}`, { title: skip.title });
+  return { ok: true, pull, title: skip.changed ? skip.title : pull.title };
+}
+
+const SHA_RE = /^[0-9a-f]{40}$/;
+
+/**
+ * Je `sha` merge commit z `parent` (první rodič) a z předka masteru (druhý rodič)? Přesně to vyrábí `update-branch` i kapitán při vyřešení konfliktu.
+ * Compare `base...druhý rodič`: stav `behind` / `identical` = rodič je předkem (nebo hrotem) masteru.
+ * @returns { ok: true, master } | { ok: false, reason }
+ */
+export async function isMasterMergeOf(gh, base, sha, parent) {
+  const c = await gh.call('GET', `/commits/${sha}`);
+  const parents = (c?.parents ?? []).map((p) => p.sha);
+  if (parents.length !== 2 || parents[0] !== parent) return { ok: false, reason: 'nemá rodiče [ověřená hlava, master] (někdo pushnul po aktualizaci)' };
+  const cmp = await gh.call('GET', `/compare/${base}...${parents[1]}`);
+  if (!['behind', 'identical'].includes(cmp?.status)) return { ok: false, reason: `druhý rodič ${parents[1].slice(0, 8)} není předek masteru` };
+  return { ok: true, master: parents[1] };
+}
+
+/**
+ * Příprava PR na bránu: ready z draftu, [docs-skip] v titulku, aktuální s masterem (update-branch na straně GitHubu).
+ * `resolveConflict(pull)` (PR-CONFLICT-1b, lib/conflict-resolve.mjs): při 422 „merge conflict“ zkusí konflikt vyřešit lokálně,
+ * když leží jen v allowlistu. Bez něj (nebo když nejde) konflikt = ship-blocked jako dřív.
+ * `verifyMergeTree({ v, m, e, ref })` (SHIP-SHA-1, re-review N1): po update-branch bez konfliktu ověří, že strom nové hlavy `e` je přesně čisté sloučení `v` + `m`
+ * (git, klon bez checkoutu); výjimka (síť) = PR se jen přeskočí. Chybí-li, PR se po update-branch nepřipraví.
+ * `verifiedSha` (SHIP-SHA-1, POVINNÉ): hlava, kterou ověřil job `verify`; chybí-li, PR se nepřipraví; jiná hlava při přípravě nebo po
+ * update-branch = `reviewChanged` (štítek dolů, nové review).
+ * `checkLocalMerge({ head, master, ref })` (CAPTAIN-STALE-WF-1, lib/workflows-path.mjs › planLocalMerge): PR workflow samo nemění a master ho
+ * přináší → BEZ update-branch; hlava zůstává, výsledek nese `mergeMaster` (přesné SHA masteru, které brána sloučí lokálně a `finish` ověří).
+ * @returns { ok: true, sha, title, resolved?, mergeMaster? } | { ok: false, reason, quiet?, deferred?, how?, files?, reviewChanged? }
+ */
+export async function preparePr(gh, cfg, n, { waitMs = 90_000, pollMs = 3000, sleepFn = sleep, resolveConflict = null, workflowsAllowed = false, verifiedSha = null, verifyMergeTree = null, checkLocalMerge = null, names = namesOf(cfg) } = {}) {
+  // SHIP-SHA-1: bez ověřené hlavy z jobu `verify` se nic nepřipravuje (fail closed, #625 bod 1) — a to PŘED jakýmkoli zápisem do PR.
+  if (!SHA_RE.test(verifiedSha ?? '')) return { ok: false, quiet: true, reason: 'nezpracováno (běh skončil dřív): chybí ověřená hlava z jobu verify (SHIP-SHA-1, fail closed)' };
+  const ready = await readyPr(gh, cfg, n, { verifiedSha });
+  if (!ready.ok) return ready;
+  // Hlavu ověřil job `verify` (readyPr ji porovnal před prvním zápisem); push mezi ověřením a přípravou by jinak prošel bránou i sloučením bez review.
+  if (ready.pull.head.sha !== verifiedSha) return { ok: false, reviewChanged: true, sha: ready.pull.head.sha, reason: `hlavička PR se změnila po ověření review (${verifiedSha.slice(0, 8)} → ${ready.pull.head.sha.slice(0, 8)})` };
+  let pull = ready.pull;
+  const skip = { changed: ready.title !== pull.title, title: ready.title };
+
+  // Aktuální s masterem: rebase → na straně GitHubu jako update-branch (merge masteru do větve); squash merge výsledek stejně sloučí do jednoho commitu.
+  const cmp = await gh.call('GET', `/compare/${pull.base.ref}...${pull.head.sha}`);
+  let resolved = null;
+  let expectedHead = pull.head.sha;
+  let mergeMaster = null;
+  if (cmp.behind_by > 0 && !workflowsAllowed) {
+    const lm = await planLocalMerge(gh, n, pull, { checkLocalMerge });
+    if (lm.mode === 'skip') return { ok: false, quiet: true, reason: lm.reason };
+    if (lm.mode === 'defer') return { ok: false, deferred: true, how: 'local-merge-conflict', reason: lm.reason, files: lm.files };
+    if (lm.mode === 'local-merge') mergeMaster = lm.master;
+  }
+  if (cmp.behind_by > 0 && !mergeMaster) {
+    const oldSha = pull.head.sha;
+    const r = await gh.raw('PUT', `/pulls/${n}/update-branch`, { expected_head_sha: oldSha });
+    // CAPTAIN-WF-1: s tokenem cesty „workflow“ by 403 znamenalo, že token právo Workflows nemá — odložit s postupem pro vlastníka.
+    if (isWorkflowsDenied(r) && workflowsAllowed) return { ok: false, deferred: true, how: 'workflows-setup', reason: DEFER_SETUP_REASON, detail: tokenNoWorkflows(names) };
+    if (isWorkflowsDenied(r)) return { ok: false, deferred: true, how: 'workflows', reason: DEFER_REASON };
+    let expectSha = null;
+    if (isMergeConflict(r) && resolveConflict) {
+      const c = await resolveConflict(pull);
+      if (c.deferred) return { ok: false, deferred: true, how: c.how, reason: c.reason, files: c.files, detail: c.detail };
+      if (!c.ok) return { ok: false, reason: `konflikt s masterem — ${c.reason}`, files: c.files };
+      resolved = { sha: c.sha, files: c.files };
+      expectSha = c.sha;
+    } else if (r.status !== 202) {
+      return { ok: false, reason: `větev nejde aktualizovat podle masteru (HTTP ${r.status}: ${JSON.stringify(r.data)?.slice(0, 200)}) — konflikt` };
+    }
+    // update-branch i push jsou z pohledu API asynchronní: čeká se, až se hlavička PR změní.
+    const t0 = Date.now();
+    while (pull.head.sha === oldSha && Date.now() - t0 < waitMs) {
+      await sleepFn(pollMs);
+      pull = await gh.call('GET', `/pulls/${n}`);
+    }
+    if (pull.head.sha === oldSha) return { ok: false, reason: `${expectSha ? 'push vyřešeného konfliktu' : 'update-branch'} se do ${Math.round(waitMs / 1000)} s neprojevil` };
+    if (expectSha && pull.head.sha !== expectSha) return { ok: false, reason: `po vyřešení konfliktu je v PR jiná hlavička (${pull.head.sha.slice(0, 8)}, čekáno ${expectSha.slice(0, 8)})` };
+    // SHIP-SHA-1 (#625 bod 2): nová hlava musí být přesně merge commit, který vyrobil update-branch / kapitán — rodiče [ověřená hlava, předek masteru].
+    // Push hned po něm by jinak prošel bránou i sloučením (smyčky výš hlavu jen znovu načítají).
+    const own = await isMasterMergeOf(gh, pull.base.ref, pull.head.sha, oldSha);
+    expectedHead = pull.head.sha;
+    if (own.ok && !expectSha) {
+      // Re-review N1: rodiče nestačí — session může hned po update-branch pushnout vlastní commit se STEJNÝMI rodiči a libovolným stromem.
+      // Bez konfliktu musí být strom nové hlavy PŘESNĚ strom čistého sloučení [ověřená hlava + master]; při vyřešeném konfliktu platí `expectSha` (push kapitána).
+      if (typeof verifyMergeTree !== 'function') return { ok: false, quiet: true, reason: 'nezpracováno (běh skončil dřív): strom merge commitu po aktualizaci nejde ověřit (chybí kontrola, SHIP-SHA-1)' };
+      let t;
+      try { t = await verifyMergeTree({ v: oldSha, m: own.master, e: pull.head.sha, ref: pull.head.ref }); } catch (err) {
+        return { ok: false, quiet: true, reason: `nezpracováno (běh skončil dřív): strom merge commitu po aktualizaci nejde ověřit (${String(err?.message ?? err).slice(0, 120)})` };
+      }
+      if (!t.ok) return { ok: false, reviewChanged: true, sha: pull.head.sha, reason: `hlavička po aktualizaci podle masteru (${pull.head.sha.slice(0, 8)}) má jiný strom než čisté sloučení: ${t.reason}` };
+    }
+    if (!own.ok) return { ok: false, reviewChanged: true, sha: pull.head.sha, reason: `hlavička po aktualizaci podle masteru (${pull.head.sha.slice(0, 8)}) není merge commit z ověřené hlavy ${oldSha.slice(0, 8)}: ${own.reason}` };
+  }
+  // mergeable se na GitHubu dopočítává asynchronně
+  for (let i = 0; i < 10; i += 1) {
+    pull = await gh.call('GET', `/pulls/${n}`);
+    if (pull.mergeable !== null) break;
+    await sleepFn(pollMs);
+  }
+  if (pull.mergeable === false || pull.mergeable_state === 'dirty') return { ok: false, reason: 'konflikt s masterem — vyřeší autor větve' };
+  // Hlava, kterou předáváme bráně a sloučení, je přesně ta ověřená (nebo merge commit kapitána z ní); smyčky výš ji znovu načítaly.
+  if (pull.head.sha !== expectedHead) return { ok: false, reviewChanged: true, sha: pull.head.sha, reason: `hlavička PR se změnila během přípravy (${expectedHead.slice(0, 8)} → ${pull.head.sha.slice(0, 8)})` };
+  return { ok: true, sha: pull.head.sha, title: skip.changed ? skip.title : pull.title, ...(resolved ? { resolved } : {}), ...(mergeMaster ? { mergeMaster } : {}) };
+}
+
+/**
+ * Sloučení po zelené bráně: hlavička PR se nesmí změnit od brány (jinak by se sloučilo něco, co brána neviděla).
+ * `requireUpToDate` (CAPTAIN-WF-1, cesta „workflow“; platí jen pro PR, které samo mění workflow): mezi bránou a sloučením leží čekání
+ * na schválení — pohnul-li se mezitím master o cokoli mimo allowlist (conflict-allowlist.mjs), nesloučí se nic a PR se odloží
+ * (brána viděla jiný strom, než by vznikl).
+ * 403 „without `workflows` permission“ = odloženo s postupem (token bez práva workflows), ne ship-blocked.
+ * `testedMaster` (CAPTAIN-STALE-WF-1): brána testovala lokální sloučení hlavy s tímto SHA masteru (výstup prepare); `gateMaster` = SHA, které
+ * brána ohlásila. Nesedí-li spolu, nebo je master teď jinde, nesloučí se nic (quiet → další běh): jinak by se sloučil netestovaný strom.
+ * `regatesLeft` (#1265, jen workflow „ship workflows“): místo odložení / quiet při pohybu masteru `{ regate: true, master, testMerge, tree }` (lib/wf-priority.mjs).
+ * `requireCurrentMaster` (#1265, captain-finish): bez `testedMaster` sloučí jen hlavu obsahující aktuální master (± allowlist), jinak quiet. Dávka má vlastní kontrolu stromu.
+ * `allowlist` (port): conflict allowlist of the project (`core/merge/conflict-allowlist.mjs` rules); without it NO path may move the base unnoticed (core default is empty = fail closed).
+ * `vetoCheck({ n, sha })` (VETO-B2-5): volá se po kontrole hlavy a `testedMaster`, těsně před `PUT`; `block` → ship-blocked, jinak / výjimka → quiet.
+ * @returns { ok: true, commit } | { ok: false, reason, deferred?, how?, detail?, quiet?, regate? }
+ */
+export async function mergePr(gh, n, gatedSha, { requireUpToDate = false, workflowsAllowed = false, testedMaster = null, gateMaster = null, vetoCheck = null, regatesLeft = null, requireCurrentMaster = false, names = DEFAULT_TRAIN_NAMES, allowlist, defaultBranch } = {}) {
+  const pull = await gh.call('GET', `/pulls/${n}`);
+  if (pull.state !== 'open') return { ok: false, reason: 'PR už není otevřené', quiet: true };
+  // T2c2b2 (port fix): the CLI passes the project's default branch; a PR whose base is another branch is never squash-merged by the captain.
+  if (defaultBranch !== undefined && pull.base?.ref !== defaultBranch) return { ok: false, quiet: true, reason: `nesloučeno: základ PR (${pull.base?.ref ?? '?'}) není výchozí větev ${defaultBranch}` };
+  if (pull.head.sha !== gatedSha) return { ok: false, reason: `hlavička PR se změnila po bráně (${gatedSha.slice(0, 8)} → ${pull.head.sha.slice(0, 8)})` };
+  if (testedMaster !== null) {
+    if (!SHA_RE.test(testedMaster) || gateMaster !== testedMaster) return { ok: false, quiet: true, reason: `nesloučeno: brána neohlásila lokální sloučení s masterem ${String(testedMaster).slice(0, 8)} (ohlásila ${String(gateMaster || '—').slice(0, 8)}) — PR půjde znovu v dalším běhu` };
+    const now = (await gh.call('GET', `/git/ref/heads/${pull.base.ref}`))?.object?.sha;
+    if (now !== testedMaster) {
+      const drift = await testedMasterDrift(gh, n, testedMaster, now, allowlist);
+      if (!drift.ok && regatesLeft !== null) return regateResult(await staleVerdict(gh, { n, gatedSha, base: pull.base.ref, since: testedMaster, regatesLeft }));
+      if (!drift.ok) return { ok: false, quiet: true, reason: `nesloučeno: master se od brány pohnul (${testedMaster.slice(0, 8)} → ${String(now ?? '?').slice(0, 8)}: ${drift.reason}) — PR půjde znovu v dalším běhu` };
+      console.log(`#${n}: master se od brány pohnul jen o povolené cesty (${testedMaster.slice(0, 8)} → ${now.slice(0, 8)}) — brána platí odvozeně`);
+    }
+  }
+  // Na schválení se čeká jen tam, kde PR samo mění workflow; PR, kterému workflow jen přinesl master, se sloučí jako každé jiné (#611).
+  // Master se smí pohnout o cesty z allowlistu (přegenerované docs, otisky): sloučený strom se od otestovaného liší jen v nich (#610).
+  // #1265: s `testedMaster` brána testovala sloučení s masterem (přebrana) — kontrolu pohybu masteru už udělal blok výš.
+  if (requireUpToDate && testedMaster === null && touchesWorkflows((await gh.paginate(`/pulls/${n}/files`)).map((f) => f.filename))) {
+    const cmp = await gh.call('GET', `/compare/${pull.base.ref}...${gatedSha}`);
+    if (cmp.behind_by > 0) {
+      const drift = await masterDriftAllowed(gh, pull.base.ref, gatedSha, allowlist);
+      if (!drift.ok && regatesLeft !== null) return regateResult(await staleVerdict(gh, { n, gatedSha, base: pull.base.ref, regatesLeft }));
+      if (!drift.ok) return { ok: false, deferred: true, how: 'workflows-stale', reason: `odloženo (workflow; master se během čekání na schválení pohnul o ${cmp.behind_by} commit(ů): ${drift.reason})` };
+    }
+  }
+  // POUCENI(#1265): souběh vlaku (kapitán, okno, workflow PR mají různé skupiny) → bez `testedMaster` se slučuje jen hlava, která obsahuje aktuální master.
+  // Squash nad novějším masterem = netestovaný strom bez alarmu; chyba API = odklad (fail closed). Okno sekund mezi GET a PUT zachytí Hlídač masteru.
+  if (requireCurrentMaster && testedMaster === null) {
+    let cmp;
+    try { cmp = await gh.call('GET', `/compare/${pull.base.ref}...${gatedSha}`); } catch (err) { cmp = { error: String(err?.message ?? err).slice(0, 120) }; }
+    const drift = Number.isInteger(cmp?.behind_by) && cmp.behind_by > 0 ? await masterDriftAllowed(gh, pull.base.ref, gatedSha, allowlist).catch((err) => ({ ok: false, reason: String(err?.message ?? err).slice(0, 120) })) : null;
+    if (!Number.isInteger(cmp?.behind_by) || (drift && !drift.ok)) return { ok: false, quiet: true, reason: `nesloučeno: master se pohnul po bráně — zkusí další běh (${cmp?.error ?? (drift ? `pozadu o ${cmp.behind_by}: ${drift.reason}` : 'compare bez behind_by')})` };
+  }
+  // VETO-B2-5 (#1010): poslední pojistka před sloučením — vložená kontrola veta (lib/b-veto-merge.mjs › vetoStillOpen); bez ní = beze změny.
+  if (vetoCheck) {
+    let v;
+    try { v = await vetoCheck({ n, sha: gatedSha }); } catch (err) { v = { ok: false, quiet: true, reason: `kontrola veta selhala (${String(err?.message ?? err).slice(0, 120)})` }; }
+    if (!v?.ok) return v?.block === true ? { ok: false, reason: `veto: ${v.reason}` } : { ok: false, quiet: true, reason: `veto: ${v?.reason ?? 'kontrola veta bez odpovědi'}` };
+  }
+  const r = await putMerge(gh, n, gatedSha, { sha: gatedSha, merge_method: 'squash', commit_title: squashSubject(pull.title, n), commit_message: '' });
+  if (isWorkflowsDenied(r)) return { ok: false, deferred: true, how: 'workflows-setup', reason: DEFER_SETUP_REASON, detail: workflowsAllowed ? tokenNoWorkflows(names) : 'PR mění workflow a token běhu (github.token) právo workflows nemá' };
+  if (r.status !== 200) return { ok: false, reason: `GitHub odmítl sloučení (HTTP ${r.status}: ${r.data?.message ?? ''})` };
+  // Větev po sloučení pryč (jako `--delete-branch` v merge-pr.sh); chyba tu nevadí.
+  if (pull.head.repo?.full_name === gh.repo) await gh.raw('DELETE', `/git/refs/heads/${pull.head.ref.split('/').map(encodeURIComponent).join('/')}`);
+  // Recenze #1118 bod 5: `pull` (načtené před sloučením) pro štítky zadání — nové GET po sloučení může ještě vrátit merged:false.
+  return { ok: true, commit: r.data.sha, pull };
+}

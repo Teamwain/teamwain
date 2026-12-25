@@ -1,0 +1,53 @@
+name: Mobile app - answer to a release
+
+# Caller of the teamwain reusable workflow `teamwain-lib-mobile-release-tap.yml` (T95c2, #924). Installed only with `mobile.release.enabled: true`. Started by the approval webhook of the project through `workflow_dispatch` from
+# the default branch after a tap (`mra:` = approve, `mrr:` = reject); by hand it does nothing without the one-time code of the button. After an approval: one new tag, then the state of Android and iPhone.
+# `nonce` is declared only so the webhook may send it: it is NOT passed on (the scripts read it from the event file, never from `env:` / `with:`). `r=<run>` in the run name: a second tap on the same request is recognised by it
+# (the nonce must never be in the name). Keep the job id `mobile_release`: the release leaves out its own checks by it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Tap: approve or reject'
+        type: choice
+        options: [approve, reject]
+        required: true
+      sha:
+        description: 'Commit of the request (40 hex)'
+        type: string
+        required: true
+      run:
+        description: 'Number of the run that sent the request (from the status description)'
+        type: string
+        required: true
+      nonce:
+        description: 'One-time code of the button (22 characters)'
+        type: string
+        required: true
+
+permissions: {}
+
+run-name: Answer to a release (${{ inputs.action }}) r=${{ inputs.run }} sha=${{ inputs.sha }}
+
+jobs:
+  mobile_release:
+    # a called workflow may not ask for more than this job grants: the union of its jobs (tap: actions read, checks read, issues read, statuses write; tag: contents write; watch: read only)
+    permissions:
+      contents: write
+      checks: read
+      actions: read
+      issues: read
+      statuses: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-mobile-release-tap.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+      workflows-environment: '__WORKFLOWS_ENVIRONMENT__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}
+      APPROVAL_HMAC_KEY: ${{ secrets.__APPROVAL_HMAC_SECRET__ }}

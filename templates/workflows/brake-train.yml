@@ -1,0 +1,41 @@
+name: Platform brake - train
+
+# Caller of the teamwain reusable workflow `teamwain-lib-brake-train.yml` (upstream brake-train.yml): the platform STOP (level 2) stops the release train too. Started ONLY by the brake target `train`
+# of the project through `workflow_dispatch` from the default branch; `stop` opens (or keeps) ONE issue with the brake label, `resume` closes the open ones. The guard of the captain and the window
+# returns go=false while such an issue is open. If the dispatch fails, the owner opens / closes the issue by hand.
+# The label and the concurrency group are ONE value from the project data (`labels.platformBrake`, as upstream `platform-brake`); the guard of the captain reads the same label.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'stop = pull the train brake (open the brake issue), resume = release it (close the issue)'
+        type: choice
+        options: [stop, resume]
+        required: true
+      episode:
+        description: 'Id of the brake episode, only for the issue text'
+        type: string
+        required: false
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: __BRAKE_LABEL__
+  cancel-in-progress: false
+
+run-name: Platform brake - train (${{ inputs.action }})
+
+jobs:
+  brake:
+    # a called workflow may not ask for more than this job grants
+    permissions:
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-brake-train.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+      brake-label: '__BRAKE_LABEL__'
+      action: ${{ inputs.action }}
+      episode: ${{ inputs.episode }}

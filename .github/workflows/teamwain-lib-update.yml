@@ -1,0 +1,159 @@
+name: teamwain update
+
+# Reusable workflow (workflow_call), T12c (#267): the weekly "is there a newer teamwain?" check of a project (scripts/workflows/update.mjs). Called from templates/workflows/update.yml, which owns the triggers.
+# WHY an issue by default: the workflow token (GITHUB_TOKEN) may NOT change files in `.github/workflows/` (GitHub refuses it, and no permission can lift that), so a PR that moves the pins cannot be made without
+# an extra credential. Default (no extra secret, works for a beginner): ONE issue "New teamwain version" with the changelog in plain words (the section "Pro uživatele" of the release) and the exact clicks.
+# Optional: when the project adds the secret TEAMWAIN_UPDATE_TOKEN (a PAT or a GitHub App token that may change workflows), the same run opens a ready PR instead; any failure of it falls back to the issue.
+# Everything from the release is DATA (cut, HTML made inert, @mentions broken). The latest release is read from the PUBLIC API without a token. No PR code runs: the checkout is the DEFAULT BRANCH without credentials.
+# The optional token is read only by the one step that needs it and is never printed or put into a text. T31a (#645): with the token the PR carries the whole `migrate` + `sync` of the new version; the new code runs
+# in its OWN job (`render`) that has no secret, no environment and read-only rights, and hands the job with the token only a JSON list of changes (data) as an artifact.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      update-environment:
+        description: 'T24d (#568): environment that holds the optional token UPDATE_TOKEN (limit it to the default branch). Empty = no environment (the token, if any, is a repository secret - doctor warns).'
+        type: string
+        required: false
+        default: ''
+    secrets:
+      UPDATE_TOKEN:
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # JOB 1 - decides whether the full update is prepared. Runs only code of the PINNED version (v0), never of the new one. Its only secret-related input is a boolean (does the token exist).
+  prepare:
+    name: Prepare the update
+    # the schedule or a manual run, in THIS repository, never a fork, only from the default branch
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    # T24d (#568): the token that may change workflows is an ENVIRONMENT secret (docs/workflows.md); the boolean below needs the same environment to see it
+    environment: ${{ inputs.update-environment != '' && inputs.update-environment || null }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      ok: ${{ steps.prepare.outputs.ok }}
+      target: ${{ steps.prepare.outputs.target }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Find out whether the full update is prepared
+        id: prepare
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          HAS_UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN != '' }}
+        with:
+          task: update-prepare
+
+  # JOB 2 - T31a (#645): the code of the NEW version (`migrate --apply` + `sync`) runs ONLY here: a separate job = a separate runner, so it can neither read the token nor change the files the job with the token runs.
+  # No secret, no environment, no `github.token` anywhere in this job (a test reads the whole job); the checkout of the new version has no credentials. The result is a JSON artifact (data, checked again by job 3).
+  render:
+    name: Render the full update (without credentials)
+    needs: prepare
+    if: ${{ needs.prepare.outputs.ok == 'true' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Fetch the new version (no credentials)
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          repository: teamwain/teamwain
+          ref: ${{ needs.prepare.outputs.target }}
+          path: .teamwain-new
+          persist-credentials: false
+
+      - name: Render the full update of the new version
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          TEAMWAIN_UPDATE_TAG: ${{ needs.prepare.outputs.target }}
+          TEAMWAIN_SYNC_JSON: ${{ runner.temp }}/teamwain-update-sync.json
+        with:
+          task: update-render
+
+      # actions/upload-artifact v4.6.2
+      - name: Hand over the list of changes (data)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: teamwain-update-sync
+          path: ${{ runner.temp }}/teamwain-update-sync.json
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # JOB 3 - the update itself (the only job with the optional token). It runs nothing from the new version: it reads the JSON of job 2 as data (checked again) and talks to the GitHub API.
+  update:
+    name: Check for a newer teamwain
+    needs: [prepare, render]
+    # job 2 may be skipped (no token / nothing to update) or fail: the plain update (pins only / the issue) must still run. `prepare` succeeded only when the condition of job 1 held.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    environment: ${{ inputs.update-environment != '' && inputs.update-environment || null }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 10
+    # reads the installed workflow files (contents) and writes the one issue (issues); the optional token does the PR on its own rights
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # actions/download-artifact v7.0.0 - only when job 2 produced the list; no file = the update does what it did before
+      - name: Download the list of changes
+        if: ${{ needs.render.result == 'success' }}
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: teamwain-update-sync
+          path: ${{ runner.temp }}/sync-in
+
+      - name: Compare the pinned version with the latest release
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TEAMWAIN_UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN }}
+          TEAMWAIN_SYNC_JSON: ${{ runner.temp }}/sync-in/teamwain-update-sync.json
+        with:
+          task: update
+
+      # T40 (#495): the same weekly run also watches the AI models of the config (models-eol.json of the package; no network, no paid call): one issue while a model ends, closed when none does.
+      # Runs even when the update step above failed (`!cancelled()`): the two watches are independent.
+      - name: Check for AI models that end
+        if: ${{ !cancelled() }}
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          task: model-eol

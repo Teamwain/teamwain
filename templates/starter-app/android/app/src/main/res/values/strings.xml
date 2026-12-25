@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- __APP_NAME__ is replaced by the bootstrap (XML-escaped); the text below is the English UI -->
+    <string name="app_name">__APP_NAME__</string>
+    <string name="open_count">Still to do: %1$d</string>
+    <string name="new_item">New entry</string>
+    <string name="add">Add</string>
+    <string name="remove">Remove</string>
+</resources>

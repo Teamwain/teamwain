@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "blocks": [
+    {
+      "id": "consent",
+      "version": 2,
+      "profiles": [
+        "web-pwa",
+        "web-auth",
+        "expo",
+        "flutter",
+        "android-kotlin",
+        "ios-swift",
+        "python-data"
+      ],
+      "when": "The app will hold real data about pay, health, attendance, evaluation of people or job applicants.",
+      "asks": {
+        "cs": "Bez otázky, jen to člověku oznam. Před vložením skutečných dat appka ukáže upozornění a požádá o potvrzení, se smyšlenými daty jde pracovat hned.",
+        "en": "No question, just tell the person. Before real data goes in, the app shows a warning and asks for a confirmation; made-up data works right away.",
+        "de": "Keine Frage, nur mitteilen. Vor den ersten echten Daten zeigt die App einen Hinweis und bittet um eine Bestätigung; mit erfundenen Daten geht es sofort los."
+      },
+      "file": "consent/BLOCK.md"
+    },
+    {
+      "id": "export-print",
+      "version": 2,
+      "profiles": [
+        "web-pwa",
+        "web-auth"
+      ],
+      "when": "People need the data on paper, as a PDF or in Excel.",
+      "asks": {
+        "cs": "Co potřebujete dostat ven: vytištěný list (nebo PDF), tabulku do Excelu, nebo obojí?",
+        "en": "What do you need to get out: a printed page (or PDF), a table for Excel, or both?",
+        "de": "Was brauchen Sie: einen Ausdruck (oder PDF), eine Tabelle für Excel oder beides?"
+      },
+      "file": "export-print/BLOCK.md"
+    },
+    {
+      "id": "import-data",
+      "version": 1,
+      "profiles": [
+        "web-pwa"
+      ],
+      "when": "People already keep the data in Excel, a CSV file or another table and want it in the app.",
+      "asks": {
+        "cs": "Chcete do appky dostat i to, co už v tabulce máte, nebo začít s prázdnou?",
+        "en": "Do you want what is already in your table brought into the app, or do you want to start empty?",
+        "de": "Sollen die Daten aus Ihrer Tabelle in die App übernommen werden, oder möchten Sie leer anfangen?"
+      },
+      "file": "import-data/BLOCK.md"
+    },
+    {
+      "id": "photos",
+      "version": 3,
+      "profiles": [
+        "web-pwa"
+      ],
+      "when": "A record needs a picture taken or chosen on a phone.",
+      "asks": {
+        "cs": "Stačí, aby fotky zůstaly jen v tomto zařízení, nebo je mají vidět i ostatní?",
+        "en": "Is it enough for photos to stay on this device only, or should others see them too?",
+        "de": "Reicht es, wenn die Fotos nur auf diesem Gerät bleiben, oder sollen andere sie auch sehen?"
+      },
+      "file": "photos/BLOCK.md"
+    },
+    {
+      "id": "reminders",
+      "version": 2,
+      "profiles": [
+        "web-pwa",
+        "web-auth"
+      ],
+      "when": "People must not forget a date, a deadline or a repeating task.",
+      "asks": {
+        "cs": "Stačí upozornění po otevření appky a záznam v kalendáři, nebo má zpráva přijít sama i se zavřenou appkou?",
+        "en": "Is a notice when the app is opened plus a calendar entry enough, or must a message arrive by itself while the app is closed?",
+        "de": "Reicht ein Hinweis beim Öffnen der App plus ein Kalendereintrag, oder soll bei geschlossener App von selbst eine Nachricht kommen?"
+      },
+      "file": "reminders/BLOCK.md"
+    },
+    {
+      "id": "trash",
+      "version": 1,
+      "profiles": [
+        "web-pwa"
+      ],
+      "when": "Something can be deleted in the app and losing it by mistake would hurt.",
+      "asks": {
+        "cs": "Bez otázky, jen to člověku oznam. Smazané věci zůstanou 30 dní v koši a půjdou vrátit.",
+        "en": "No question, just tell the person. Deleted things stay in the trash for 30 days and can be brought back.",
+        "de": "Keine Frage, nur mitteilen. Gelöschtes bleibt 30 Tage im Papierkorb und lässt sich zurückholen."
+      },
+      "file": "trash/BLOCK.md"
+    }
+  ]
+}

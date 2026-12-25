@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "timezone": "{{timezone}}",
+  "windows": {
+    "captain": [
+      "11:30",
+      "19:30"
+    ],
+    "deploy": [
+      "12:00",
+      "20:00"
+    ]
+  },
+  "toleranceMin": {
+    "early": 2,
+    "late": 60,
+    "hourlyLate": 20
+  },
+  "labels": {
+    "ready": "ready-to-ship",
+    "blocked": "ship-blocked",
+    "hotfix": "hotfix"
+  },
+  "riskB": {
+    "requireTap": true,
+    "tapSlots": [
+      "09:30",
+      "11:30",
+      "15:30",
+      "19:30"
+    ],
+    "tapOnManual": true,
+    "vetoMin": 15,
+    "vetoNight": true,
+    "vetoHours": [
+      "09:30",
+      "11:30",
+      "15:30",
+      "19:30"
+    ],
+    "vetoPaths": [
+      ".github/**",
+      ".claude/**",
+      ".semgrep/**",
+      "teamwain.config.json",
+      "deploy/**",
+      "CLAUDE.md",
+      "**/CLAUDE.md"
+    ],
+    "tapPaths": [
+      "teamwain.config.json",
+      "deploy/*.json",
+      ".github/**",
+      ".claude/**",
+      ".semgrep/**",
+      "CLAUDE.md",
+      "**/CLAUDE.md",
+      "**/package*.json",
+      "**/.env*"
+    ],
+    "trustRoots": [],
+    "trustClosure": [],
+    "recenzent": {
+      "maxFiles": 60,
+      "maxAgeDays": 7,
+      "signWaitMin": 60
+    },
+    "workflowTapFiles": [
+      "/^ship-.*\\.ya?ml$/",
+      "/-tap.*\\.ya?ml$/",
+      "/^captain.*\\.ya?ml$/",
+      "/^batch.*\\.ya?ml$/",
+      "/^(b-request|newfn-request|mobile-release-request|window)\\.ya?ml$/",
+      "/^review-record\\.ya?ml$/"
+    ]
+  },
+  "limits": {
+    "maxPerWindow": 2,
+    "maxSharedPerWindow": 1,
+    "windowBudgetMin": 110
+  },
+  "docsOnly": {
+    "extensions": [
+      ".md"
+    ],
+    "prefixes": [
+      "docs/"
+    ],
+    "files": [
+      "README.md"
+    ]
+  },
+  "shared": {
+    "titleTag": "[shared]",
+    "basenames": [],
+    "prefixes": []
+  },
+  "deploy": {
+    "workflow": "deploy.yml",
+    "mode": "fast",
+    "includeCritical": true,
+    "hotfixMaxFunctions": 10
+  }
+}

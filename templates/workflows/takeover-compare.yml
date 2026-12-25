@@ -1,0 +1,25 @@
+name: Teamwain comparison (reads only)
+
+# T94g2 (#922): caller of the teamwain reusable workflow `teamwain-lib-takeover-compare.yml`. Installed only with `takeover.compare: "on"` in teamwain.config.json, for a project that still runs its own automation.
+# After a pull request is closed, the summary of this run says whether Teamwain would have decided the same way. READS ONLY: no comment, no label, no status, nothing is switched.
+# 🔴 The plain `pull_request` event on purpose: a pull request from a fork gets what every other one gets here, a token that only reads and no secret. No code of the pull request is run.
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  compare:
+    permissions:
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-takeover-compare.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-light: '__RUNS_ON_LIGHT__'
+      default-branch: __DEFAULT_BRANCH__

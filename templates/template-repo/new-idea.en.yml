@@ -1,0 +1,30 @@
+name: "What should the app do?"
+description: "Describe in your own words what you want. No technical words needed."
+title: "Idea: "
+labels:
+  - "__IDEA_LABEL__"
+body:
+  - type: markdown
+    attributes:
+      value: "**Never paste a password, token or key here.** Write what you want the app to do, who uses it and what they see on the screen. One idea per issue."
+  - type: textarea
+    id: idea
+    attributes:
+      label: "What should the app do?"
+      description: "Example: \"People can sign up with their e-mail and see a list of their tasks.\""
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: "How will you know it works?"
+      description: "What do you do and what do you expect to see? Optional, but it makes the result much better."
+    validations:
+      required: false
+  - type: textarea
+    id: example
+    attributes:
+      label: "Do you have an example of how it should look or be calculated?"
+      description: "Optional. Drag a picture here and describe in words what matters in it; from a table or a document paste the text. In a private project the AI may not be able to open an attachment. Add one sentence: what applies from it (look, content, calculation, behaviour) and whether it should be like this or must not be like this. Everybody who sees this project sees the example, in a public one anybody on the internet. Real personal data does not belong in it."
+    validations:
+      required: false

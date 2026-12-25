@@ -1,0 +1,22 @@
+{
+  "slop.forbiddenPath": "New file {file} lies under a forbidden path (slop.forbiddenPaths): work notes, audits and reports do not belong in the repository. Delete it, merge it into an existing document, or move it to the PR description (progress) or an issue (a proposal). `slop-ok:` does not allow this.",
+  "slop.ratchet": "Documentation has {lines} lines, the ceiling is {max} (budgets.docLinesTotal.max). Shorten or delete documents elsewhere first; the ceiling may only fall. `slop-ok:` does not allow this.",
+  "slop.ratio": "Budget: {doc} added documentation and comment lines against {min}+ allowed for {code} changed code lines (ratio {ratio} : 1). Shorten it, move the text to the PR description, or write the line `slop-ok: <reason>` into the PR description.",
+  "slop.noReader": "New document {file} has no reader: nothing a reader opens (code, workflow, CLAUDE.md, README, a template or a linked document) links to it. Add a link from the place where its reader will find it, or put the content in the PR description. `slop-ok:` does not allow this.",
+  "slop.expiryMissing": "The exception slop.allowNoReader \"{entry}\" has no expiry date (YYYY-MM-DD) in slop.allowNoReaderExpiry.",
+  "slop.expiryPast": "The exception slop.allowNoReader \"{entry}\" expired on {date}: remove it (and clean up the content) or extend it with the owner's approval.",
+  "slop.expiryFar": "The exception slop.allowNoReader \"{entry}\" expires on {date}, more than {days} days ahead: shorten it.",
+  "slop.allowMax": "slop.allowNoReader has {count} exceptions, the limit slop.allowNoReaderMax is {max}.",
+  "slop.hint": "A document may exist only with a reader: say who reads it and when, and link it from where they will find it. Progress belongs in the PR description, a proposal in an issue.",
+  "uitokens.color": "{file}: a colour written by hand in the UI (`{text}`). Use a token from design/tokens.json, or add it there in this PR with a design approval.",
+  "uitokens.font": "{file}: a font written by hand in the UI (`{text}`). Use a token from design/tokens.json, or add it there in this PR with a design approval.",
+  "uitokens.okShort": "The line `ui-tokens-ok:` in the PR description needs a reason of at least {min} words, otherwise it does not count.",
+  "uitokens.hint": "Colours and fonts live only in design/tokens.json (the starter reads them). Exception: a line `ui-tokens-ok: <reason of at least 5 words>` in the PR description; it never applies to the token files themselves.",
+  "wiring.unwired": "New file {file} has no caller: nobody imports it, names it in a workflow or in a prompt. Wire it in, or mark it with a comment `// NOT-WIRED(#N): <reason>` where N is an open issue with a `prompt:*` label that will wire it.",
+  "wiring.badMark": "{file}:{line} holds a mark of missing wiring in a wrong form. Only `// NOT-WIRED(#N): <reason>` (md / yml: `<!-- NOT-WIRED(#N) -->`) is allowed.",
+  "wiring.looseNote": "{file}:{line} says that something is not wired, without an issue number. Wire it, or write `// NOT-WIRED(#N): <reason>` with the number of an open issue (exceptions only in teamwain.wiring.json, with a reason).",
+  "wiring.hint": "What the factory creates must be wired: a caller, or a mark with an open issue that will wire it. The number is checked daily by the wiring watch.",
+  "wiring.alarm": "Issue #{n} named by a mark of missing wiring is closed, missing or has no `prompt:*` label: wire the code, or give it a new open issue.",
+  "wiring.stale": "Issue #{n}: the mark of missing wiring is older than {days} days. Finished but not wired.",
+  "wiring.umbrellaDone": "All parts listed in this issue are done (closed): close this issue? (Nothing is closed automatically.)"
+}

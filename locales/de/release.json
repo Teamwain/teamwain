@@ -1,0 +1,20 @@
+{
+  "title": "Release-Plan für Teamwain {tag} am Commit {sha}",
+  "check.semver": "die Version „{version}“ ist nicht X.Y.Z",
+  "check.shaMissing": "kein Commit angegeben und `origin/main` lässt sich nicht lesen – führe `git fetch origin main` aus oder übergib --sha",
+  "check.refMismatch": "{file}: die Referenz @{ref} ist nicht @{major}, das der Release-Snapshot durch das genaue Tag ersetzt",
+  "check.defaultRef": "die Version {version} in package.json ergibt als Standardreferenz der generierten Workflows {tag}, dieses Release ist aber {want}",
+  "check.noRefs": "keine Referenz `<owner>/teamwain/...@vN` in .github/workflows gefunden – die Prüfung kann nichts bestätigen",
+  "check.mainRed": "Commit {sha} ist nicht grün: {detail}",
+  "check.mainUnknown": "es lässt sich nicht prüfen, ob main grün ist ({detail}) – prüfe die CI von Commit {sha} von Hand, bevor du taggst",
+  "check.tagExists": "das Tag {tag} existiert im Repository bereits ({detail}) – eine veröffentlichte Version wird nie verschoben",
+  "check.notesMissing": "Release-Text fehlt — übergib --notes <Datei> mit dem Text des GitHub-Release",
+  "check.notesNoUserSection": "Der Release-Text hat keinen Abschnitt `## For users` (tschechisch: Pro + Anwender) — der wöchentliche update-Workflow der Projekte sendet genau diesen Abschnitt",
+  "ok.refs": "{n} Referenzen @{major} in .github/workflows ersetzt der Snapshot durch das genaue Release-Tag",
+  "ok.defaultRef": "Standardreferenz der generierten Workflows = {tag}",
+  "ok.main": "main (Commit {sha}) ist grün",
+  "ok.notes": "Release-Text hat den Abschnitt `## For users`",
+  "commands": "Befehle (führe sie selbst aus, nachdem der Eigentümer zugestimmt hat; dieses Skript pusht nichts):",
+  "after": "Nach dem Push: `teamwain doctor --online` darf in einem Projekt, das {tag} pinnt, kein online-pin mehr melden.",
+  "blocked": "Noch nicht bereit: Behebe zuerst die obigen Probleme (es wird nichts zum Ausführen ausgegeben)."
+}

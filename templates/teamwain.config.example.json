@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/teamwain/teamwain/main/schemas/teamwain.config.schema.json",
+  "schemaVersion": 1,
+  "project": { "repo": "OWNER/REPO", "defaultBranch": "main", "timezone": "UTC" },
+  "trust": { "actors": ["OWNER"] },
+  "runners": { "control": "ubuntu-24.04", "gate": "ubuntu-24.04", "deploy": "ubuntu-24.04" },
+  "adapters": { "deploy": "none", "approve": "none", "notify": "console" },
+  "commands": { "install": "npm ci --ignore-scripts", "build": "npm run build", "check": "npm run check", "checkFull": "npm run check:full" },
+  "workflows": { "notifyBotTokenSecret": "NOTIFY_BOT_TOKEN", "notifyChatIdSecret": "NOTIFY_CHAT_ID", "eventHmacSecret": "EVENT_HMAC_SECRET" }
+}

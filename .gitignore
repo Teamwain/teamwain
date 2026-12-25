@@ -1,0 +1,17 @@
+node_modules/
+.env
+.env.*
+# T14g4 (#383): the template of public values stays in git (templates/backend-supabase/.env.example), real .env files do not
+!.env.example
+*.log
+.DS_Store
+coverage/
+
+# T9b (#236): a local copy of the upstream repo for the catch-up never gets committed (docs/dorovnani.md uses a temporary clone outside the repo)
+/import/
+
+# T64 (#614): the generated site (npm run build in site/)
+/site/dist/
+
+# T78b (#730): the repo map is generated before each task, a committed copy would go stale
+/.teamwain/

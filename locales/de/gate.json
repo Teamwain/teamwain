@@ -1,0 +1,22 @@
+{
+  "slop.forbiddenPath": "Die neue Datei {file} liegt unter einem verbotenen Pfad (slop.forbiddenPaths): Arbeitsnotizen, Audits und Berichte gehören nicht ins Repository. Lösche sie, führe sie in ein bestehendes Dokument zusammen oder verschiebe sie in die PR-Beschreibung (Verlauf) bzw. in ein Issue (Vorschlag). `slop-ok:` erlaubt das nicht.",
+  "slop.ratchet": "Die Dokumentation hat {lines} Zeilen, die Obergrenze ist {max} (budgets.docLinesTotal.max). Kürze oder lösche zuerst Dokumente an anderer Stelle; die Obergrenze darf nur sinken. `slop-ok:` erlaubt das nicht.",
+  "slop.ratio": "Budget: {doc} hinzugefügte Dokumentations- und Kommentarzeilen bei {code} geänderten Codezeilen (erlaubt ist das Verhältnis {ratio} : 1 ab {min} Zeilen). Kürze es, verschiebe den Text in die PR-Beschreibung oder schreibe die Zeile `slop-ok: <Grund>` in die PR-Beschreibung.",
+  "slop.noReader": "Das neue Dokument {file} hat keinen Leser: Nichts, was ein Leser öffnet (Code, Workflow, CLAUDE.md, README, eine Vorlage oder ein verlinktes Dokument), verweist darauf. Füge einen Link dort ein, wo der Leser es findet, oder gib den Inhalt in die PR-Beschreibung. `slop-ok:` erlaubt das nicht.",
+  "slop.expiryMissing": "Die Ausnahme slop.allowNoReader „{entry}“ hat kein Ablaufdatum (JJJJ-MM-TT) in slop.allowNoReaderExpiry.",
+  "slop.expiryPast": "Die Ausnahme slop.allowNoReader „{entry}“ ist am {date} abgelaufen: Entferne sie (und räume den Inhalt auf) oder verlängere sie mit Zustimmung des Eigentümers.",
+  "slop.expiryFar": "Die Ausnahme slop.allowNoReader „{entry}“ läuft am {date} ab, also in mehr als {days} Tagen: Verkürze sie.",
+  "slop.allowMax": "slop.allowNoReader hat {count} Ausnahmen, die Obergrenze slop.allowNoReaderMax ist {max}.",
+  "slop.hint": "Ein Dokument darf nur mit Leser entstehen: nenne, wer es wann liest, und verlinke es dort, wo er es findet. Der Verlauf gehört in die PR-Beschreibung, ein Vorschlag in ein Issue.",
+  "uitokens.color": "{file}: eine Farbe fest in die UI geschrieben (`{text}`). Nimm ein Token aus design/tokens.json oder füge es dort in diesem PR mit einer Design-Freigabe hinzu.",
+  "uitokens.font": "{file}: eine Schrift fest in die UI geschrieben (`{text}`). Nimm ein Token aus design/tokens.json oder füge es dort in diesem PR mit einer Design-Freigabe hinzu.",
+  "uitokens.okShort": "Die Zeile `ui-tokens-ok:` in der PR-Beschreibung braucht eine Begründung von mindestens {min} Wörtern, sonst zählt sie nicht.",
+  "uitokens.hint": "Farben und Schriften leben nur in design/tokens.json (der Starter liest sie). Ausnahme: eine Zeile `ui-tokens-ok: <Begründung von mindestens 5 Wörtern>` in der PR-Beschreibung; für die Token-Dateien selbst gilt sie nie.",
+  "wiring.unwired": "Neue Datei {file} hat keinen Aufrufer: niemand importiert sie oder nennt sie in einem Workflow oder Prompt. Verdrahte sie oder markiere sie mit `// NOT-WIRED(#N): <Grund>`, wobei N ein offenes Issue mit einem `prompt:*`-Label ist, das sie verdrahtet.",
+  "wiring.badMark": "{file}:{line} enthält eine Markierung für fehlende Verdrahtung in falscher Form. Erlaubt ist nur `// NOT-WIRED(#N): <Grund>` (md / yml: `<!-- NOT-WIRED(#N) -->`).",
+  "wiring.looseNote": "{file}:{line} sagt, dass etwas nicht verdrahtet ist, ohne Issue-Nummer. Verdrahte es oder schreibe `// NOT-WIRED(#N): <Grund>` mit der Nummer eines offenen Issues (Ausnahmen nur in teamwain.wiring.json, mit Grund).",
+  "wiring.hint": "Was die Fabrik erzeugt, muss verdrahtet sein: ein Aufrufer oder eine Markierung mit einem offenen Issue, das es verdrahtet. Die Nummer prüft täglich der Verdrahtungswächter.",
+  "wiring.alarm": "Issue #{n} aus einer Markierung für fehlende Verdrahtung ist geschlossen, fehlt oder hat kein `prompt:*`-Label: verdrahte den Code oder gib ihm ein neues offenes Issue.",
+  "wiring.stale": "Issue #{n}: die Markierung für fehlende Verdrahtung ist älter als {days} Tage. Fertig, aber nicht verdrahtet.",
+  "wiring.umbrellaDone": "Alle in diesem Issue aufgeführten Teile sind erledigt (geschlossen): dieses Issue schließen? (Es wird nichts automatisch geschlossen.)"
+}

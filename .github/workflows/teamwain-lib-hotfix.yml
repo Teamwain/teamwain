@@ -1,0 +1,113 @@
+name: teamwain hotfix
+
+# Reusable workflow (workflow_call), port of upstream hotfix-deploy.yml: a hotfix outside the windows. Only a hand-started run (workflow_dispatch of the CALLER), only the listed functions, at most
+# `deploy.hotfixMaxFunctions`. WHEN: production is broken or it is a security matter; otherwise the change waits for the window. It does not obey RELEASE_TRAIN_ENABLED - it is always a conscious manual step,
+# and the default is a dry run (the switches fail closed: live ONLY with the exact value `false`, include_critical only with the exact value `true`).
+# The same checks as the window (hotfix-check: shape of the names, count, reason, function in the inventory, none frozen, the build account by the deploy adapter); the rest (status, actAs, plan --live, smoke,
+# rollback) is checked by the deploy workflow that is dispatched (the deploy ADAPTER names it: `deploy.workflow`; deploy-none = a clear error, nothing is dispatched). This file has no cloud identity.
+# It does not wait: it dispatches with origin=hotfix and the context {reason, runUrl}, checks that the run appeared and ends; the result is sent by the job `after` of the deploy workflow.
+# When something runs or waits in the deploy group (e.g. the window), it does not dispatch and says "waiting for the previous deployment" (R1).
+# Called from templates/workflows/hotfix.yml, which owns the trigger, `run-name` and `concurrency` (group `hotfix-deploy`). Inputs reach the scripts only through env (never `${{ }}` in `run`).
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the other GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      notify-environment:
+        description: GitHub environment of the notification secrets (names.notifyEnvironment).
+        type: string
+        required: true
+      only:
+        description: 'Functions to deploy (comma separated, at most deploy.hotfixMaxFunctions) - required.'
+        type: string
+        required: true
+      reason:
+        description: 'Why the hotfix (production broken / security) - required, goes to the notification.'
+        type: string
+        required: true
+      dry-run:
+        description: "Live ONLY with the exact value 'false'; anything else = dry run (a plan and a check of the permissions)."
+        type: string
+        required: false
+        default: 'true'
+      include-critical:
+        description: "'true' = allow critical functions too (in batch mode each ALONE with a smoke test); anything else = no."
+        type: string
+        required: false
+        default: 'false'
+      mode:
+        description: 'batch = batches of 10, critical one by one (default, the most careful); fast = groups of accounts <= 10 functions. Anything else = batch.'
+        type: string
+        required: false
+        default: batch
+    secrets:
+      NOTIFY_BOT_TOKEN:
+        required: false
+      NOTIFY_CHAT_ID:
+        required: false
+      EVENT_HMAC:
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  hotfix:
+    name: Hotfix (check -> dispatch)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    environment: ${{ inputs.notify-environment }}
+    # 10 min (T8-2): check + R1 + dispatch + check that the run appeared (<= 5 min). It does not wait for the end of the deployment.
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      # the default branch only: the scripts are those of the pinned teamwain ref, the data of the project are the data of the default branch
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # Inputs go to the scripts only through env; the cleaned list of functions is an OUTPUT of the check (validated again by hotfix-run).
+      - name: Hotfix checks
+        id: check
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ONLY: ${{ inputs.only }}
+          REASON: ${{ inputs.reason }}
+        with:
+          task: hotfix-check
+          args: --github-output
+
+      - name: Start the deployment (no waiting; the result is sent by the job after)
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ONLY: ${{ steps.check.outputs.only }}
+          REASON: ${{ inputs.reason }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          MODE: ${{ inputs.mode }}
+          INCLUDE_CRITICAL: ${{ inputs.include-critical }}
+          # #355: true -> the dispatch carries rollback=true (a Rollback job after a red HTTP smoke). Default OFF.
+          # A hotfix does not check the release-halt brake: it is the way a fix gets to production after a rollback.
+          ROLLBACK_ENABLED: ${{ vars.ROLLBACK_ENABLED }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: hotfix-run

@@ -1,0 +1,51 @@
+name: teamwain ack
+
+# Reusable workflow (workflow_call), T50d (#529): the instant "received" comment of the hourly chat task (`ai.mode: chat-task`), NO AI. The caller (templates/workflows/ack.yml) owns the triggers:
+#   issues         opened / labeled with the idea label or the ready label -> ONE comment "Received. Claude will start by HH:MM" (+ how to start it now)
+#   issue_comment  created on an issue that waits for an answer (`teamwain:ceka-na-info`), by a person -> ONE comment for that answer
+# HH:MM = the next run of the hourly task from `.teamwain/ai-schedule.json` (`minute`) in the time zone of the project; no file = "within an hour". One comment per event (hidden key), an edit never adds another.
+# Everything from the event is DATA; the checkout is the DEFAULT BRANCH without credentials (config + schedule file only). No secret: the workflow token (`issues: write`, `contents: read`) is the only credential.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ack:
+    name: Instant acknowledgement
+    # an event of THIS repository (no fork); the script decides again from the payload (labels, author, bot)
+    if: ${{ (github.event_name == 'issues' || github.event_name == 'issue_comment') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Write the one acknowledgement comment
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          task: ack

@@ -1,0 +1,56 @@
+name: Release to the stores
+description: Checklist for Google Play and the App Store. A person does every paid or legal step; the factory never pays, opens accounts or submits to review.
+title: "Store release: "
+labels: ["teamwain:store"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This checklist takes you step by step to Google Play and the App Store. Facts, prices and sources: `docs/obchody.md` (check them again, the rules change).
+        **The factory never pays, never opens an account, never accepts legal terms and never submits an app to review.** Every box marked "you" is done by a person. **Do not paste passwords, keys or card numbers here.**
+  - type: checkboxes
+    id: accounts
+    attributes:
+      label: 1. Accounts (you)
+      description: Identity checks and payment take the longest, start here.
+      options:
+        - label: "Google Play: I opened a developer account and paid the one-time fee myself"
+        - label: "Google Play: I finished the identity check (and confirmed my Android device with the Play Console app, for a personal account)"
+        - label: "App Store: I enrolled in the Apple Developer Program and paid the yearly fee myself"
+        - label: "App Store: my Apple Account has two-factor authentication and the enrollment is approved"
+  - type: checkboxes
+    id: testing
+    attributes:
+      label: 2. Google closed testing (you)
+      description: "Personal accounts created after 13 November 2023: a closed test with at least 12 testers, each opted in for 14 days in a row. Re-check the rule in docs/obchody.md."
+      options:
+        - label: "I started a closed test and invited at least 12 testers"
+        - label: "The testers stayed opted in for 14 days in a row"
+        - label: "I pressed Apply for production in Play Console"
+  - type: checkboxes
+    id: materials
+    attributes:
+      label: 3. Materials (the factory can help to prepare them)
+      description: Check the current sizes and questions in the consoles.
+      options:
+        - label: "App icon and screenshots in the sizes the stores ask for"
+        - label: "Short and long description (and keywords for the App Store)"
+        - label: "Address of the privacy policy (a public page)"
+        - label: "Store questionnaires: data safety (Google), App Privacy (Apple), content and age rating"
+        - label: "A test account for the reviewer, if the app has a login (never a real person's account)"
+  - type: checkboxes
+    id: review
+    attributes:
+      label: 4. Review (you)
+      description: Only a person presses the send button.
+      options:
+        - label: "I submitted the app to review in Play Console myself"
+        - label: "I submitted the app to review in App Store Connect myself"
+        - label: "I answered the questions of the reviewers (if there were any)"
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes (optional)
+      description: Where you got stuck, what the console says. No passwords, keys or card numbers.
+    validations:
+      required: false

@@ -1,0 +1,6 @@
+{
+  "name": "teamwain-prehled",
+  "private": true,
+  "type": "commonjs",
+  "description": "The signed-in overview (no build, no dependencies). CommonJS only so that node can load js/*.js in tests; browsers load them as classic scripts."
+}

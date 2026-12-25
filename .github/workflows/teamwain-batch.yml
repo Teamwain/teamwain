@@ -1,0 +1,420 @@
+name: teamwain batch
+
+# Reusable workflow (workflow_call), port of upstream release-batch.yml: the batch gate of the captain (CAPTAIN_BATCH). Called ONLY by teamwain-captain-after.yml (job `batch`), and only
+# when the plan switched the batch mode on (`batch == 'true'`, dry run never). Triggers, run-name and concurrency belong to the caller template (the captain).
+# FLOW: verify (head of the PR = the reviewed SHA) -> prepare (branch `release/batch-<run>` = default branch + the PRs in order, manifest) -> push_wf (only when the default branch brought
+# a workflow, #1262) -> gate0 (ONE check:full over the whole batch) -> green: finish (INVARIANT: tree of the default branch == tree of the batch); red: decide / gate bisecting -> report.
+# SECURITY: PR code runs ONLY in teamwain-batch-gate.yml (contents: read, no secret, actions/gate-run). A PR that changes .github/workflows never goes into a batch (plan + build).
+# WORKFLOWS_TOKEN (environment `workflows-environment`) only in push_wf (verified bundle) and finish (PATCH of the PR branch for needsWf); the approval HMAC key only in verify.
+# ⚠️ Both only as ENVIRONMENT secrets of the same names (docs/workflows.md); the environment must allow deployments from the default branch only.
+# The manifest (job outputs prepare -> decide -> finish) is NOT signed - as upstream (a weakness of upstream, written for PM in docs/rozhodnuti/T2c2c-davky.md); every consumer validates its shape.
+# Runners: verify / prepare / push_wf are GitHub-hosted (`ubuntu-slim`: environment + secrets, PR objects), finish `ubuntu-24.04` (waits up to 300 s per PR; slim has a 15 min limit);
+# decide0-2 and report run on the control runner (`inputs.runs-on`, read only; report only with the notification environment).
+# NOT carried over: DOCS_VERIFY_TOKEN (upstream: sibling checkout of the app repository in the gates + generators of the preparation; the core of teamwain reads it nowhere in the batch).
+# Security: explicit events (`schedule` / `workflow_dispatch` of the caller), `github.repository == inputs.repo` on every job, no expression in `run:`.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the other GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch).', type: string, required: true }
+      runs-on: { description: 'JSON of the control-runner label(s) (runners.control).', type: string, required: false, default: '"ubuntu-24.04"' }
+      gate-runs-on: { description: 'JSON of the gate-runner label(s) (runners.gate).', type: string, required: false, default: '"ubuntu-24.04"' }
+      workflows-environment: { description: 'Environment of the workflows token and the approval HMAC key (names.environment).', type: string, required: true }
+      notify-environment: { description: 'Environment of the notification secrets (names.notifyEnvironment).', type: string, required: true }
+      install-command: { description: 'Dependency install command of the gate (no secrets).', type: string, required: false, default: 'npm ci --ignore-scripts --no-audit --no-fund' }
+      prepare-command: { description: 'Optional project command before the digest check of the trusted copy (actions/gate-run).', type: string, required: false, default: '' }
+      gate-node: { description: 'Root-owned Node on a self-hosted gate runner (actions/gate-run).', type: string, required: false, default: '' }
+      order: { description: 'JSON array of PR numbers in the merge order (output of the captain plan)', type: string, required: true }
+      window: { description: 'noon | evening (summary only)', type: string, required: false, default: '' }
+      deferred: { description: 'JSON array of { number, reason } deferred by the plan (summary only)', type: string, required: false, default: '[]' }
+      risk: { description: 'JSON { PR number: A|B } - risk computed by the captain from the diff (summary only)', type: string, required: false, default: '{}' }
+    secrets:
+      APPROVAL_HMAC_KEY: { required: false }
+      WORKFLOWS_TOKEN: { required: false }
+      NOTIFY_BOT_TOKEN: { required: false }
+      NOTIFY_CHAT_ID: { required: false }
+      EVENT_HMAC: { required: false }
+    outputs: { result: { value: '${{ jobs.finish.outputs.result }}' } } # result of the merge (JSON) for after_merge of the captain
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # SHIP-SHA-1: review bound to the SHA BEFORE the batch is built. `order` = accepted PRs, `verified` = their verified heads, `results` = the dropped ones.
+  verify:
+    name: Batch - review bound to SHA
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      statuses: read
+      pull-requests: write
+      issues: write
+    outputs:
+      proceed: ${{ steps.v.outputs.proceed }}
+      order: ${{ steps.v.outputs.order }}
+      verified: ${{ steps.v.outputs.verified }}
+      results: ${{ steps.v.outputs.results }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch (not the PR): the captain scripts are trusted, PR code is never run nor read into a working tree here.
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Reviewed SHA, trusted actor, derived head
+        id: v
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          ORDER: ${{ inputs.order }}
+          PLAN_RISK: ${{ inputs.risk }}
+        with:
+          task: captain-review
+          args: --batch --github-output
+
+  prepare:
+    name: Batch - prepare
+    needs: verify
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.verify.result == 'success' }}
+    # STAYS GitHub-hosted: it clones the PR branches and builds the batch over their trees (the PR tree is an input of tools that cannot be verified from here). PR code does not run.
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      proceed: ${{ steps.p.outputs.proceed }}
+      manifest: ${{ steps.p.outputs.manifest }}
+      kind: ${{ steps.p.outputs.kind }}
+      results: ${{ steps.p.outputs.results }}
+      t0: ${{ steps.p.outputs.t0 }}
+      push_wf: ${{ steps.p.outputs.push_wf }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch (not the PR): the scripts are trusted, PR code never runs here.
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Build the batch
+        id: p
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORDER: ${{ needs.verify.outputs.order }}
+          VERIFIED: ${{ needs.verify.outputs.verified }}
+          PRE_RESULTS: ${{ needs.verify.outputs.results }}
+          RUN: ${{ github.run_id }}
+          WF_PUSH: 'true'
+          BUNDLE_DIR: ${{ runner.temp }}/batch-bundle
+        with:
+          task: batch-prepare
+          args: --github-output
+      - if: steps.p.outputs.push_wf == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: batch-bundle
+          path: ${{ runner.temp }}/batch-bundle
+          retention-days: 1
+
+  push_wf:
+    name: Batch - push (workflow from the default branch)
+    needs: prepare
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.prepare.outputs.push_wf == 'true' }}
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch, full history (the bundle is verified against it)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: batch-bundle
+          path: ${{ runner.temp }}/batch-bundle
+      - name: Verify the bundle and push the batch branch
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          CAPTAIN_WORKFLOWS_TOKEN: ${{ secrets.WORKFLOWS_TOKEN }}
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+          BUNDLE: ${{ runner.temp }}/batch-bundle/batch.bundle
+          RUN: ${{ github.run_id }}
+        with:
+          task: batch-push-wf
+
+  gate0:
+    name: Gate - whole batch
+    needs: [prepare, push_wf]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.prepare.outputs.proceed == 'true' && contains(fromJSON('["success","skipped"]'), needs.push_wf.result) }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-batch-gate.yml@v0.5.0
+    with:
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+      sha: ${{ fromJSON(needs.prepare.outputs.manifest).tip }}
+      label: ${{ format('whole batch ({0} PRs)', fromJSON(needs.prepare.outputs.manifest).count) }}
+      prepared_kind: ${{ needs.prepare.outputs.kind }}
+    permissions:
+      contents: read
+
+  decide0:
+    name: Decision after gate of the whole batch
+    needs: [prepare, gate0]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.prepare.outputs.proceed == 'true' && needs.gate0.result != 'skipped' }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs: { state: '${{ steps.d.outputs.state }}', sha: '${{ steps.d.outputs.sha }}', probe: '${{ steps.d.outputs.probe }}' }
+    steps:
+      # actions/checkout v5.0.1 - the default branch (scripts are trusted, PR code is never read here)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Next step (merge / bisect / abort)
+        id: d
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+          G0_RESULT: ${{ needs.gate0.result }}
+          G0_KIND: ${{ needs.gate0.outputs.kind }}
+          G0_TREE: ${{ needs.gate0.outputs.tree }}
+        with:
+          task: batch-decide
+          args: --upto 0 --github-output
+
+  gate1:
+    name: Gate - probe 1
+    needs: [prepare, decide0]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.decide0.outputs.state == 'probe' }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-batch-gate.yml@v0.5.0
+    with:
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+      sha: ${{ needs.decide0.outputs.sha }}
+      label: ${{ format('prefix {0} of {1}', needs.decide0.outputs.probe, fromJSON(needs.prepare.outputs.manifest).count) }}
+      prepared_kind: ${{ needs.prepare.outputs.kind }}
+    permissions:
+      contents: read
+
+  decide1:
+    name: Decision after probe 1
+    needs: [prepare, gate0, decide0, gate1]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.decide0.outputs.state == 'probe' }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs: { state: '${{ steps.d.outputs.state }}', sha: '${{ steps.d.outputs.sha }}', probe: '${{ steps.d.outputs.probe }}' }
+    steps:
+      # actions/checkout v5.0.1 - the default branch (scripts are trusted, PR code is never read here)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Next step (merge / bisect / abort)
+        id: d
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+          G0_RESULT: ${{ needs.gate0.result }}
+          G0_KIND: ${{ needs.gate0.outputs.kind }}
+          G0_TREE: ${{ needs.gate0.outputs.tree }}
+          P1_RESULT: ${{ needs.gate1.result }}
+          P1_KIND: ${{ needs.gate1.outputs.kind }}
+          P1_TREE: ${{ needs.gate1.outputs.tree }}
+        with:
+          task: batch-decide
+          args: --upto 1 --github-output
+
+  gate2:
+    name: Gate - probe 2
+    needs: [prepare, decide1]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.decide1.outputs.state == 'probe' }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-batch-gate.yml@v0.5.0
+    with:
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+      sha: ${{ needs.decide1.outputs.sha }}
+      label: ${{ format('prefix {0} of {1}', needs.decide1.outputs.probe, fromJSON(needs.prepare.outputs.manifest).count) }}
+      prepared_kind: ${{ needs.prepare.outputs.kind }}
+    permissions:
+      contents: read
+
+  decide2:
+    name: Decision after probe 2
+    needs: [prepare, gate0, gate1, decide1, gate2]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.decide1.outputs.state == 'probe' }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs: { state: '${{ steps.d.outputs.state }}', sha: '${{ steps.d.outputs.sha }}', probe: '${{ steps.d.outputs.probe }}' }
+    steps:
+      # actions/checkout v5.0.1 - the default branch (scripts are trusted, PR code is never read here)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Next step (merge / bisect / abort)
+        id: d
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+          G0_RESULT: ${{ needs.gate0.result }}
+          G0_KIND: ${{ needs.gate0.outputs.kind }}
+          G0_TREE: ${{ needs.gate0.outputs.tree }}
+          P1_RESULT: ${{ needs.gate1.result }}
+          P1_KIND: ${{ needs.gate1.outputs.kind }}
+          P1_TREE: ${{ needs.gate1.outputs.tree }}
+          P2_RESULT: ${{ needs.gate2.result }}
+          P2_KIND: ${{ needs.gate2.outputs.kind }}
+          P2_TREE: ${{ needs.gate2.outputs.tree }}
+        with:
+          task: batch-decide
+          args: --upto 2 --github-output
+
+  gate3:
+    name: Gate - probe 3
+    needs: [prepare, decide2]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.decide2.outputs.state == 'probe' }}
+    uses: teamwain/teamwain/.github/workflows/teamwain-batch-gate.yml@v0.5.0
+    with:
+      repo: ${{ inputs.repo }}
+      default-branch: ${{ inputs.default-branch }}
+      gate-runs-on: ${{ inputs.gate-runs-on }}
+      install-command: ${{ inputs.install-command }}
+      prepare-command: ${{ inputs.prepare-command }}
+      gate-node: ${{ inputs.gate-node }}
+      sha: ${{ needs.decide2.outputs.sha }}
+      label: ${{ format('prefix {0} of {1}', needs.decide2.outputs.probe, fromJSON(needs.prepare.outputs.manifest).count) }}
+      prepared_kind: ${{ needs.prepare.outputs.kind }}
+    permissions:
+      contents: read
+
+  finish:
+    name: Batch - merge
+    needs: [prepare, push_wf, gate0, decide0, gate1, decide1, gate2, decide2, gate3]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.prepare.outputs.proceed == 'true' }}
+    # API only, PR code is NOT run. The environment is for WORKFLOWS_TOKEN (PATCH of the PR branch for needsWf only, #1262).
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      statuses: write
+      checks: read
+      # DLUH-131 (#1219): jobs of the run (GET /actions/runs/{id}/attempts/{n}/jobs) - a gate crash on infrastructure is not a PR fault.
+      actions: read
+    outputs:
+      result: ${{ steps.f.outputs.result }}
+      stop: ${{ steps.f.outputs.stop }}
+      issue: ${{ steps.f.outputs.issue }}
+      invariant: ${{ steps.f.outputs.invariant }}
+      gates: ${{ steps.f.outputs.gates }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Merge the tested prefix, verify the invariant
+        id: f
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CAPTAIN_WORKFLOWS_TOKEN: ${{ secrets.WORKFLOWS_TOKEN }}
+          PUSH_WF: ${{ needs.push_wf.result }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+          G0_RESULT: ${{ needs.gate0.result }}
+          G0_KIND: ${{ needs.gate0.outputs.kind }}
+          G0_TREE: ${{ needs.gate0.outputs.tree }}
+          P1_RESULT: ${{ needs.gate1.result }}
+          P1_KIND: ${{ needs.gate1.outputs.kind }}
+          P1_TREE: ${{ needs.gate1.outputs.tree }}
+          P2_RESULT: ${{ needs.gate2.result }}
+          P2_KIND: ${{ needs.gate2.outputs.kind }}
+          P2_TREE: ${{ needs.gate2.outputs.tree }}
+          P3_RESULT: ${{ needs.gate3.result }}
+          P3_KIND: ${{ needs.gate3.outputs.kind }}
+          P3_TREE: ${{ needs.gate3.outputs.tree }}
+        with:
+          task: batch-finish
+          args: --github-output
+
+  report:
+    name: Batch summary (notification)
+    needs: [prepare, finish]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+      - name: Batch summary
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          # Port fix as in captain-after (review PR #86): the CLI verifies the repo and the default branch through the API (no token = the report fails).
+          GH_TOKEN: ${{ github.token }}
+          PREPARE_RESULTS: ${{ needs.prepare.outputs.results }}
+          FINISH_RESULTS: ${{ needs.finish.outputs.result }}
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+          DEFERRED: ${{ inputs.deferred }}
+          RISK: ${{ inputs.risk }}
+          GATES: ${{ needs.finish.outputs.gates }}
+          T0: ${{ needs.prepare.outputs.t0 }}
+          STOP: ${{ needs.finish.outputs.stop }}
+          ISSUE: ${{ needs.finish.outputs.issue }}
+          INVARIANT: ${{ needs.finish.outputs.invariant }}
+          WINDOW: ${{ inputs.window }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: batch-report
+          args: --window ${{ inputs.window }}

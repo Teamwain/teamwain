@@ -1,0 +1,34 @@
+name: Security probe - endpoints without login
+
+# Caller of the teamwain reusable workflow. Only for projects with a deploy adapter. WHEN it runs (upstream conditions): a human-triggered successful deploy
+# on the default branch (workflow_run; a bot run creates no workflow_run - the deploy workflow dispatches the probe itself) or a manual dispatch
+# from the default branch.
+on:
+  workflow_run:
+    workflows: [__DEPLOY_WORKFLOW_NAMES__]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/__DEFAULT_BRANCH__')
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_branch == '__DEFAULT_BRANCH__' && github.event.workflow_run.event == 'workflow_dispatch'
+      && github.event.workflow_run.triggering_actor.login != 'github-actions[bot]') }}
+    permissions:
+      contents: read
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-security-probe.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      environment: '__SECRETS_ENVIRONMENT__'
+      timezone: '__TIMEZONE__'
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}

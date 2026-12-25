@@ -1,0 +1,9 @@
+{
+  "at": "✓ Přijato. Claude se do toho pustí nejpozději v {time}.",
+  "within": "✓ Přijato. Claude se do toho pustí nejpozději do hodiny.",
+  "morning": "✓ Přijato. Claude se do toho pustí v {time} ({zone}). Dřív nepracuje.",
+  "tomorrow": "✓ Přijato. Claude se do toho pustí zítra v {time} ({zone}). Dřív nepracuje.",
+  "zone.utc": "UTC",
+  "zone.yours": "tvůj čas",
+  "now": "Chceš hned? Otevři {url} a u úlohy dej „Run now“."
+}

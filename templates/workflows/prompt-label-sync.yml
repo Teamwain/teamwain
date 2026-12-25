@@ -1,0 +1,32 @@
+name: Prompt labels after merge
+
+# Caller of the teamwain reusable workflow: PR closed (merged only) + the weekly sweep (Sunday 03:17 UTC) + a manual run (dry_run defaults to yes).
+on:
+  pull_request:
+    types: [closed]
+    branches: [__DEFAULT_BRANCH__]
+  schedule:
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'yes = list only, no = write'
+        type: choice
+        options: ['yes', 'no']
+        default: 'yes'
+
+permissions: {}
+
+jobs:
+  labels:
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-prompt-label-sync.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      # schedule = dry run until the repository variable is `yes`; manual = the chosen input (default yes = dry run)
+      dry-run: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.dry_run == 'no' && 'false' || 'true') || (vars.__SWEEP_LIVE_VARIABLE__ == 'yes' && 'false' || 'true') }}

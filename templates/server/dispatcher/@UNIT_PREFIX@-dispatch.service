@@ -1,0 +1,30 @@
+# Template: rendered by `teamwain init` from `server.*` in teamwain.config.json (placeholders @…@); install.sh substitutes only @NODE@.
+# One Dispatcher tick (shadow / live by the mode file @CONFIG_DIR@/dispatch-mode). No secrets in the unit: the GitHub read token and the mode are read
+# from files in @CONFIG_DIR@ (600, owner @USER@); the Routine ids / tokens and the notify credentials come from the environment file (names in the config).
+[Unit]
+Description=Factory - Dispatcher: finds work and starts the Routines
+Wants=network-online.target
+After=network-online.target
+# A GitHub read error / bad configuration = exit 1 → the optional failure unit (server.onFailureUnit) is started.
+@ON_FAILURE@
+
+[Service]
+Type=oneshot
+User=@USER@
+Environment=TEAMWAIN_PROJECT_ROOT=@PREFIX@
+Environment=TEAMWAIN_SIGN_SOCKET=@SIGN_SOCKET@
+EnvironmentFile=-@CONFIG_DIR@/dispatch.env
+WorkingDirectory=@PREFIX@
+ExecStart=@NODE@ @BIN@ dispatch tick
+# A tick at ~45 open PRs takes 3-6 min (GitHub API); the timer fires every 15 min → 840 s never overlaps.
+TimeoutStartSec=840
+StateDirectory=@UNIT_PREFIX@-dispatch
+StateDirectoryMode=0750
+# The project root is read-only (ProtectSystem=strict); the run state (ledger, control, veto log) is the writable state directory mounted into it.
+BindPaths=@STATE_DIR@:@STATE_MOUNT@
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectControlGroups=yes

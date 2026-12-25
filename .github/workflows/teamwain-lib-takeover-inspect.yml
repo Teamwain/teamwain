@@ -1,0 +1,62 @@
+name: teamwain takeover inspect
+
+# Reusable workflow (workflow_call), T94e1 (#1096): the inspection of an app that already exists, before Teamwain takes it over. It runs in the project of the person, started by the ONE file they add in a pull request.
+# It reads the DEFAULT BRANCH of the project and writes one comment into the issue it was given (core/takeover/inspect-comment.mjs); a second run replaces that comment. Nothing else is written.
+# SAFETY: nothing of the project is run (no install, no script of it), the checkout keeps no credentials, no secret is used, a pull request from a fork starts nothing. No name from the project is part of a command.
+# Called from templates/workflows/teamwain-inspect.yml, which owns the trigger.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the GitHub-hosted job (hosted only).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo:
+        description: Repository this workflow may run in.
+        type: string
+        required: true
+      issue:
+        description: Number of the issue the result is written into.
+        type: number
+        required: true
+      language:
+        description: Language of the comment (en, cs, de).
+        type: string
+        required: false
+        default: en
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  inspect:
+    name: Inspect the project (reads only)
+    if: ${{ github.event_name == 'pull_request' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 10
+    # one after another: two runs at once would both add a comment
+    concurrency:
+      group: teamwain-inspect-${{ inputs.issue }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        id: project
+        with:
+          ref: refs/heads/${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Inspect and write the comment
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INSPECT_ISSUE: ${{ inputs.issue }}
+          INSPECT_LANGUAGE: ${{ inputs.language }}
+          INSPECT_SHA: ${{ steps.project.outputs.commit }}
+        with:
+          task: takeover-inspect

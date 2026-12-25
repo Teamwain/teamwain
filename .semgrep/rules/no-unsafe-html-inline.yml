@@ -1,0 +1,35 @@
+rules:
+  - id: no-unsafe-html-inline
+    languages: [html]
+    severity: ERROR
+    message: HTML built from a variable is inserted into the page by a script inside the HTML file. Use textContent.
+    patterns:
+      - pattern: <script ...>$...JS</script>
+      - metavariable-pattern:
+          metavariable: $...JS
+          language: javascript
+          patterns:
+            - pattern-either:
+                - pattern: $EL.innerHTML = $X
+                - pattern: $EL.outerHTML = $X
+                - pattern: $EL.innerHTML += $X
+                - pattern: $EL.insertAdjacentHTML($POS, $X)
+                - pattern: document.write($X)
+            - pattern-not: $EL.innerHTML = "..."
+            - pattern-not: $EL.outerHTML = "..."
+            - pattern-not: $EL.innerHTML += "..."
+            - pattern-not: $EL.insertAdjacentHTML($POS, "...")
+            - pattern-not: document.write("...")
+            - pattern-not: $EL.innerHTML = DOMPurify.sanitize(...)
+            - pattern-not: $EL.outerHTML = DOMPurify.sanitize(...)
+            - pattern-not: $EL.innerHTML += DOMPurify.sanitize(...)
+            - pattern-not: $EL.insertAdjacentHTML($POS, DOMPurify.sanitize(...))
+            - pattern-not: document.write(DOMPurify.sanitize(...))
+            - metavariable-pattern:
+                metavariable: $X
+                patterns:
+                  - pattern: $Y
+                  - pattern-not: "``"
+            - metavariable-regex:
+                metavariable: $X
+                regex: '^(?!`(?:[^`$\\]|\$(?!\{)|\\[\s\S])*`$)'

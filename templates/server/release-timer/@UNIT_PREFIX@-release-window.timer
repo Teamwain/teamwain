@@ -1,0 +1,14 @@
+[Unit]
+Description=Release train - deploy window at @WINDOW_HOURS_TEXT@ (@TIMEZONE@)
+
+[Timer]
+# The time zone is part of OnCalendar. The hours = windows.deploy of the release-train data (servers.releaseTimer.windowHours; a test pins the equality in the doctor).
+@WINDOW_CALENDAR@
+# A missed run is NOT made up: the guard would drop it after the window anyway.
+Persistent=false
+AccuracySec=1s
+RandomizedDelaySec=0
+Unit=@UNIT_PREFIX@-release-window.service
+
+[Install]
+WantedBy=timers.target

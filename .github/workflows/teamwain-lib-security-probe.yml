@@ -1,0 +1,123 @@
+name: teamwain security probe
+
+# Reusable workflow (workflow_call), port of upstream security-probe.yml: after a deploy, protected endpoints are called WITHOUT login and must refuse (2xx = red).
+# The caller template decides WHEN (workflow_run of the deploy workflows / workflow_dispatch from the default branch - upstream conditions stay in the template);
+# here: what runs. The script comes from the default branch of the project data and the pinned teamwain ref, never from a PR.
+# A project without a deploy adapter has nothing to probe: the task exits 0 ("the deploy adapter has no HTTP endpoints") - the job stays green and quiet.
+# Secrets are named secrets of the CALLER (no `secrets: inherit`): the notify channel token / chat id and the event HMAC, used only by the probe step.
+# Red -> notify (adapter) + an issue `SEC-PROBE <date>`; yellow (404, 5xx) only in the run summary.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch); the probe checks out and runs from it.
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control).
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      environment:
+        description: GitHub environment that holds the secrets (names.environment of the release train).
+        type: string
+        required: true
+      timezone:
+        description: Time zone for the date of the issue title (project.timezone).
+        type: string
+        required: false
+        default: UTC
+    secrets:
+      NOTIFY_BOT_TOKEN:
+        required: false
+      NOTIFY_CHAT_ID:
+        required: false
+      EVENT_HMAC:
+        required: false
+    outputs:
+      red:
+        description: 'true when a protected endpoint let the caller in'
+        value: ${{ jobs.probe.outputs.red }}
+
+permissions: {}
+
+concurrency:
+  group: teamwain-security-probe
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  probe:
+    name: Endpoint probe
+    if: ${{ github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      red: ${{ steps.probe.outputs.red }}
+      report: ${{ steps.probe.outputs.report }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch only (the probe never runs code of a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # The task runs with allow-failure so the exit code (1 = red, 2 = tool error / blind probe) can be turned into the outputs below; the last step re-raises it.
+      - name: Probe protected endpoints without login
+        id: run
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+        with:
+          task: endpoint-probe
+          allow-failure: 'true'
+          args: --notify --markdown=probe.md --run-url=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+      - name: Result
+        id: probe
+        env:
+          PROBE_CODE: ${{ steps.run.outputs.code }}
+        run: |
+          if [ "$PROBE_CODE" = "1" ]; then echo 'red=true' >> "$GITHUB_OUTPUT"; else echo 'red=false' >> "$GITHUB_OUTPUT"; fi
+          # List for the issue: names, status and reason only (the probe never prints a response body); the delimiter cannot be forged (names come from the repo).
+          { echo 'report<<PROBE_REPORT_END'; [ -f probe.md ] && cat probe.md; echo 'PROBE_REPORT_END'; } >> "$GITHUB_OUTPUT"
+          # 1 = red, 2 = tool error or a blind probe: both must show as a red run.
+          exit "${PROBE_CODE:-2}"
+
+  issue:
+    name: Issue SEC-PROBE
+    needs: probe
+    if: ${{ always() && needs.probe.outputs.red == 'true' }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open (or extend) the issue SEC-PROBE <date>
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPORT: ${{ needs.probe.outputs.report }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TZ_NAME: ${{ inputs.timezone }}
+        run: |
+          day=$(TZ="$TZ_NAME" date +%F)
+          title="SEC-PROBE $day"
+          body=$(printf '## Endpoint probe without login - red\n\nA protected endpoint let a caller in without login. The fix goes through the factory (Chat -> prompt); the finding is an input for the security audit.\n\n%s\n\nRun: %s\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n' "$REPORT" "$RUN_URL")
+          existing=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -n "$existing" ]; then gh issue comment "$existing" --body "$body"; else gh issue create --title "$title" --body "$body"; fi

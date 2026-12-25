@@ -1,0 +1,172 @@
+name: teamwain mobile release trial
+
+# Reusable workflow (workflow_call), T95d1 (#925). Not run on its own: the project template `mobile-release-trial-tap.yml` owns the triggers. A built version of the mobile app is with the testers: a person tries it on a phone
+# and confirms it by one answer in an issue, one issue for each platform. The same for a project with buttons and without them. Two kinds of runs:
+#   workflow_run   look    did that run approve a version? ONLY READS, has no key and writes nothing: a run started by a comment of anybody ends here
+#                  open    only after an approval: reads the checks of the build service again and opens the issues, with a pending status `release-train/mobile-trial-<platform>` on the released commit (HMAC mark)
+#   issue_comment  check   is it a "yes", a fault or an unclear word of a person who may approve, under a trial of ours? ONLY READS, has no key and writes nothing: a comment of anybody else ends here
+#                  answer  reads the same again with the key: "yes" = ready to be sent (NOTHING is sent), a fault = the version goes no further and an issue for the fix is made, an unclear word = one advice how to answer
+# The one reminder of a trial nobody answered is a step of the morning summary (`teamwain-lib-night-summary.yml`): no schedule of its own.
+# SECURITY: a comment is text of anybody. It reaches no `run:`, `with:` or `args:`; the scripts read the event file and ask the API again. The code is always of the default branch. From the finished run only its number and its
+# name are used, and the approval written by that very run is checked with the key. No job here has `contents: write`: an answer can create no tag, start no build and send nothing to a store.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch).', type: string, required: true }
+      workflows-environment: { description: 'Environment of the approval HMAC key (names.environment).', type: string, required: true }
+    secrets:
+      # the first one belongs to the workflows ENVIRONMENT (in a job with an environment the environment secret wins)
+      APPROVAL_HMAC_KEY: { required: false }
+      NOTIFY_BOT_TOKEN: { required: false }
+      EVENT_HMAC: { required: false }
+      NOTIFY_CHAT_ID: { required: false }
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  look:
+    name: Check that a version was approved
+    # Only a finished run that answered a release (a tap, or a comment); a red one too: one platform may have failed and the other one is with the testers. A comment of anybody makes such a run, so this job has no key and no secret.
+    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure') && (github.event.workflow_run.event == 'issue_comment' || contains(github.event.workflow_run.path, '/mobile-release-tap.yml')) && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 5
+    outputs:
+      proceed: ${{ steps.look.outputs.proceed }}
+    permissions:
+      contents: read
+      # the issue of the request (it names the commit)
+      issues: read
+      # the approval written by that run
+      statuses: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Read what the run approved
+        id: look
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: mobile-trial
+          args: --look
+
+  open:
+    name: Open the trial of a built version
+    needs: look
+    if: ${{ github.event_name == 'workflow_run' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.look.result == 'success' && needs.look.outputs.proceed == 'true' }}
+    # GitHub-hosted: a job with the HMAC key must not run on a shared server
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 10
+    permissions:
+      # the settings, the tag and what is new
+      contents: read
+      # the results of the build service
+      checks: read
+      # GET of the workflows environment and its branch list
+      actions: read
+      # the pending status of the trial
+      statuses: write
+      # the issue of each platform
+      issues: write
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Open the issues
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: mobile-trial
+          args: --open
+
+  check:
+    name: Check who answered the trial
+    # The issue and its author are facts of GitHub; everything is checked again by the script (under a closed trial it reads only a fault). A comment under any other issue starts nothing.
+    if: ${{ github.event_name == 'issue_comment' && github.event.action == 'created' && github.event.comment.user.type == 'User' && github.event.issue.user.login == 'github-actions[bot]' && contains(github.event.issue.body, '<!-- teamwain-mobile-trial v1') && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 5
+    outputs:
+      proceed: ${{ steps.check.outputs.proceed }}
+    permissions:
+      contents: read
+      # the issue and its comments, read again
+      issues: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Read who answered what
+        id: check
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: mobile-trial
+          args: --check
+
+  answer:
+    name: Write the result of the trial
+    needs: check
+    if: ${{ github.event_name == 'issue_comment' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.check.result == 'success' && needs.check.outputs.proceed == 'true' }}
+    # Environment because of the HMAC key (default branch only); GitHub-hosted, the key must not reach a shared server.
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 10
+    permissions:
+      # the settings and the tag
+      contents: read
+      # GET of the workflows environment and its branch list
+      actions: read
+      # the result of the trial
+      statuses: write
+      # the last word in the issue, or the issue for the fix
+      issues: write
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Check the answer and write it
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: mobile-trial
+          args: --answer

@@ -1,0 +1,74 @@
+name: teamwain undo
+
+# Reusable workflow (workflow_call), T12b (#266): "Undo the last change" with one tap (scripts/workflows/undo.mjs). Called from templates/workflows/undo.yml, which owns the trigger (a manual run only).
+# WHAT it does: prepares a REVERT PULL REQUEST of the last merged change (or of the pull request whose number is typed in). It never pushes, never force-pushes and never writes to the default branch:
+# the revert is an ordinary pull request that goes through the normal gate (checks, the approval of risk B). A conflict or a refusal = a message in plain words and nothing is changed.
+# The only input from a person is the number of a change (digits or empty / `latest`); it reaches the task through an ENV value, never through a shell, and the task validates it again.
+# No PR code runs: the checkout is the DEFAULT BRANCH without credentials (it only supplies teamwain.config.json). The workflow token is the only credential (plus the optional TEAMWAIN_UNDO_TOKEN below).
+# `contents: write` + `pull-requests: write` are needed by GitHub's own revert (it creates the branch and the pull request); the repository setting "Allow GitHub Actions to create and approve pull requests" must be on.
+# T12b2 (#299): a PR made by the workflow token does not start `pull_request` runs, so the task starts the gate (`pr-tests.yml`) on the revert branch by `workflow_dispatch` (`actions: write`, only that one call).
+# Optional secret TEAMWAIN_UNDO_TOKEN (a token that may create pull requests, like TEAMWAIN_UPDATE_TOKEN): the PR is then made by it, the checks start normally and no dispatch is needed; a failure of it falls back to the workflow token.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      pr:
+        description: 'Number of the change to undo; empty = the last merged change.'
+        type: string
+        required: false
+        default: ''
+      undo-environment:
+        description: 'T24d (#568): environment that holds the optional token UNDO_TOKEN (limit it to the default branch). Empty = no environment (the token, if any, is a repository secret - doctor warns).'
+        type: string
+        required: false
+        default: ''
+    secrets:
+      UNDO_TOKEN:
+        description: 'Optional (secret TEAMWAIN_UNDO_TOKEN of the project): makes the revert PR with this token so that its checks start by themselves.'
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  undo:
+    name: Prepare the undo
+    # a manual run in THIS repository, never a fork, only from the default branch
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    # T24d (#568): the token that may create pull requests is an ENVIRONMENT secret (docs/workflows.md); empty input = no environment = the old behaviour
+    environment: ${{ inputs.undo-environment != '' && inputs.undo-environment || null }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 10
+    # GitHub's revert creates the branch (contents) and the pull request (pull-requests); the comment under the original change needs pull-requests too
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Prepare the revert pull request
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TEAMWAIN_UNDO_PR: ${{ inputs.pr }}
+          TEAMWAIN_UNDO_TOKEN: ${{ secrets.UNDO_TOKEN }}
+        with:
+          task: undo

@@ -1,0 +1,101 @@
+// Parity port of upstream scripts/release/__tests__/conflict.test.mjs @ 8e2a265 (only the cases of the captain library; the git-scenario cases of the resolver are in core/merge).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { preparePr, mergePr, deferPr, resolvedCommentBody, commentResolved, DEFER_CONFLICT_MARK, RESOLVED_MARK } from '#core/train/captain.mjs';
+import { captainParts } from '#core/messages/captain.mjs';
+import { trainConfig } from '#core/fixtures/train-config.mjs';
+
+const cfg = trainConfig();
+const REF = 'docs/ref.md';
+// ── preparePr + falešný GitHub ──────────────────────────────────────────────────────────────────────────────────────
+
+const SHA1 = 'a'.repeat(40);
+function fakeGh(state) {
+  const log = [];
+  return {
+    repo: 'o/r',
+    log,
+    async call(method, path, body) {
+      log.push([method, path, body]);
+      if (method === 'GET' && path === '/pulls/7') return { state: 'open', draft: false, node_id: 'N', title: 'T', head: { sha: state.head, ref: 'feat/x', repo: { full_name: 'o/r' } }, base: { ref: 'master' }, labels: [{ name: 'ready-to-ship' }], mergeable: true, mergeable_state: 'clean' };
+      if (method === 'GET' && path.startsWith('/commits/')) return { parents: [{ sha: SHA1 }, { sha: 'm'.repeat(40) }] };
+      if (method === 'GET' && path.endsWith(`...${'m'.repeat(40)}`)) return { status: 'behind' };
+      if (method === 'GET' && path.startsWith('/compare/')) return { behind_by: 1 };
+      return {};
+    },
+    async raw(method, path, body) {
+      log.push([method, path, body]);
+      if (path === '/pulls/7/update-branch') return { status: 422, data: { message: 'merge conflict between base and head' } };
+      if (path === '/pulls/7/merge') return { status: 200, data: { sha: 'c'.repeat(40) } };
+      return { status: 200, data: {} };
+    },
+    async paginate(path) { return path.endsWith('/comments') ? (state.comments ?? []) : []; },
+    async graphql() { return {}; },
+  };
+}
+
+test('preparePr: 422 konflikt + resolver ok → nová hlavička, `resolved`, pak sloučení té hlavičky', async () => {
+  const state = { head: SHA1 };
+  const gh = fakeGh(state);
+  const newSha = 'd'.repeat(40);
+  const files = [{ path: 'deploy/fingerprints/default.json', strategy: 'master' }];
+  const r = await preparePr(gh, cfg, 7, { verifiedSha: SHA1, sleepFn: async () => {}, resolveConflict: async (pull) => { assert.equal(pull.head.sha, SHA1); state.head = newSha; return { ok: true, sha: newSha, files }; } });
+  assert.equal(r.ok, true);
+  assert.equal(r.sha, newSha);
+  assert.deepEqual(r.resolved, { sha: newSha, files });
+  const m = await mergePr(gh, 7, r.sha);
+  assert.equal(m.ok, true);
+});
+
+test('preparePr: resolver odmítne → ship-blocked důvod se seznamem; workflow → odloženo; bez resolveru dnešní chování', async () => {
+  const state = { head: SHA1 };
+  const r1 = await preparePr(fakeGh(state), cfg, 7, { verifiedSha: SHA1, sleepFn: async () => {}, resolveConflict: async () => ({ ok: false, reason: 'konflikt mimo allowlist vygenerovaných souborů: src/a.ts', files: ['src/a.ts'] }) });
+  assert.equal(r1.ok, false);
+  assert.ok(!r1.deferred);
+  assert.match(r1.reason, /^konflikt s masterem — konflikt mimo allowlist.*src\/a\.ts/);
+  const r2 = await preparePr(fakeGh(state), cfg, 7, { verifiedSha: SHA1, sleepFn: async () => {}, resolveConflict: async () => ({ ok: false, deferred: true, how: 'workflows-conflict', reason: 'odloženo (konflikt ve workflow: .github/workflows/ci.yml)', files: ['.github/workflows/ci.yml'] }) });
+  assert.equal(r2.deferred, true);
+  assert.equal(r2.how, 'workflows-conflict');
+  const r3 = await preparePr(fakeGh(state), cfg, 7, { verifiedSha: SHA1, sleepFn: async () => {} });
+  assert.equal(r3.ok, false);
+  assert.match(r3.reason, /HTTP 422.*konflikt/);
+});
+
+test('preparePr: resolver pushnul, ale v PR je jiná hlavička → ship-blocked', async () => {
+  const state = { head: SHA1 };
+  const r = await preparePr(fakeGh(state), cfg, 7, { verifiedSha: SHA1, sleepFn: async () => {}, resolveConflict: async () => { state.head = 'e'.repeat(40); return { ok: true, sha: 'd'.repeat(40), files: [] }; } });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /jiná hlavička/);
+});
+
+// ── Komentáře a souhrn ──────────────────────────────────────────────────────────────────────────────────────────────
+
+test('komentář o automatickém vyřešení: jednou na commit, seznam souborů, odkaz na běh, podpis', async () => {
+  const files = [{ path: 'deploy/fingerprints/default.json', strategy: 'master' }, { path: 'docs/platform/zapojeni.md', strategy: 'union' }, { path: REF, strategy: 'generated' }];
+  const body = resolvedCommentBody({ sha: 'd'.repeat(40), files, runUrl: 'https://run/1' });
+  assert.ok(body.startsWith(`${RESOLVED_MARK} ${'d'.repeat(40)} -->`));
+  for (const f of files) assert.ok(body.includes(`\`${f.path}\``));
+  assert.match(body, /Běh: https:\/\/run\/1/);
+  assert.match(body, /_Generated by \[Claude Code\]/);
+  const state = { head: SHA1, comments: [] };
+  const gh = fakeGh(state);
+  assert.equal((await commentResolved(gh, 7, { sha: 'd'.repeat(40), files, runUrl: '' })).commented, true);
+  state.comments = [{ body }];
+  assert.equal((await commentResolved(gh, 7, { sha: 'd'.repeat(40), files, runUrl: '' })).commented, false);
+});
+
+test('deferPr workflows-conflict: vlastní značka a postup s ručním merge', async () => {
+  const gh = fakeGh({ head: SHA1, comments: [] });
+  await deferPr(gh, 7, 'https://run/1', { how: 'workflows-conflict', files: ['.github/workflows/ci.yml'], defaultBranch: 'main' });
+  const posted = gh.log.find((l) => l[0] === 'POST')[2].body;
+  assert.ok(posted.includes(DEFER_CONFLICT_MARK));
+  assert.match(posted, /git merge origin\/main/);
+  assert.match(posted, /`.github\/workflows\/ci.yml`/);
+});
+
+test('souhrn: řádek „vyřešen konflikt automaticky: #N (soubory)“ je v souhrnu běhu (detail), ne v kanálu oznámení (TG-1)', () => {
+  const p = captainParts({ window: 'noon', results: [{ n: 12, status: 'merged', reason: 'cccccccc', resolved: ['deploy/fingerprints/default.json', 'docs/platform/zapojeni.md'] }, { n: 13, status: 'merged', reason: 'dddddddd' }] });
+  assert.match(p.detail, /^vyřešen konflikt automaticky: #12 \(deploy\/fingerprints\/default\.json, docs\/platform\/zapojeni\.md\)$/m);
+  assert.doesNotMatch(p.detail, /#13 \(/);
+  assert.doesNotMatch(p.text, /vyřešen konflikt/);
+});

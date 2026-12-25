@@ -1,0 +1,145 @@
+name: teamwain mobile release tap
+
+# Reusable workflow (workflow_call), T95c2 (#924). Not run on its own: the project template `mobile-release-tap.yml` owns the trigger (`workflow_dispatch` ONLY: the approval webhook of the project dispatches it from the default
+# branch), the inputs and `run-name` (`r=<run>`: an earlier run with the same request makes a second tap do nothing). One run = the answer of a person to ONE request for a version of the mobile app:
+#   tap    checks the button, the version, the tag, the commit and the tests again and writes the final status (success with a mark / failure). Who may approve: `trust.actors` with the role `approvers`, as for every tap.
+#   tag    only after an approval: checks the mark with the key and creates the tag once. The ONLY job with `contents: write`; it reads the settings of the default branch and runs no code of the project or of a PR.
+#          An existing tag is never moved, overwritten or deleted; a repeated job creates nothing (a new attempt = a new approval).
+#   watch  reads the checks the build service writes on the commit, tells how each platform ended, and sends the guide for starting by hand when no check appears in time. It uses the minutes of GitHub Actions while it waits.
+# Teamwain publishes nothing (the build service may upload the app to the testers or as a draft, by its own settings); no key of a store or of the build service exists here.
+# NOTE (GitHub): a tag made with GITHUB_TOKEN starts no other workflow of this repository. Whether the webhook of the build service reacts to it is not documented; that is why `watch` has the guide.
+# NONCE: the scripts read the inputs of the dispatch from the event file ($GITHUB_EVENT_PATH); the nonce is in no `env:`, no `with:` and no `run:` - that is why this workflow has NO input for it.
+
+on:
+  workflow_call:
+    inputs:
+      group-prefix: { description: 'Start of the names of the concurrency groups in this file; a taken-over project (T94j) passes `teamwain-`.', type: string, required: false, default: '' }
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the other GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch).', type: string, required: true }
+      workflows-environment: { description: 'Environment of the approval HMAC key (names.environment).', type: string, required: true }
+      notify-environment: { description: 'Environment of the notification secrets (names.notifyEnvironment); the job `watch` only.', type: string, required: true }
+    secrets:
+      # the first one belongs to the workflows ENVIRONMENT (in a job with an environment the environment secret wins)
+      APPROVAL_HMAC_KEY: { required: false }
+      NOTIFY_BOT_TOKEN: { required: false }
+      EVENT_HMAC: { required: false }
+      NOTIFY_CHAT_ID: { required: false }
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tap:
+    name: Check and write the answer
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    # Environment because of the HMAC key (default branch only); GitHub-hosted, the nonce must not reach a shared server.
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 10
+    outputs:
+      approved: ${{ steps.tap.outputs.approved }}
+    permissions:
+      contents: read
+      # the tests of the commit are checked again
+      checks: read
+      # GET of the workflows environment; the list of the runs of this workflow (one-time use)
+      actions: read
+      # the final status of the request
+      statuses: write
+      # the open issue of the platform brake
+      issues: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Check the answer and write it
+        id: tap
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: mobile-release
+          args: --tap
+
+  tag:
+    name: Create the tag of the approved version
+    needs: tap
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.tap.result == 'success' && needs.tap.outputs.approved == 'true' }}
+    environment: ${{ inputs.workflows-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 10
+    concurrency:
+      group: ${{ inputs.group-prefix }}mobile-release-tag
+      cancel-in-progress: false
+    permissions:
+      # one POST of a new tag; the script has no update and no delete
+      contents: write
+      # the approval written by the job `tap`
+      statuses: read
+      # the open issue of the platform brake
+      issues: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Check the approval and create the tag
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: mobile-release
+          args: --tag
+
+  watch:
+    name: Watch the build of Android and iPhone
+    needs: [tap, tag]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.tag.result == 'success' }}
+    environment: ${{ inputs.notify-environment }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    # above the longest `watchMinutes` (300)
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Read the checks of the build service
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: mobile-release
+          args: --watch

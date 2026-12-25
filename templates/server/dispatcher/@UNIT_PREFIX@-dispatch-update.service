@@ -1,0 +1,18 @@
+# Template: automatic update of the Dispatcher (update.sh) - root, because it installs into @PREFIX@ and the unit directory and calls systemctl
+# (like the manual install.sh). The code runs only from @PREFIX@ (a snapshot verified against git blob ids), never from a home directory.
+[Unit]
+Description=Factory - automatic update of the Dispatcher from a snapshot of the default branch
+Wants=network-online.target
+After=network-online.target
+@ON_FAILURE@
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/bin/bash @PREFIX@/update.sh
+TimeoutStartSec=600
+Environment=HOME=@UPDATE_DIR@
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes

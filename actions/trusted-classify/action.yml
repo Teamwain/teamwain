@@ -1,0 +1,37 @@
+name: teamwain trusted-classify
+description: >-
+  Classifies a PR (docs | code) and selects the check areas with the rules of the DEFAULT BRANCH, not of the PR checkout
+  (`git archive` of teamwain.config.json and files.*). Any failure = the full suite (fail closed). Needs a checkout with fetch-depth 0.
+inputs:
+  default-branch:
+    description: Default branch of the project (project.defaultBranch).
+    required: true
+outputs:
+  kind:
+    description: docs | code
+    value: ${{ steps.cls.outputs.kind }}
+  areas:
+    description: CSV of the affected areas ('' = everything)
+    value: ${{ steps.cls.outputs.areas }}
+  all:
+    description: 'true = the full suite'
+    value: ${{ steps.cls.outputs.all }}
+runs:
+  using: composite
+  steps:
+    - id: cls
+      shell: bash
+      env:
+        BASE_BRANCH: ${{ inputs.default-branch }}
+        ACTION_ROOT: ${{ github.action_path }}
+      run: |
+        case "$BASE_BRANCH" in ''|-*|*[!A-Za-z0-9_./-]*|*..*) echo "::error::invalid default branch"; exit 1;; esac
+        TRUSTED="$RUNNER_TEMP/teamwain-trusted"
+        TEAMWAIN="$ACTION_ROOT/../.."
+        if node "$TEAMWAIN/scripts/workflows/run-task.mjs" trusted-project --ref "refs/remotes/origin/$BASE_BRANCH" --dest "$TRUSTED" \
+           && TEAMWAIN_PROJECT_ROOT="$TRUSTED" node "$TEAMWAIN/scripts/workflows/run-task.mjs" gate-classify --git "refs/remotes/origin/$BASE_BRANCH" --github-output; then
+          :
+        else
+          echo "::warning::classification from the default branch failed -> full suite"
+          { echo "kind=code"; echo "areas="; echo "all=true"; } >> "$GITHUB_OUTPUT"
+        fi

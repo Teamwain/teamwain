@@ -1,0 +1,52 @@
+name: teamwain takeover compare
+
+# Reusable workflow (workflow_call), T94g2 (#922): a project that is being taken over keeps its own automation; after a pull request is closed, this run compares what happened with what Teamwain would have decided.
+# The answer goes ONLY to the summary of the run (core/takeover/replay/). A failed comparison is a warning, never a red run: it must not look like a failed check of the project.
+# SAFETY: every permission is `read`, no secret, no `pull_request_target`, no checkout of the pull request: the config and the rules come from the DEFAULT BRANCH, everything of the pull request is data read from the API.
+# Called from templates/workflows/takeover-compare.yml, which owns the trigger.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light).', type: string, required: false, default: '"ubuntu-slim"' }
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch); its config and rules decide, never the pull request.
+        type: string
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compare:
+    name: Compare a closed pull request with Teamwain
+    if: ${{ github.event_name == 'pull_request' && github.event.action == 'closed' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 10
+    permissions:
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Compare
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          task: takeover-compare

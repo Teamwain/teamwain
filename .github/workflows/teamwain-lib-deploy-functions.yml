@@ -1,0 +1,1061 @@
+name: teamwain deploy functions
+
+# Reusable workflow (workflow_call), port of the upstream deploy-functions workflow (jobs 1:1, T2g4b1 / #103): Cloud Functions deploy from a deploy runner through Workload Identity Federation - no service
+# account key, no repository secret (the notification secrets of the job `after` are the only secrets, as upstream). Called from templates/workflows/deploy-functions.yml, which owns the trigger
+# (workflow_dispatch ONLY), the inputs, `run-name` and `concurrency` (group `deploy`, the group the window / hotfix wait for; a group in the callee AND the caller would block the run).
+# The window and the hotfix start it through the deploy adapter (`dispatch-deploy`) with `origin` + `context`; the summary, the hosting decision and the notification are the job `after`.
+#
+# WHY THE CALLER FILE IS NAMED `deploy-*.yml`: the WIF provider of the project may let in only a `workflow_ref` that starts with `.github/workflows/deploy-` (+ the default branch + the event
+# workflow_dispatch). For a reusable workflow the claim `workflow_ref` is the CALLER, so the template must stay `deploy-functions.yml`. Nothing here is a security boundary by itself: the guards below
+# (event, repository, default branch) only fail fast and clearly; the boundary is the WIF condition.
+#
+# Differences from upstream (everything else is 1:1 - the order of the jobs and steps, the retries, the fail-closed switches):
+#  * Generalised: project id, WIF provider, deployer account, runners, environment, time zone, dotenv line, live-env defaults file, fingerprints dir, install / build commands come from INPUTS (the caller template fills
+#    them from teamwain.config.json); `vendor-core --prepare|--check` = the optional `prepareCommand` / `checkCommand` of the deploy adapter (task `project-command`, argv from the config, no shell, skipped when not set).
+#  * TOKEN (decision of Chat, 9. 12. 2026): the CLIs of the port read an access token from the environment (no ADC). The jobs `deploy` and `rollback` ask the auth action for `token_format: access_token`; the output
+#    goes ONLY into the `env` of the steps that need it (GCP_ACCESS_TOKEN), never into GITHUB_ENV, a job output or the log (`::add-mask::`). The credentials file for the firebase CLI stays as upstream.
+#    Right after the login the step "Verify the token" replaces the upstream check of the OIDC -> STS exchange: `deploy-auth probe` + the first live read (check-secrets).
+#    The access token lives one hour; the deploy job may run longer, so the token of the post-deploy steps is a fresh one (an extra login with the SAME service account, no new permission).
+#  * NOT in this version (the approval adapter is #10, the approval of steps #54): the jobs `frozen-gate`, `approval-check`, `approval-consume`, `deploy-velky-den` (the second service account) and the input
+#    `allow_frozen` - a change in a frozen function is a manual deploy. `aif-window` (dead upstream) and the `factory-events` step: hook for the notify adapter (#10), the job `after` sends through core/messages.
+#  * The rollback applies for real: `rollback-run --apply --snapshot <file>` (the port is a dry run without --apply, review #102).
+#
+# Security: `permissions: {}` on the workflow, minimal per job (never more than upstream); WIF (`id-token: write`) only in the jobs that deploy or roll back; the deploy job has no write right to the repository
+# (the result travels as an artifact; the job `records`, without id-token and without a cloud identity, writes the branch / tags / PR); the dependencies are installed with NPM_CONFIG_IGNORE_SCRIPTS (an install script
+# would see the OIDC token endpoint of the job); no PR code runs (the workflow runs from the default branch); every input is validated before use and reaches a script through `env` or a validated run-task argument,
+# never `${{ inputs.* }}` inside `run:`; the logs of firebase go through `filter-debug-log`.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control); runs no PR code and has no cloud identity.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      runs-on-deploy:
+        description: JSON of the deploy-runner label(s) (runners.deploy); the jobs with the cloud identity. Should be an ephemeral runner, a label guards nothing.
+        type: string
+        required: true
+      notify-environment:
+        description: GitHub environment of the notification secrets (names.notifyEnvironment); used by the job `after` only.
+        type: string
+        required: true
+      project-id:
+        description: Cloud project id (adapterOptions.deploy-firebase.projectId).
+        type: string
+        required: true
+      wif-provider:
+        description: 'Full name of the Workload Identity provider (projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>).'
+        type: string
+        required: true
+      deployer-sa:
+        description: E-mail of the deployer service account the WIF provider lets impersonate.
+        type: string
+        required: true
+      timezone:
+        description: IANA time zone of the deploy tags (project.timezone).
+        type: string
+        required: true
+      fingerprints-dir:
+        description: Directory of the fingerprints (files.fingerprintsDir).
+        type: string
+        required: true
+      dotenv-line:
+        description: 'The single dotenv line NAME=value of the deploy (project data; upper-case name, no spaces or quotes).'
+        type: string
+        required: true
+      live-env-defaults:
+        description: Path of the live-env defaults data file in the project (check-live-env --defaults).
+        type: string
+        required: true
+      rotated-secrets:
+        description: 'Optional comma-separated names of rotated secrets that must never appear in a dotenv (check-functions-env --rotated).'
+        type: string
+        required: false
+        default: ''
+      install-command:
+        description: Dependency install command of the project; runs with NPM_CONFIG_IGNORE_SCRIPTS=true (set by the caller template).
+        type: string
+        required: false
+        default: 'npm ci --ignore-scripts --no-audit --no-fund'
+      build-command:
+        description: Build command of the project (all codebases); runs after prepareCommand / checkCommand (set by the caller template).
+        type: string
+        required: false
+        default: 'npm run build'
+      node-options:
+        description: 'Optional NODE_OPTIONS of the jobs (for example --dns-result-order=ipv4first on a server without IPv6).'
+        type: string
+        required: false
+        default: ''
+      codebase:
+        description: 'Which codebase to deploy (all = every one with a change).'
+        type: string
+        required: false
+        default: all
+      only:
+        description: 'Only these functions (comma separated). Empty = everything the plan marks.'
+        type: string
+        required: false
+        default: ''
+      dry-run:
+        description: "A real deploy ONLY with the exact value 'false'; anything else = a dry run (the plan and the permission checks only)."
+        type: string
+        required: false
+        default: 'true'
+      include-critical:
+        description: "'false' = critical functions are skipped, 'true' = each is deployed ALONE with a smoke test."
+        type: string
+        required: false
+        default: 'false'
+      mode:
+        description: 'batch = batches of 10, critical one by one; fast = account groups (the window plan needs fast).'
+        type: string
+        required: false
+        default: batch
+      origin:
+        description: 'Who started the run: manual | window | hotfix (window / hotfix: the job `after` sends the summary and decides about the hosting).'
+        type: string
+        required: false
+        default: manual
+      context:
+        description: 'JSON for the summary (window, source, reason, runUrl, manualOnly) - sent by the window / hotfix; it never reaches the job `deploy`.'
+        type: string
+        required: false
+        default: '{}'
+    secrets:
+      NOTIFY_BOT_TOKEN:
+        required: false
+      EVENT_HMAC:
+        required: false
+      NOTIFY_CHAT_ID:
+        required: false
+
+# Nothing at the workflow level; every job asks for what it needs (a new job without its own block gets nothing).
+permissions: {}
+
+# `bash` = `bash --noprofile --norc -eo pipefail {0}` for every `run` step (`cmd | tee` must not swallow the failure of `cmd`).
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Inputs reach the scripts through env (never `${{ }}` inside `run`); the values are validated in the step "Check the inputs". The dry-run switch fails closed: a real deploy only for the exact 'false'.
+  IN_CODEBASE: ${{ inputs.codebase }}
+  IN_ONLY: ${{ inputs.only }}
+  IN_DRY_RUN: ${{ inputs.dry-run == 'false' && 'false' || 'true' }}
+  IN_INCLUDE_CRITICAL: ${{ inputs.include-critical }}
+  IN_MODE: ${{ inputs.mode }}
+  IN_ORIGIN: ${{ inputs.origin }}
+  GUARD_REPO: ${{ inputs.repo }}
+  GUARD_REF: refs/heads/${{ inputs.default-branch }}
+  NODE_OPTIONS: ${{ inputs.node-options }}
+
+jobs:
+  # Will a rollback / a drill run? The workflow decides ITSELF: context.rollback (the caller) + vars.ROLLBACK_ENABLED + a real run + origin. Control runner, read-only, no cloud identity and no npm:
+  # the free JSON `context` never reaches the job `deploy` (OIDC). An invalid drill = a red job -> `deploy` does not run.
+  rollback-gate:
+    name: Rollback gate (switch and context)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      rollback: ${{ steps.gate.outputs.rollback }}
+      drill: ${{ steps.gate.outputs.drill }}
+    steps:
+      # actions/checkout v5.0.1 - scripts and data of the project only (no npm ci, no build)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Decision about the rollback
+        id: gate
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLLBACK_ENABLED: ${{ vars.ROLLBACK_ENABLED }}
+          ORIGIN: ${{ inputs.origin }}
+          DRY_RUN: ${{ inputs.dry-run == 'false' && 'false' || 'true' }}
+          ONLY: ${{ inputs.only }}
+          CONTEXT: ${{ inputs.context }}
+        with:
+          task: rollback-gate
+          args: --github-output
+
+  # The deploy job: build, plan, the steps, the record. 150 min (a big deploy = ~20 steps of 2-3 min). It does NOT write to the repository (contents: read): the fingerprints and tags travel as an artifact.
+  deploy:
+    name: Functions deploy
+    needs: rollback-gate
+    if: ${{ !cancelled() && needs.rollback-gate.result == 'success' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-deploy) }}
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: read
+    outputs:
+      deployed: ${{ steps.names.outputs.deployed }}
+      has_records: ${{ steps.record.outputs.has_records }}
+      # true = the snapshot of the revisions is saved (artifact rollback-snapshot) -> the job `rollback` may use it
+      snapshot: ${{ steps.snapdone.outputs.done }}
+      # true = the artifact deploy-plan is uploaded (the job records downloads it; otherwise verify-records only warns)
+      plan: ${{ steps.planfile.outputs.exists }}
+      # what the window plan chose (origin=window; otherwise the input only) - for the job `after`
+      planned: ${{ inputs.origin == 'window' && steps.wplan.outputs.only || inputs.only }}
+      # outputs of the window plan for the summary (the list "by hand", the STOP of the plan, the big-deploy warning); available even when the plan step ended red
+      window_manual: ${{ steps.wplan.outputs.manual }}
+      window_alert: ${{ steps.wplan.outputs.alert }}
+      window_warning: ${{ steps.wplan.outputs.warning }}
+      # rules / indexes of the default branch differ from the live ones (sentences; empty = the same) - a report for the summary only
+      rules_drift: ${{ steps.drift.outputs.drift }}
+      rules_drift_error: ${{ steps.drift.outputs.drift_error }}
+    steps:
+      # FIRST step: nothing else (not even a checkout) runs outside the default branch of this repository.
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::Deploy is allowed only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      - name: Check the inputs
+        env:
+          IN_PROJECT: ${{ inputs.project-id }}
+          IN_WIF: ${{ inputs.wif-provider }}
+          IN_SA: ${{ inputs.deployer-sa }}
+          IN_TZ: ${{ inputs.timezone }}
+          IN_FPDIR: ${{ inputs.fingerprints-dir }}
+          IN_LINE: ${{ inputs.dotenv-line }}
+          IN_DEFAULTS: ${{ inputs.live-env-defaults }}
+          IN_ROTATED: ${{ inputs.rotated-secrets }}
+          IN_NODE_OPTIONS: ${{ inputs.node-options }}
+        run: |
+          fail() { echo "::error::Invalid input: $1"; exit 1; }
+          [[ "$IN_ONLY" =~ ^[A-Za-z0-9_,]*$ ]] || fail "only (function names separated by commas: letters, digits, _)"
+          [[ "$IN_CODEBASE" =~ ^(all|[a-z][a-z0-9-]{0,40})$ ]] || fail "codebase"
+          [[ "$IN_INCLUDE_CRITICAL" =~ ^(true|false)$ ]] || fail "include-critical (true | false)"
+          [[ "$IN_MODE" =~ ^(batch|fast)$ ]] || fail "mode (batch | fast)"
+          [[ "$IN_ORIGIN" =~ ^(manual|window|hotfix)$ ]] || fail "origin (manual | window | hotfix)"
+          [[ "$IN_PROJECT" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || fail "project-id"
+          [[ "$IN_WIF" =~ ^projects/[0-9]+/locations/global/workloadIdentityPools/[A-Za-z0-9._-]+/providers/[A-Za-z0-9._-]+$ ]] || fail "wif-provider"
+          [[ "$IN_SA" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$ ]] || fail "deployer-sa"
+          [[ "$IN_TZ" =~ ^[A-Za-z]+(/[A-Za-z_+-]+)*$ ]] || fail "timezone"
+          [[ "$IN_FPDIR" =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]{0,100}$ && "$IN_FPDIR" != *..* && "$IN_FPDIR" != */ ]] || fail "fingerprints-dir"
+          [[ "$IN_LINE" =~ ^[A-Z][A-Z0-9_]{0,63}=[A-Za-z0-9_.:@/+-]{0,100}$ ]] || fail "dotenv-line (NAME=value)"
+          [[ "$IN_DEFAULTS" =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]{0,100}$ && "$IN_DEFAULTS" != *..* ]] || fail "live-env-defaults"
+          [[ "$IN_ROTATED" =~ ^[A-Z0-9_,]*$ ]] || fail "rotated-secrets"
+          [[ "$IN_NODE_OPTIONS" =~ ^[A-Za-z0-9=_.\ -]*$ ]] || fail "node-options"
+          # origin=window: the window plan is counted by THIS job (window-plan), not by the caller. `only` must be empty and the mode fast, otherwise the plan of the window and the real
+          # selection of the steps would drift apart. Fail closed: nothing is deployed.
+          if [ "$IN_ORIGIN" = window ]; then
+            [ -z "$IN_ONLY" ] || { echo "::error::origin=window: only must be empty (the window plan is counted on the server)."; exit 1; }
+            [ "$IN_MODE" = fast ] || { echo "::error::origin=window: mode must be fast."; exit 1; }
+          fi
+
+      # actions/checkout v5.0.1
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      # Nothing is installed here: Node and firebase-tools are on the PATH of the deploy runner. Only a check.
+      - name: Diagnostics and a check of the tools
+        run: |
+          node -v; npm -v; firebase --version; uname -m
+          [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ] || { echo "::error::Node >= 22 is required."; exit 1; }
+
+      # The fingerprints on the default branch must match production: an unmerged PR from the last run = a stale plan. (A dry run writes nothing, so it is not blocked.)
+      - name: No PR with fingerprints from the last deploy is waiting
+        if: inputs.dry-run == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The token goes through `curl -K -` (a config on stdin), not through process arguments (visible in ps).
+          printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | curl -fsS -K - -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" > open-prs.json
+          open=$(node -e 'const p=JSON.parse(require("fs").readFileSync("open-prs.json","utf8"));console.log(p.filter(x=>x.head.ref.startsWith("deploy-records/")).map(x=>"#"+x.number).join(" "))')
+          rm -f open-prs.json
+          if [ -n "$open" ]; then
+            echo "::error::A PR with fingerprints from the last deploy is waiting ($open). Merge (or close) it and run again - otherwise the plan would deploy what is already deployed."
+            exit 1
+          fi
+
+      # No lifecycle scripts (review #260 upstream, B1): `id-token: write` exposes the OIDC token endpoint to EVERY step of the job, so the postinstall script of a dependency could ask for a JWT itself.
+      # NPM_CONFIG_IGNORE_SCRIPTS makes the project's own install command safe whatever it contains. What would run at Cloud Build runs at Google (the source goes up without node_modules).
+      - name: Install dependencies (no lifecycle scripts)
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+        run: bash -ec "$INSTALL_COMMAND"
+
+      # The optional commands of the deploy adapter (adapterOptions.deploy-firebase.prepareCommand / checkCommand, argv, no shell); not configured = the step logs and ends.
+      - name: Prepare (prepareCommand of the config, optional)
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: project-command
+          args: --which=prepare
+
+      - name: Check what was prepared (checkCommand of the config, optional)
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: project-command
+          args: --which=check
+
+      # The same commands as `predeploy` of the firebase config: ONE build of all codebases instead of one before every step.
+      - name: Build (all codebases)
+        env:
+          BUILD_COMMAND: ${{ inputs.build-command }}
+        run: bash -ec "$BUILD_COMMAND"
+
+      # SEC-ENV-GUARD: read only (no cloud login). The deploy goes through firebase.deploy.<codebase>.json WITHOUT predeploy, so the dotenv check of predeploy does not run here. A failure = STOP with the NAMES of variables, never values.
+      - name: Check dotenv and functions.ignore (SEC-ENV-GUARD, read only)
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: check-functions-env
+          args: --line=${{ inputs.dotenv-line }} --rotated=${{ inputs.rotated-secrets }}
+
+      # google-github-actions/auth v3.0.0 - no JSON key, only the exchange of the OIDC token. `token_format: access_token` adds the short access token for the REST CLIs (see the header);
+      # `create_credentials_file` stays for the firebase CLI. Retries (upstream, 7. 10. 2026): GitHub OIDC sometimes returns 504 - two more attempts after 20 s; only the third failure fails the run.
+      - name: Login to the cloud (Workload Identity) - attempt 1
+        id: auth1
+        continue-on-error: true
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.deployer-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Pause before the next login attempt
+        if: steps.auth1.outcome == 'failure'
+        run: sleep 20
+
+      - name: Login to the cloud (Workload Identity) - attempt 2
+        id: auth2
+        if: steps.auth1.outcome == 'failure'
+        continue-on-error: true
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.deployer-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Pause before the next login attempt
+        if: steps.auth2.outcome == 'failure'
+        run: sleep 20
+
+      - name: Login to the cloud (Workload Identity) - attempt 3
+        id: auth3
+        if: steps.auth1.outcome == 'failure' && steps.auth2.outcome == 'failure'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.deployer-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: true
+          export_environment_variables: true
+
+      # The token is masked explicitly (the auth action masks it too) and goes only into the `env` of the steps below that read it.
+      - name: Mask the access token
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
+        run: |
+          [ -n "$GCP_ACCESS_TOKEN" ] || { echo "::error::The login did not return an access token."; exit 1; }
+          echo "::add-mask::$GCP_ACCESS_TOKEN"
+
+      # Verify the token (replaces the upstream check of the OIDC -> STS exchange): the probe (the token is there, retried) and the FIRST live read right after it (check-secrets, key NAMES only) - a token the cloud
+      # does not accept ends here with a clear error, not in the middle of the deploy.
+      - name: Verify the token (probe)
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
+        with:
+          task: deploy-auth
+          args: probe --label verify-token
+
+      # NAMES of the keys only (never values), through the REST API. A missing key would fail the deploy in the middle. `--server`: only functions the server may deploy (the same rule as the window selection).
+      - name: Keys in Secret Manager (the first live read = verification of the token)
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
+        with:
+          task: check-secrets
+          args: --server
+
+      # The plan against the stored fingerprints + --live (read only). plan exits 1 on a change in a frozen function = STOP, but the plan is printed first; the error is then reported by "Select the steps".
+      # Two calls as upstream (text, JSON); the output goes to files (stdout-file), the exit code is judged below.
+      - name: Deploy plan (text)
+        id: plantxt
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
+        with:
+          task: plan
+          args: --live
+          stdout-file: plan.txt
+          allow-failure: 'true'
+
+      - name: Deploy plan (JSON)
+        id: planjson
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
+        with:
+          task: plan
+          args: --live --json
+          stdout-file: plan.json
+          allow-failure: 'true'
+
+      - name: Deploy plan (check and summary)
+        run: |
+          cat plan.txt
+          [ -s plan.json ] || { echo "::error::plan did not produce a plan (a missing stored fingerprint / another format? see the output above)."; exit 1; }
+          { echo '### Deploy plan'; echo '```'; sed -n '1,200p' plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      # Only a REPORT: the live rules / indexes against the files of the checkout (read only, role firebase.viewer). A difference is NEVER deployed; the sentences go to the summary of the job `after`.
+      # The report must not stop the deploy of the functions: a failure only warns (R2 upstream: only the login attempts have continue-on-error).
+      - name: Rules and indexes - live vs default branch (report only)
+        id: drift
+        timeout-minutes: 3
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
+        with:
+          task: rules-drift
+          args: --github-output
+          allow-failure: 'true'
+
+      - name: Rules and indexes - the comparison failed
+        if: steps.drift.outputs.code != '0'
+        env:
+          CODE: ${{ steps.drift.outputs.code }}
+        run: echo "::warning::The comparison of the rules and indexes with the live ones failed (exit $CODE) - nothing is reported or deployed."
+
+      # origin=window: the pure window plan over plan.json (no network): what the server may deploy (`only`), what goes "by hand" (`manual`, the summary only), the STOP "the plan needs a human" (`alert`).
+      # FAIL CLOSED: a script error and a non-empty `alert` = a RED step, nothing is deployed. The outputs are read by "Select the steps" and the job `after`.
+      - name: Window plan (server, origin=window)
+        id: wplan
+        if: inputs.origin == 'window'
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: window-plan
+          args: --plan plan.json --github-output
+
+      - name: Window plan - STOP when it needs a human
+        if: inputs.origin == 'window'
+        env:
+          ALERT: ${{ steps.wplan.outputs.alert }}
+        run: |
+          if [ -n "$ALERT" ]; then
+            echo "::error::STOP: the window plan needs a human: $ALERT"
+            exit 1
+          fi
+
+      # Dry run: the smoke is only a read through the API (the state ACTIVE of all functions); it proves REST + the token on the server, so it must NOT be continue-on-error. The HTTP part cannot run here: job smoke-http.
+      # It stands BEFORE "Select the steps": even when the plan reports a frozen change (and the selection turns the run red), the dry run has shown that REST and the token work.
+      - name: Smoke of the current state (dry run, no HTTP)
+        if: inputs.dry-run != 'false'
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
+        with:
+          task: smoke
+          args: --no-http
+
+      # DEPLOY-AUTH-1: the dry run proves the probe the real run calls before every step too.
+      - name: Probe of the login of the steps (dry run)
+        if: inputs.dry-run != 'false'
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
+        with:
+          task: deploy-auth
+          args: probe --label dry-run
+
+      # The selection of the steps. origin=window: the selection is made by the window plan (output `only` of wplan), the input `only` is empty there. An empty selection of the window means "nothing to deploy
+      # from the server" (NOT "everything by the plan" as in a manual run with an empty `only`) -> no steps.
+      - name: Select the steps (prepare)
+        id: sel
+        env:
+          SEL_ONLY: ${{ inputs.origin == 'window' && steps.wplan.outputs.only || inputs.only }}
+        run: |
+          [[ "$SEL_ONLY" =~ ^[A-Za-z0-9_,]*$ ]] || { echo "::error::invalid selection of functions"; exit 1; }
+          echo "only=$SEL_ONLY" >> "$GITHUB_OUTPUT"
+          if [ "$IN_ORIGIN" = window ] && [ -z "$SEL_ONLY" ]; then
+            echo "Window: the plan has no functions to deploy from the server (see the step Window plan)." | tee steps.txt
+            : > steps.tsv
+            { echo '### Steps'; echo '```'; cat steps.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Select the steps (ci-steps)
+        id: ci
+        if: steps.sel.outputs.skip != 'true'
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: ci-steps
+          args: --plan plan.json --codebase ${{ inputs.codebase }} --only=${{ steps.sel.outputs.only }} --include-critical ${{ inputs.include-critical }} --mode ${{ inputs.mode }} --server true --tsv steps.tsv
+          stdout-file: steps.txt
+          allow-failure: 'true'
+
+      # B5: a selection error (frozen, evidence != code, a typo in `only`) = a RED step even in a dry run. The dry run ends here in effect: it has no deploy steps.
+      - name: Select the steps (result)
+        if: steps.sel.outputs.skip != 'true'
+        env:
+          CODE: ${{ steps.ci.outputs.code }}
+        run: |
+          cat steps.txt
+          { echo '### Steps'; echo '```'; cat steps.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CODE" != 0 ]; then
+            echo "::error::STOP: the selection of the steps failed (exit $CODE) - a change in a frozen function, evidence != code, a typo in only or a function outside the server in only. Nothing is deployed."
+            exit "$CODE"
+          fi
+
+      - name: Names of the functions of the steps
+        id: stepnames
+        run: |
+          names=$(cut -f3 steps.tsv | paste -sd, - || true)
+          [[ "$names" =~ ^[A-Za-z0-9_,]*$ ]] || { echo "::error::invalid function names in the step list"; exit 1; }
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+
+      # ENV-1: with a dotenv firebase-tools drops the env of the live functions. When a live value differs from the default in the code, STOP before the deploy. Read only; only function and variable NAMES are printed.
+      # Runs in a dry run too (an early warning). Nothing to deploy = nothing to check.
+      - name: Check the live env before the dotenv (ENV-1)
+        if: steps.stepnames.outputs.names != ''
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
+        with:
+          task: check-live-env
+          args: --defaults ${{ inputs.live-env-defaults }} --only ${{ steps.stepnames.outputs.names }} --plan plan.json
+
+      # RELEASE-ROLLBACK-1: the revisions the traffic goes to BEFORE the deploy (read only) - the job `rollback` returns the traffic to them. Without a snapshot nothing is deployed (the step fails -> no deploy).
+      - name: Snapshot of the revisions before the deploy (rollback)
+        id: snap
+        if: inputs.dry-run == 'false' && needs.rollback-gate.outputs.rollback == 'true' && steps.stepnames.outputs.names != ''
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
+        with:
+          task: rollback-run
+          args: --snapshot-out revisions-before.json --only ${{ steps.stepnames.outputs.names }}
+
+      - name: Snapshot saved
+        id: snapdone
+        if: steps.snap.outcome == 'success'
+        run: echo "done=true" >> "$GITHUB_OUTPUT"
+
+      # actions/upload-artifact v4.6.2 - BEFORE the deploy, so the job `rollback` always has it when anything could have been deployed.
+      - name: Upload the snapshot (rollback)
+        if: steps.snapdone.outputs.done == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rollback-snapshot
+          path: revisions-before.json
+          retention-days: 7
+          if-no-files-found: error
+
+      # The plan of this run for the check of the fingerprints in the job `records` (verify-records). A missing plan.json must not fail the deploy: the upload warns and the output `plan` tells the job records whether the artifact exists.
+      - name: Is the plan available?
+        id: planfile
+        if: inputs.dry-run == 'false'
+        run: |
+          if [ -s plan.json ]; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "::warning::plan.json is missing - records verifies the fingerprints without a plan."; fi
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the plan (for the check of the fingerprints)
+        if: inputs.dry-run == 'false'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: deploy-plan
+          path: plan.json
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Configuration for one codebase each (without predeploy)
+        if: inputs.dry-run == 'false'
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const cfg = JSON.parse(fs.readFileSync('firebase.json', 'utf8').replace(/^﻿/, ''));
+          const fns = Array.isArray(cfg.functions) ? cfg.functions : [cfg.functions];
+          for (const f of fns) {
+            const { predeploy, ...rest } = f;
+            const cb = f.codebase ?? 'default';
+            fs.writeFileSync(`firebase.deploy.${cb}.json`, JSON.stringify({ functions: [rest] }, null, 2) + '\n');
+            console.log(`firebase.deploy.${cb}.json (without predeploy: ${(predeploy ?? []).length} commands)`);
+          }
+          NODE
+
+      # ENV-1 (#574): no .env in the repository. Without a dotenv firebase-tools would take the env of the live function: old values would stay forever and new functions would get nothing. The single line is written right
+      # before the deploy and deleted right after it (the step "Clean up the dotenv", always()). It is not in the source archive: functions.ignore excludes .env.*.
+      - name: Temporary dotenv for the deploy (ENV-1)
+        if: inputs.dry-run == 'false'
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: prepare-dotenv
+          args: --line=${{ inputs.dotenv-line }}
+
+      # The step loop (actions/deploy-steps): every critical function ALONE + a smoke; the first error = STOP; the auth probe before every step; a retry only when firebase failed before it started to deploy.
+      - name: Deploy by steps
+        id: deploy
+        if: inputs.dry-run == 'false'
+        uses: teamwain/teamwain/actions/deploy-steps@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
+        with:
+          project-id: ${{ inputs.project-id }}
+
+      # ENV-1: the clean-up even after a failed deploy (always) and a proof in the summary: no `.env*` stays on the runner.
+      - name: Clean up the dotenv (ENV-1) - remove
+        if: always() && inputs.dry-run == 'false'
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: prepare-dotenv
+          args: --cleanup
+
+      - name: Clean up the dotenv (ENV-1) - check
+        if: always() && inputs.dry-run == 'false'
+        run: |
+          left=$(find . -maxdepth 4 -name '.env*' -not -path '*/node_modules/*' -not -path './.git/*' 2>/dev/null | sort || true)
+          if [ -n "$left" ]; then
+            echo "::error::A dotenv stayed on the runner: $left"
+            exit 1
+          fi
+          echo '### dotenv: no `.env*` stayed after the deploy ✅' >> "$GITHUB_STEP_SUMMARY"
+
+      # The access token of the first login is up to an hour old and the deploy may have run longer: the post-deploy steps get a fresh one (the same service account, no credentials file, nothing exported).
+      - name: Fresh login for the post-deploy steps
+        id: authpost
+        if: inputs.dry-run == 'false' && steps.deploy.outcome == 'success'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.deployer-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Names of the deployed functions
+        id: names
+        if: always() && inputs.dry-run == 'false'
+        run: |
+          all=$(cat deployed-*.txt 2>/dev/null | paste -sd, - || true)
+          [[ "$all" =~ ^[A-Za-z0-9_,]*$ ]] || { echo "::error::invalid names in deployed-*.txt"; exit 1; }
+          echo "deployed=$all" >> "$GITHUB_OUTPUT"
+
+      # The FULL smoke (no HTTP) only with nothing "extra" (nothing skipped, no filter, the whole codebase), otherwise the deployed functions; #1991 upstream: then --check-latest (traffic pinned after a rollback gives the new
+      # revision nothing -> a red line with the --to-latest command). The marker `PŘESKOČENO` is the one written by ci-steps (lib/server-scope).
+      - name: Smoke after the deploy (what to check)
+        id: post
+        if: inputs.dry-run == 'false' && steps.deploy.outcome == 'success'
+        run: |
+          if grep -q 'PŘESKOČENO' steps.txt || [ -n "$IN_ONLY" ] || [ "$IN_ORIGIN" = window ] || [ "$IN_CODEBASE" != all ]; then echo "full=false" >> "$GITHUB_OUTPUT"; else echo "full=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Smoke after the deploy (the deployed functions, state ACTIVE, no HTTP)
+        if: inputs.dry-run == 'false' && steps.deploy.outcome == 'success' && steps.post.outputs.full != 'true' && steps.names.outputs.deployed != ''
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.authpost.outputs.access_token }}
+        with:
+          task: smoke
+          args: --only ${{ steps.names.outputs.deployed }} --no-http
+
+      - name: Smoke after the deploy (everything, state ACTIVE, no HTTP)
+        if: inputs.dry-run == 'false' && steps.deploy.outcome == 'success' && steps.post.outputs.full == 'true'
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.authpost.outputs.access_token }}
+        with:
+          task: smoke
+          args: --no-http
+
+      - name: Traffic on the newest revision (--check-latest)
+        if: inputs.dry-run == 'false' && steps.deploy.outcome == 'success' && steps.names.outputs.deployed != ''
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.authpost.outputs.access_token }}
+        with:
+          task: rollback-run
+          args: --check-latest --only ${{ steps.names.outputs.deployed }}
+
+      # Writes the fingerprints of the functions that were REALLY deployed (also after a failure in the middle: what is deployed is the truth about production). The tag time is in the project time zone.
+      # A failure of one codebase does not stop the others (actions/deploy-record); the step ends red afterwards.
+      - name: Write the fingerprints
+        id: record
+        if: always() && inputs.dry-run == 'false'
+        uses: teamwain/teamwain/actions/deploy-record@v0.5.0
+        with:
+          timezone: ${{ inputs.timezone }}
+
+      # R3: only the lines with an API error (allowlist), redacted (tokens, JWT, signed URLs...); the whole log is never printed.
+      - name: Errors from firebase-debug.log (on failure)
+        if: failure()
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: filter-debug-log
+          args: firebase-debug.log
+
+      # The file with the cloud configuration is deleted. The job has no write right to git at all (the job `records` does it, without id-token).
+      - name: Clean up the credentials file
+        if: always()
+        run: |
+          if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ] && [ -f "$GOOGLE_APPLICATION_CREDENTIALS" ]; then
+            rm -f -- "$GOOGLE_APPLICATION_CREDENTIALS"
+            echo "The file with the credentials configuration is deleted."
+          fi
+          rm -f -- gha-creds-*.json firebase.deploy.*.json step.log
+
+      # The artifact for the job `records`: ONLY the changed fingerprints + the list of tags (nothing else: no build, no cloud files).
+      - name: Prepare the artifact with the fingerprints
+        if: always() && steps.record.outputs.has_records == 'true'
+        env:
+          FPDIR: ${{ inputs.fingerprints-dir }}
+        run: |
+          rm -rf records-out && mkdir -p "records-out/$FPDIR"
+          changed=$(git status --porcelain -- "$FPDIR" | sed -E 's/^.{3}//' | grep -E "^$FPDIR/[A-Za-z0-9_.-]+\.json\$" || true)
+          if [ -z "$changed" ]; then echo "::error::has_records=true, but no fingerprint file changed."; exit 1; fi
+          while read -r f; do cp "$f" "records-out/$FPDIR/"; done <<< "$changed"
+          cp deploy-tags.txt records-out/deploy-tags.txt
+          echo "In the artifact:"; find records-out -type f | sort
+
+      # actions/upload-artifact v6.0.0
+      - name: Upload the fingerprints as an artifact
+        if: always() && steps.record.outputs.has_records == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: deploy-records
+          path: records-out
+          retention-days: 7
+          if-no-files-found: error
+
+  # The write of the result to git: a branch + tags + a PR. The default branch is NOT written to. No `id-token`, no build, no cloud identity. The tag points to the deployed commit (checkout of $GITHUB_SHA).
+  # A dry run and a run without a deployed function do not start it. RELEASE-ROLLBACK-1: it waits for smoke-http and rollback; after a rollback the fingerprints are NOT written (production runs on the previous revisions).
+  records:
+    name: Fingerprints and tags (branch + PR)
+    needs: [deploy, smoke-http, rollback]
+    if: ${{ always() && needs.deploy.outputs.has_records == 'true' && needs.rollback.result == 'skipped' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-deploy) }}
+    timeout-minutes: 15
+    # statuses / checks: the stamp of the gate (+ the docs verification) on the PR with fingerprints after the safety check (records-merge)
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: write
+      checks: read
+    # AUTO-1: the result of the automatic merge for the job `after` (merged | waiting | empty = the PR was not created)
+    outputs:
+      merge: ${{ steps.merge.outputs.merge }}
+      pr_url: ${{ steps.merge.outputs.pr_url }}
+    steps:
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::Writing the fingerprints is allowed only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      # actions/checkout v5.0.1
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # actions/download-artifact v7.0.0
+      - name: Download the artifact with the fingerprints
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: deploy-records
+          path: ${{ runner.temp }}/records-in
+
+      # actions/download-artifact v4.3.0 - only when the deploy job uploaded it (output plan); otherwise verify-records only warns, records does not fail.
+      - name: Download the plan of the run
+        if: needs.deploy.outputs.plan == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: deploy-plan
+          path: ${{ runner.temp }}/plan-in
+
+      # "The fingerprints agree with the plan": a new fingerprint only for functions the plan deployed and that really were deployed; the commit = the deployed one. Only JSON is read (no npm, no build).
+      # A proven mismatch = nothing is pushed (exit 1); a doubt (no plan, an empty list, no fingerprint) = only a warning, the write goes on.
+      - name: Check the fingerprints against the plan
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: verify-records
+          args: --records ${{ runner.temp }}/records-in --plan ${{ runner.temp }}/plan-in/plan.json --deployed ${{ needs.deploy.outputs.deployed }} --commit ${{ github.sha }}
+
+      # Only the fingerprints of functions may come into the tree; the tags must have the exact shape. Anything else = the artifact is suspicious, nothing is pushed.
+      - name: Check the artifact and move the fingerprints into the tree
+        env:
+          RECORDS_DIR: ${{ runner.temp }}/records-in
+          FPDIR: ${{ inputs.fingerprints-dir }}
+        run: |
+          set -euo pipefail
+          [[ "$FPDIR" =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]{0,100}$ && "$FPDIR" != *..* && "$FPDIR" != */ ]] || { echo "::error::invalid fingerprints-dir"; exit 1; }
+          bad=$(cd "$RECORDS_DIR" && find . -type f | sed 's#^\./##' | grep -vE "^($FPDIR/[A-Za-z0-9_.-]+\.json|deploy-tags\.txt)\$" || true)
+          if [ -n "$bad" ]; then echo "::error::The artifact contains unexpected files:"; echo "$bad"; exit 1; fi
+          [ -s "$RECORDS_DIR/deploy-tags.txt" ] || { echo "::error::The artifact has no deploy-tags.txt."; exit 1; }
+          if grep -qvE '^deploy/[a-z][a-z0-9-]*/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}$' "$RECORDS_DIR/deploy-tags.txt"; then
+            echo "::error::deploy-tags.txt contains a tag of an unexpected shape."; exit 1
+          fi
+          ls "$RECORDS_DIR/$FPDIR"/*.json > /dev/null
+          cp "$RECORDS_DIR/$FPDIR"/*.json "$FPDIR/"
+          # ONLY fingerprints may change - any other change in the tree means something is wrong, nothing is pushed.
+          other=$(git status --porcelain | grep -vE "^( M|M |A | A|\?\?) $FPDIR/[A-Za-z0-9_.-]+\.json\$" || true)
+          if [ -n "$other" ]; then echo "::error::Unexpected changes in the tree:"; echo "$other"; exit 1; fi
+          git status --porcelain
+
+      - name: PR with the fingerprints + tags
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECORDS_DIR: ${{ runner.temp }}/records-in
+          FPDIR: ${{ inputs.fingerprints-dir }}
+          BASE_BRANCH: ${{ inputs.default-branch }}
+        run: |
+          # The token goes into `git push` through GIT_CONFIG_* environment variables for this command only, not through `git -c` (process arguments).
+          # The derived base64 is not masked by itself (only github.token is) - mask it explicitly.
+          b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$b64"
+          # Retries (7. 10. 2026 upstream): GitHub sometimes returns 500 on a push - up to 4 attempts after 5/10/20 s.
+          gitpush() {
+            local n=1 wait=5
+            until GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64" git push "$@"; do
+              [ "$n" -ge 4 ] && { echo "::error::git push failed after $n attempts."; return 1; }
+              echo "::warning::git push failed (attempt $n), retrying in ${wait} s."; sleep "$wait"; n=$((n+1)); wait=$((wait*2))
+            done
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="deploy-records/$GITHUB_RUN_ID"
+          git checkout -b "$branch"
+          git add "$FPDIR"/*.json
+          git commit -m "deploy: fingerprints after the deploy from the workflow run $GITHUB_RUN_ID"
+          # RECORDS-AUTO-1: the head of the pushed branch; the merge step refuses a PR with another head (records-merge -> RECORDS_EXPECTED_SHA).
+          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          gitpush origin "$branch"
+          while read -r tag; do
+            git tag "$tag" "$GITHUB_SHA"
+            gitpush origin "refs/tags/$tag"
+          done < "$RECORDS_DIR/deploy-tags.txt"
+          body=$(printf 'Fingerprints of the deployed functions after the run %s/actions/runs/%s (commit %s).\n\nTags: %s\n\nMerge BEFORE the next deploy - the workflow refuses a new run while this PR waits.' \
+            "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA" "$(paste -sd' ' "$RECORDS_DIR/deploy-tags.txt")")
+          payload=$(BODY="$body" BRANCH="$branch" BASE="$BASE_BRANCH" node -e 'console.log(JSON.stringify({title:"deploy: fingerprints after the deploy (run "+process.env.BRANCH.split("/")[1]+")",head:process.env.BRANCH,base:process.env.BASE,body:process.env.BODY,draft:false}))')
+          code=$(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | curl -sS -K - -o pr.json -w '%{http_code}' -X POST -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls" -d "$payload")
+          if [ "$code" != 201 ]; then
+            echo "::warning::The PR could not be created (HTTP $code - may Actions create PRs?). The branch $branch is pushed; create the PR by hand."
+            echo "Branch with the fingerprints: $branch (PR not created, HTTP $code)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            node -e 'console.log(JSON.parse(require("fs").readFileSync("pr.json","utf8")).html_url)' | tee -a "$GITHUB_STEP_SUMMARY"
+            node -e 'console.log("number=" + JSON.parse(require("fs").readFileSync("pr.json","utf8")).number)' >> "$GITHUB_OUTPUT"
+          fi
+
+      # AUTO-1: the PR with the fingerprints is merged without a human - but only when it contains nothing but fingerprint JSON files, has no conflict and goes from deploy-records/* to the default branch
+      # (adapter mergeRecords). A PR created by GITHUB_TOKEN starts no workflow, so the script writes the stamp of the gate itself after the safety check, right before the merge.
+      # A failed merge is NOT a red deploy: a warning in the summary + the notification of the job `after`; the PR stays open.
+      - name: Merge the PR with the fingerprints (data only, verified by the safety check)
+        id: merge
+        if: steps.pr.outputs.number != ''
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          RECORDS_EXPECTED_SHA: ${{ steps.pr.outputs.head_sha }}
+        with:
+          task: records-merge
+
+  # The HTTP smoke after the deploy. The deploy runner may not reach the public endpoints (its network is limited), so this runs on the control runner WITHOUT a cloud login: no id-token, no secrets, read only.
+  # A function WITHOUT an HTTP check = a RED job (R1 upstream): an empty "green" smoke proves nothing. The result does NOT block the write of the fingerprints, but a red job means: do not start another
+  # deploy before the cause is known (for a critical one: do not continue with the next critical function).
+  smoke-http:
+    name: HTTP smoke (control runner)
+    needs: [rollback-gate, deploy]
+    if: ${{ always() && inputs.dry-run == 'false' && needs.deploy.outputs.deployed != '' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v5.0.1
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # fast: the groups have an HTTP check only at the canaries - the other functions were verified by the state ACTIVE on the server; batch (#993 upstream): only critical functions without a check are red.
+      - name: Smoke (HTTP only) of the deployed functions - fast
+        if: inputs.mode == 'fast'
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: smoke
+          args: --http-only --allow-unchecked --only ${{ needs.deploy.outputs.deployed }}
+
+      - name: Smoke (HTTP only) of the deployed functions - batch
+        if: inputs.mode != 'fast'
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: smoke
+          args: --http-only --allow-unchecked-noncritical --only ${{ needs.deploy.outputs.deployed }}
+
+      # The rollback drill (the field rollbackDrill, by hand only, confirmed by the job rollback-gate): the real smoke above passed, here the job fails on purpose -> the job Rollback.
+      - name: Rollback drill - a deliberate smoke failure
+        if: needs.rollback-gate.outputs.drill == 'true'
+        run: |
+          echo "::error::ROLLBACK DRILL: the smoke is failed on purpose (the drill confirmed by the job rollback-gate) - the job Rollback should return the traffic to the revision of the snapshot."
+          exit 1
+
+  # RELEASE-ROLLBACK-1: a rollback ONLY when the job rollback-gate allowed it (context.rollback + vars.ROLLBACK_ENABLED); the variable is checked HERE AGAIN (the workflow does not trust the output alone), only for origin=window|hotfix,
+  # only after a RED HTTP smoke and only with a snapshot. It does not run: in a cancelled run (`!cancelled()`), in a refused run (the input check / the STOP of the plan / an unmerged PR fail before the snapshot -> snapshot != true),
+  # with an empty selection (nothing deployed -> smoke-http skipped) or by hand (origin=manual). It returns the Cloud Run traffic of the functions to the revisions of the snapshot (`rollback-run --apply --snapshot`:
+  # the port is a dry run without --apply); the traffic is then PINNED to the revision. Nothing is installed or built: checkout + Node of the runner + REST, the token through `token_format: access_token`.
+  # Needs roles/run.developer + actAs on the runtime accounts of the functions (the same grants as upstream).
+  rollback:
+    name: Rollback (traffic to the previous revisions)
+    needs: [rollback-gate, deploy, smoke-http]
+    if: >-
+      ${{ !cancelled() && vars.ROLLBACK_ENABLED == 'true' && needs.rollback-gate.outputs.rollback == 'true'
+      && inputs.dry-run == 'false' && (inputs.origin == 'window' || inputs.origin == 'hotfix')
+      && needs.deploy.outputs.snapshot == 'true' && needs.smoke-http.result == 'failure'
+      && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-deploy) }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::Rollback is allowed only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      # actions/checkout v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # actions/download-artifact v4.3.0 - the snapshot is made BEFORE the first deploy step, so with snapshot == 'true' it exists.
+      - name: Download the snapshot of the revisions
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: rollback-snapshot
+          path: snapshot-in
+
+      # google-github-actions/auth v2.1.13 - a short access token instead of a credentials file (no npm library in the job).
+      - name: Login to the cloud (Workload Identity)
+        id: auth
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.deployer-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: false
+
+      - name: Functions of the snapshot
+        id: snapnames
+        run: |
+          names=$(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))).join(","))' snapshot-in/revisions-before.json)
+          [ -n "$names" ] || { echo "::error::The snapshot is empty - nothing to roll back."; exit 1; }
+          [[ "$names" =~ ^[A-Za-z0-9_,]+$ ]] || { echo "::error::invalid function names in the snapshot"; exit 1; }
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+
+      - name: Return the traffic to the revisions of the snapshot
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        with:
+          task: rollback-run
+          args: --only ${{ steps.snapnames.outputs.names }} --snapshot snapshot-in/revisions-before.json --apply
+
+      - name: Clean up the credentials file
+        if: always()
+        run: rm -f -- gha-creds-*.json
+
+  # T8-1: the summary of the deploy, the decision about the hosting and the notification - the LAST job of the run, on the control runner (no cloud identity, no build, no npm). It waits for `needs`.
+  # The hosting is only DISPATCHED, not awaited. Back compatibility: origin=manual = the job does not run at all (the summary and the hosting are then done by the caller, window-run / hotfix-run).
+  # #355: it waits for `rollback` too: when it ran, the job opens the issue with the brake label (the window then does not dispatch until the issue is closed) and puts a sentence about the rollback into the notification.
+  # The adapter also sends a signed copy to the project's own dashboard (EVENT_HMAC, core/events), only with `events` in the config.
+  after:
+    name: Summary and hosting (control runner)
+    needs: [deploy, records, smoke-http, rollback]
+    if: ${{ always() && (inputs.origin == 'window' || inputs.origin == 'hotfix') && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 10
+    # issues: write only for the alert after a rollback (an issue + the brake label); actions: write dispatches the hosting and the probe after it (a run dispatched by GITHUB_TOKEN starts no workflow_run)
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+    steps:
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The summary and the hosting only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      # actions/checkout v5.0.1 - scripts and data only (no npm ci, no build)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # The inputs reach the script only through env (the context is a free JSON -> never `${{ }}` in `run`); validated in the library (validateContext).
+      - name: Summary, hosting (dispatch without waiting), notification
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORIGIN: ${{ inputs.origin }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          CONTEXT: ${{ inputs.context }}
+          DRY_RUN: ${{ inputs.dry-run == 'false' && 'false' || 'true' }}
+          ONLY: ${{ needs.deploy.outputs.planned }}
+          WINDOW_MANUAL: ${{ needs.deploy.outputs.window_manual }}
+          WINDOW_ALERT: ${{ needs.deploy.outputs.window_alert }}
+          WINDOW_WARNING: ${{ needs.deploy.outputs.window_warning }}
+          RULES_DRIFT: ${{ needs.deploy.outputs.rules_drift }}
+          RULES_DRIFT_ERROR: ${{ needs.deploy.outputs.rules_drift_error }}
+          DEPLOYED: ${{ needs.deploy.outputs.deployed }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          RECORDS_RESULT: ${{ needs.records.result }}
+          RECORDS_MERGE: ${{ needs.records.outputs.merge }}
+          RECORDS_PR_URL: ${{ needs.records.outputs.pr_url }}
+          SMOKE_RESULT: ${{ needs.smoke-http.result }}
+          ROLLBACK_RESULT: ${{ needs.rollback.result }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: after-run

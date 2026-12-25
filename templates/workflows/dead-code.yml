@@ -1,0 +1,29 @@
+name: Dead code scan (weekly)
+
+# Caller of the teamwain reusable workflow `teamwain-lib-dead-code.yml` (T38): once a week knip looks for code nothing uses any more (unused files and dependencies). A WARNING only: ONE issue "Unused code: N files"
+# (the card "Waiting for you" lists it), closed by itself when the code is clean; nothing is deleted, nothing is blocked. Entry points the scan cannot see go to `knip.json` of your project. Projects without package.json
+# and the Python profile are skipped. Owns the triggers and `concurrency`. The cron is UTC; a manual run: Actions -> Dead code scan -> Run workflow. Only the default branch.
+
+on:
+  schedule:
+    - cron: '41 5 * * 3'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dead-code
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    permissions:
+      contents: read
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-dead-code.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      gate-runs-on: '__RUNS_ON_GATE__'
+      default-branch: __DEFAULT_BRANCH__
+      install-command: '__INSTALL_COMMAND__'

@@ -1,0 +1,90 @@
+name: teamwain approve
+
+# Reusable workflow (workflow_call), T86b3 (#976, design #791). Not run on its own: the project template `approve.yml` owns the trigger. A change approved in the overview is merged and published by the project itself:
+# our server only writes the comment "this person approved this version" and never has a right to change the code. Two jobs:
+#   check   is it an approval written under the login of a person from `trust.actors`? Reads only the event and the settings, may only read: a comment of anybody else ends here
+#   apply   reads everything again from the GitHub API and decides (core/approval/overview-approval.mjs): the app the comment came through, the person and their access right now, unedited and fresh, exactly this version,
+#           green tests, the finished AI review, ordinary risk, no change of the settings of the project. Decides once more right before the merge, merges with the approved `sha`, starts the publishing.
+#           Anything missing or unreadable = no merge and one sentence under the change.
+# SECURITY: `issue_comment` runs over the default branch; the checkout is the DEFAULT BRANCH without credentials, no code of the change is checked out or run. The comment is text of anybody: it reaches no `run:`, `with:` or
+# `args:`, the script reads the event file. The token of the run is the only credential, no secret. Without `trust.approvalAppId` on the default branch both jobs do nothing.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the other GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch); the settings and the code come from it, never from the change.', type: string, required: true }
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check who approved
+    # the hidden mark only saves runners: the script parses the comment again
+    if: ${{ github.event_name == 'issue_comment' && github.event.action == 'created' && github.event.issue.pull_request && github.event.comment.user.type == 'User' && contains(github.event.comment.body, '<!-- teamwain-overview-approve v1 ') && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 5
+    outputs:
+      proceed: ${{ steps.check.outputs.proceed }}
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Read who approved what
+        id: check
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        with:
+          task: approve-pr
+          args: --check
+
+  apply:
+    name: Check again, merge and publish
+    needs: check
+    if: ${{ github.event_name == 'issue_comment' && github.ref == format('refs/heads/{0}', inputs.default-branch) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.check.result == 'success' && needs.check.outputs.proceed == 'true' }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 10
+    # one approval of a change at a time: the second tap finds the change merged; a started run is never cancelled
+    concurrency:
+      group: teamwain-approve-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      # the merge
+      contents: write
+      # out of the draft state (and back after a refusal), the answer under the change
+      pull-requests: write
+      # the labels of the task the change belongs to
+      issues: write
+      # start of the publishing and of the checks of the default branch
+      actions: write
+      # the results of the tests
+      checks: read
+      statuses: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Decide, merge the approved version, start the publishing
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: approve-pr
+          args: --apply

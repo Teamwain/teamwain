@@ -1,0 +1,688 @@
+[
+  {
+    "file": "ack.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "agent-session.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_AGENT__",
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "ai-stall.yml",
+    "schedule": [
+      "__STALL_CRON__"
+    ],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "worker",
+    "why": "Comment-only watch of a started AI session; needs no code and no secret, so a Worker cron can replace the schedule.",
+    "next": "T69n: Worker cron fires the job instead of a GitHub schedule"
+  },
+  {
+    "file": "app-build.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__",
+      "__RUNS_ON_LIGHT__",
+      "__RUNS_ON_MACOS__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "app-preview.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__",
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "app-schedule.yml",
+    "schedule": [
+      "__APP_SCHEDULE_CRON__"
+    ],
+    "runsOn": [
+      "__RUNS_ON_DEPLOY__",
+      "__RUNS_ON_HOSTED__",
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "github",
+    "why": "Runs the project script with environment secrets (APP_API_KEY, APP_BOT_TOKEN) on the deploy runner (default branch only, never a pull request); the profile gate stays light, the report job has no secret and stays hosted (T69l2).",
+    "next": ""
+  },
+  {
+    "file": "approve.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__",
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "github",
+    "why": "Event-driven: only a comment with the hidden mark of the overview starts a runner (one short job, then one that merges), only when switched on; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "b-tap.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "backend-keepalive.yml",
+    "schedule": [
+      "17 3 * * 1"
+    ],
+    "runsOn": [
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "worker",
+    "why": "Weekly single REST read with public variables; a Worker cron can do the request itself.",
+    "next": "T69n: Worker cron fires the job instead of a GitHub schedule"
+  },
+  {
+    "file": "backend-migrate.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__",
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "brake-train.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "branches-cleanup.yml",
+    "schedule": [
+      "__BRANCHES_CRON__"
+    ],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__"
+    ],
+    "class": "server",
+    "why": "Housekeeping on the control runner key; follows runners.control (server when present).",
+    "next": "T69n3a: Worker cron fires the job instead of a GitHub schedule (opt-in)"
+  },
+  {
+    "file": "canary.yml",
+    "schedule": [
+      "15 7,8,13,14 * * *"
+    ],
+    "runsOn": [
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "worker",
+    "why": "Twice-a-day trigger of a synthetic docs PR; only a trigger, a Worker cron can fire it.",
+    "next": "T69n: Worker cron fires the job instead of a GitHub schedule"
+  },
+  {
+    "file": "captain.yml",
+    "schedule": [
+      "30 9 * * *",
+      "30 10 * * *",
+      "30 17 * * *",
+      "30 18 * * *"
+    ],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_GATE__",
+      "__RUNS_ON_HOSTED__",
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "server",
+    "why": "Release train timer; control runner, replaced by the server timer when servers.releaseTimer is enabled.",
+    "next": ""
+  },
+  {
+    "file": "ci-manual.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_GATE__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "codex-login.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "codex-session.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CODEX__",
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "day-summary.yml",
+    "schedule": [
+      "30 19 * * *",
+      "30 20 * * *"
+    ],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__"
+    ],
+    "class": "server",
+    "why": "Daily summary on the control runner key.",
+    "next": ""
+  },
+  {
+    "file": "dead-code.yml",
+    "schedule": [
+      "41 5 * * 3"
+    ],
+    "runsOn": [
+      "__RUNS_ON_GATE__",
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "server",
+    "why": "Weekly knip scan installs project dependencies and runs on the gate runner (user server) when there is one; the report job stays hosted (issues: write).",
+    "next": ""
+  },
+  {
+    "file": "deploy-admin-fn.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_DEPLOY__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "deploy-command.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_DEPLOY__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "deploy-functions.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_DEPLOY__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "deploy-hosting-rollback.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_DEPLOY__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "deploy-hosting.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_DEPLOY__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "deploy-manual-gate.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_GATE__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "deploy-new-fn.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_DEPLOY__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "deploy-pages.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_DEPLOY__",
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "deploy-prod-read.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_DEPLOY__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "deploy-rules.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_DEPLOY__",
+      "__RUNS_ON_GATE__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "dispatch-tick.yml",
+    "schedule": [
+      "__DISPATCH_CRON__"
+    ],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "worker",
+    "why": "The Dispatcher tick already has a Worker cron (T69g/T69g2, worker/src/tick-cron.mjs); this schedule is only the fallback of dispatch.mode actions.",
+    "next": ""
+  },
+  {
+    "file": "fingerprints-check.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "flake-hunt.yml",
+    "schedule": [
+      "17 2 * * *"
+    ],
+    "runsOn": [
+      "__RUNS_ON_GATE__",
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "server",
+    "why": "Nightly repeated test runs; compute heavy and runs project code on the gate runner.",
+    "next": ""
+  },
+  {
+    "file": "help.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "hotfix.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "master-health.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_GATE__",
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "mobile-release-reply-tap.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__",
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "github",
+    "why": "A manual request (one short job) and an answer under it; a comment anywhere else starts no job. The job `watch` waits for the build (at most `watchMinutes`).",
+    "next": ""
+  },
+  {
+    "file": "mobile-release-request.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "github",
+    "why": "Manual run only; one short job.",
+    "next": ""
+  },
+  {
+    "file": "mobile-release-tap.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "One run per approved version; the job `watch` waits for the build (25-50 min measured, at most `watchMinutes`).",
+    "next": ""
+  },
+  {
+    "file": "mobile-release-trial-tap.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "github",
+    "why": "One short job after a run that answered a release (two when it approved a version), two after an answer in the issue of a trial; a comment anywhere else starts no job. Installed only with `mobile.release.enabled: true`.",
+    "next": ""
+  },
+  {
+    "file": "newfn-request.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "newfn-tap.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "night-summary.yml",
+    "schedule": [
+      "45 4 * * *",
+      "45 5 * * *"
+    ],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__"
+    ],
+    "class": "server",
+    "why": "Nightly summary on the control runner key.",
+    "next": ""
+  },
+  {
+    "file": "pr-health.yml",
+    "schedule": [
+      "17 */2 * * *"
+    ],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "server",
+    "why": "PR health sweep every two hours on the control runner key.",
+    "next": "T69n3a: Worker cron fires the job instead of a GitHub schedule (opt-in)"
+  },
+  {
+    "file": "pr-preview-cleanup.yml",
+    "schedule": [
+      "17 4 * * 1"
+    ],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "Pushes the Pages preview branch and re-dispatches the Pages deploy (deploy path); uses only the GITHUB_TOKEN, no secret, and is triggered by pull_request closed; stays hosted (T69l2).",
+    "next": ""
+  },
+  {
+    "file": "pr-preview.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__",
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "pr-tests.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_GATE__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "prompt-label-sync.yml",
+    "schedule": [
+      "17 3 * * 0"
+    ],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__"
+    ],
+    "class": "server",
+    "why": "Weekly label sync on the control runner key.",
+    "next": ""
+  },
+  {
+    "file": "repomap.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "review-record.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "rules-tests.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_GATE__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "security-probe.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "setup-check.yml",
+    "schedule": [
+      "23 5 * * *"
+    ],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__",
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "worker",
+    "why": "Daily issues-write checklist refresh; no project code, a Worker cron can fire it.",
+    "next": "T69n: Worker cron fires the job instead of a GitHub schedule"
+  },
+  {
+    "file": "ship-workflows.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__",
+      "__RUNS_ON_GATE__",
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "server",
+    "why": "Event-driven job on the control/gate/deploy runner keys (or its own runner); no schedule.",
+    "next": ""
+  },
+  {
+    "file": "takeover-compare.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "github",
+    "why": "Event-driven job that reads PR objects (one short run after a PR is closed, only when switched on); hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "teamwain-inspect.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "Added by hand for one inspection before the takeover (one short run per push to its pull request), never installed; the job is hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "unblock-on-push.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_LIGHT__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "undo.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with an environment secret, PR objects or a token that writes; hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "update-automerge.yml",
+    "schedule": [],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "Event-driven job with a token that writes (auto-merge of a Dependabot pin PR); hosted-only by the allow-list.",
+    "next": ""
+  },
+  {
+    "file": "update.yml",
+    "schedule": [
+      "23 6 * * 1"
+    ],
+    "runsOn": [
+      "__RUNS_ON_HOSTED__"
+    ],
+    "class": "github",
+    "why": "Optional update token is a secret and the render step runs new-version code (the code of the new version must run on a fresh hosted runner, never on the deploy runner); prepare and update only write issues and stay hosted (T69l2).",
+    "next": ""
+  },
+  {
+    "file": "window.yml",
+    "schedule": [
+      "0 6 * * *",
+      "0 7 * * *",
+      "0 8 * * *",
+      "0 9 * * *",
+      "0 10 * * *",
+      "0 11 * * *",
+      "0 12 * * *",
+      "0 13 * * *",
+      "0 14 * * *",
+      "0 15 * * *",
+      "0 16 * * *",
+      "0 17 * * *",
+      "0 18 * * *",
+      "0 19 * * *"
+    ],
+    "runsOn": [
+      "__RUNS_ON_CONTROL__"
+    ],
+    "class": "server",
+    "why": "Hourly window check on the control runner key.",
+    "next": ""
+  }
+]

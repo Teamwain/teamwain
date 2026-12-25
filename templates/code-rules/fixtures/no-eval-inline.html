@@ -1,0 +1,11 @@
+<!doctype html>
+<html><body>
+<!-- // ruleid: no-eval-inline -->
+<script>
+  eval(location.hash);
+</script>
+<!-- // ok: no-eval-inline -->
+<script>
+  JSON.parse(location.hash);
+</script>
+</body></html>

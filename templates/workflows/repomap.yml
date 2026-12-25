@@ -1,0 +1,41 @@
+name: Repo map
+
+# T23d: after every push to the default branch the small map of the repository (`.teamwain/map.md`: where is what) is regenerated and committed ONLY when it differs, so a session reads
+# one short file instead of browsing the tree. A STANDALONE caller (no reusable workflow): the action `repomap` of teamwain writes the file, the commit is the only write. No secret.
+# The token of the run does not start other workflows, and the file is in `paths-ignore`, so there is no loop. Disable: Actions > Repo map > Disable workflow.
+# A protected default branch may refuse the push of the run token: the step then ends with a warning (the map is rebuilt by the next push or by hand: `teamwain repomap`).
+
+on:
+  push:
+    branches: ['__DEFAULT_BRANCH__']
+    paths-ignore:
+      - '.teamwain/map.md'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: repomap
+  cancel-in-progress: false
+
+jobs:
+  repomap:
+    if: ${{ github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # actions/checkout v5.0.1 - the default branch only; the credentials stay for the one push below
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+
+      - uses: teamwain/teamwain/actions/repomap@__TEAMWAIN_REF__
+
+      - name: Commit the map when it differs
+        run: |
+          if [ -z "$(git status --porcelain -- .teamwain/map.md)" ]; then echo "the map is current"; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- .teamwain/map.md
+          git commit -m 'chore: repo map (generated)'
+          git push || echo "::warning::the push of .teamwain/map.md was refused (protected branch?); run 'teamwain repomap' by hand"

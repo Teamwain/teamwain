@@ -1,0 +1,81 @@
+name: teamwain help
+
+# Reusable workflow (workflow_call), T10g2 (#264): the factory explains itself in plain words (core/human, #257). Two jobs, each for ONE event of the caller (templates/workflows/help.yml):
+#   help     `issues` opened with the label `teamwain:help` (the issue form templates/<lang>/issue-forms/help.yml) -> ONE comment: what the last failed run did, in plain words, the last 20 log lines (secrets covered)
+#   explain  `workflow_run` completed of a factory workflow on the default branch -> the SINGLE issue "Something went wrong" (label `teamwain:failure`): create / update one row per workflow / close when all pass again
+# Everything that comes from the event or from a log is DATA: names are cleaned, the log is redacted BEFORE it is cut, nothing is interpolated into a shell (the only inputs of the task are the fixed `--mode=...`).
+# No PR code runs: the checkout is the DEFAULT BRANCH without credentials (it only supplies teamwain.config.json for the language). No secret: the workflow token (`issues: write`, `actions: read`, `contents: read`) is the only credential.
+# `workflow_run` passes on nothing of the triggering run but its id, name, conclusion and URL (the author of a PR controls the branch / title / SHA); only runs of the default branch of THIS repository, never a pull_request run, are explained.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  help:
+    name: Help issue
+    # a NEW issue with the help label of THIS repository; the script checks the label of the payload again
+    if: ${{ github.event_name == 'issues' && github.event.action == 'opened' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && contains(github.event.issue.labels.*.name, 'teamwain:help') }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 10
+    # reads the runs, jobs and logs (actions), the config (contents) and writes the one comment (issues)
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Explain the last failure in the issue
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          task: help
+          args: --mode=help
+
+  explain:
+    name: Explain a failure
+    # a finished run of THIS repository, on the default branch, not a pull request; fork runs never
+    if: ${{ github.event_name == 'workflow_run' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == inputs.default-branch && github.event.workflow_run.event != 'pull_request' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'success') }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: Create, update or close the single failure issue
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          task: help
+          args: --mode=explain

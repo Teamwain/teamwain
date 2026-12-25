@@ -1,0 +1,806 @@
+{
+  "schemaVersion": 1,
+  "siblings": {
+    "APP": {
+      "path": "../example-mobile",
+      "marker": "scripts/docs-verify/index.js"
+    }
+  },
+  "checks": [
+    {
+      "name": "endpoint-auth-scan (sebetest)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/security/endpoint-auth-scan.mjs",
+        "--self-test"
+      ],
+      "source": "scripts/local-checks.mjs:29",
+      "secGate": true
+    },
+    {
+      "name": "endpoint-auth-scan",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/security/endpoint-auth-scan.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:30",
+      "secGate": true
+    },
+    {
+      "name": "secret-scan (sebetest)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/security/secret-scan.mjs",
+        "--self-test"
+      ],
+      "source": "scripts/local-checks.mjs:31",
+      "secGate": true
+    },
+    {
+      "name": "secret-scan",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/security/secret-scan.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:32",
+      "secGate": true
+    },
+    {
+      "name": "deps-audit (sebetest)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/security/deps-audit.mjs",
+        "--self-test"
+      ],
+      "source": "scripts/local-checks.mjs:33",
+      "fullOnly": true,
+      "secGate": true
+    },
+    {
+      "name": "deps-audit",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/security/deps-audit.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:34",
+      "fullOnly": true,
+      "secGate": true
+    },
+    {
+      "name": "semgrep-run (sebetest)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/security/semgrep-run.mjs",
+        "--self-test"
+      ],
+      "source": "scripts/local-checks.mjs:40",
+      "secGate": true,
+      "homePassthrough": true
+    },
+    {
+      "name": "semgrep-run",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/security/semgrep-run.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:41",
+      "fullOnly": true,
+      "secGate": true,
+      "homePassthrough": true
+    },
+    {
+      "name": "credentials-check --check-coverage",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/deploy/credentials-check.mjs",
+        "--check-coverage"
+      ],
+      "source": "scripts/local-checks.mjs:44"
+    },
+    {
+      "name": "engines (Node)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/release/engines-check.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:46"
+    },
+    {
+      "name": "frontmatter",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/frontmatter.js",
+        "--repo=web"
+      ],
+      "source": "scripts/local-checks.mjs:47"
+    },
+    {
+      "name": "ledger-lint",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/ledger-lint.js",
+        "--repo=web"
+      ],
+      "source": "scripts/local-checks.mjs:48"
+    },
+    {
+      "name": "caps",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/caps.js",
+        "--repo=web"
+      ],
+      "source": "scripts/local-checks.mjs:49"
+    },
+    {
+      "name": "hardcoded-paths",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/hardcoded-paths.js",
+        "--repo=web"
+      ],
+      "source": "scripts/local-checks.mjs:50"
+    },
+    {
+      "name": "todo-owner",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/todo-owner.js",
+        "--repo=web"
+      ],
+      "source": "scripts/local-checks.mjs:51"
+    },
+    {
+      "name": "machine-contract",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/machine-contract.js",
+        "--repo=web"
+      ],
+      "source": "scripts/local-checks.mjs:52"
+    },
+    {
+      "name": "diagrams",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/diagrams.js",
+        "--repo=web"
+      ],
+      "source": "scripts/local-checks.mjs:53"
+    },
+    {
+      "name": "marker-literals (sebetest)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/marker-literals.js",
+        "--self-test"
+      ],
+      "source": "scripts/local-checks.mjs:56"
+    },
+    {
+      "name": "marker-literals",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/marker-literals.js",
+        "--repo=web"
+      ],
+      "source": "scripts/local-checks.mjs:57"
+    },
+    {
+      "name": "crossrepo-wiring (sebetest)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/crossrepo-wiring.js",
+        "--self-test"
+      ],
+      "source": "scripts/local-checks.mjs:58"
+    },
+    {
+      "name": "crossrepo-wiring",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/crossrepo-wiring.js",
+        "--repo=web"
+      ],
+      "source": "scripts/local-checks.mjs:59"
+    },
+    {
+      "name": "protected-phrases",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/protected-phrases/check.js"
+      ],
+      "source": "scripts/local-checks.mjs:60"
+    },
+    {
+      "name": "ci-parity",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/ci-parity.js"
+      ],
+      "source": "scripts/local-checks.mjs:61"
+    },
+    {
+      "name": "slop-graph (sebetest)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/slop-graph.js",
+        "--self-test"
+      ],
+      "source": "scripts/local-checks.mjs:63"
+    },
+    {
+      "name": "slop-guard (sebetest)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/slop-guard.js",
+        "--self-test"
+      ],
+      "source": "scripts/local-checks.mjs:64"
+    },
+    {
+      "name": "slop-guard",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs-checks/slop-guard.js"
+      ],
+      "source": "scripts/local-checks.mjs:65"
+    },
+    {
+      "name": "slop tools (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--test",
+        "scripts/docs-checks/__tests__/*.test.js"
+      ],
+      "source": "scripts/local-checks.mjs:66",
+      "fullOnly": true
+    },
+    {
+      "name": "zapojeni-generate --check",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/docs/zapojeni-generate.mjs",
+        "--check"
+      ],
+      "source": "scripts/local-checks.mjs:70"
+    },
+    {
+      "name": "docs tools (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--test",
+        "scripts/docs/__tests__/*.test.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:71",
+      "fullOnly": true
+    },
+    {
+      "name": "platform-constants",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/generate-platform-constants.mjs",
+        "--check"
+      ],
+      "source": "scripts/local-checks.mjs:73"
+    },
+    {
+      "name": "module-check (sebetest)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/module-check.mjs",
+        "--self-test"
+      ],
+      "source": "scripts/local-checks.mjs:76"
+    },
+    {
+      "name": "module-check",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/module-check.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:77"
+    },
+    {
+      "name": "registry-check (sebetest)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/deploy/registry-check.mjs",
+        "--self-test"
+      ],
+      "source": "scripts/local-checks.mjs:80"
+    },
+    {
+      "name": "registry-check",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/deploy/registry-check.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:81"
+    },
+    {
+      "name": "check-functions-env",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/deploy/check-functions-env.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:84"
+    },
+    {
+      "name": "check-process-env",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/lib/check-process-env.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:87"
+    },
+    {
+      "name": "deploy tools (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--test",
+        "scripts/deploy/__tests__/*.test.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:89",
+      "fullOnly": true
+    },
+    {
+      "name": "release train tools (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--test",
+        "scripts/release/__tests__/*.test.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:91",
+      "fullOnly": true
+    },
+    {
+      "name": "gate-risk parity (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--test",
+        "scripts/__tests__/*.test.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:94",
+      "fullOnly": true
+    },
+    {
+      "name": "gate-classify (sebetest)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/release/gate-classify.mjs",
+        "--self-test"
+      ],
+      "source": "scripts/local-checks.mjs:96"
+    },
+    {
+      "name": "findings tools (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--test",
+        "scripts/findings/__tests__/*.test.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:99",
+      "fullOnly": true
+    },
+    {
+      "name": "findings:lint",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/findings/lint.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:100"
+    },
+    {
+      "name": "check:full cache tools (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--test",
+        "scripts/lib/__tests__/*.test.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:103",
+      "fullOnly": true
+    },
+    {
+      "name": "email build:mjml",
+      "kind": "fast",
+      "argv": [
+        "npm",
+        "--prefix",
+        "functions",
+        "run",
+        "build:mjml"
+      ],
+      "source": "scripts/local-checks.mjs:107",
+      "fullOnly": true,
+      "prerequisite": true
+    },
+    {
+      "name": "email check-translations",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/email/check-translations.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:108",
+      "fullOnly": true
+    },
+    {
+      "name": "ops tools (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--test",
+        "scripts/ops/__tests__/*.test.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:112",
+      "fullOnly": true
+    },
+    {
+      "name": "email scripts (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--experimental-strip-types",
+        "--no-warnings",
+        "--test",
+        "scripts/email/__tests__/*.test.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:113",
+      "fullOnly": true
+    },
+    {
+      "name": "processors-check (sebetest)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/legal/processors-check.mjs",
+        "--self-test"
+      ],
+      "source": "scripts/local-checks.mjs:122"
+    },
+    {
+      "name": "processors-check",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/legal/processors-check.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:123"
+    },
+    {
+      "name": "legal tools (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--test",
+        "scripts/legal/__tests__/*.test.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:124"
+    },
+    {
+      "name": "security tools (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--test",
+        "scripts/security/__tests__/*.test.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:125",
+      "fullOnly": true
+    },
+    {
+      "name": "workers/platform-mcp typecheck",
+      "kind": "fast",
+      "argv": [
+        "npm",
+        "--prefix",
+        "workers/platform-mcp",
+        "run",
+        "typecheck"
+      ],
+      "source": "scripts/local-checks.mjs:126",
+      "fullOnly": true
+    },
+    {
+      "name": "workers/platform-mcp test",
+      "kind": "fast",
+      "argv": [
+        "npm",
+        "--prefix",
+        "workers/platform-mcp",
+        "test"
+      ],
+      "source": "scripts/local-checks.mjs:127",
+      "fullOnly": true
+    },
+    {
+      "name": "agent eval harness (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--test",
+        "modules-functions/agents/eval/harness/__tests__/*.test.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:139",
+      "fullOnly": true
+    },
+    {
+      "name": "agent eval gate (C8-EVAL)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/agents/eval-gate.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:140",
+      "fullOnly": true
+    },
+    {
+      "name": "agent-check (sebetest)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/agents/agent-check.mjs",
+        "--self-test"
+      ],
+      "source": "scripts/local-checks.mjs:143"
+    },
+    {
+      "name": "agent-check",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "scripts/agents/agent-check.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:144"
+    },
+    {
+      "name": "agent-check (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--test",
+        "scripts/agents/__tests__/*.test.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:145",
+      "fullOnly": true
+    },
+    {
+      "name": "admin typecheck (kontrakty M22)",
+      "kind": "fast",
+      "argv": [
+        "npm",
+        "--prefix",
+        "admin",
+        "run",
+        "typecheck"
+      ],
+      "source": "scripts/local-checks.mjs:146",
+      "fullOnly": true
+    },
+    {
+      "name": "admin vitest",
+      "kind": "fast",
+      "argv": [
+        "npm",
+        "--prefix",
+        "admin",
+        "test"
+      ],
+      "source": "scripts/local-checks.mjs:148",
+      "fullOnly": true
+    },
+    {
+      "name": "functions contracts typecheck (M22)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "functions/node_modules/typescript/bin/tsc",
+        "-p",
+        "functions/tsconfig.contract.json"
+      ],
+      "source": "scripts/local-checks.mjs:149",
+      "fullOnly": true
+    },
+    {
+      "name": "modules-functions/mail typecheck (M22)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "modules-functions/mail/node_modules/typescript/bin/tsc",
+        "-p",
+        "modules-functions/mail/tsconfig.json",
+        "--noEmit"
+      ],
+      "source": "scripts/local-checks.mjs:133",
+      "fullOnly": true
+    },
+    {
+      "name": "modules-functions/tech typecheck (M22)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "modules-functions/tech/node_modules/typescript/bin/tsc",
+        "-p",
+        "modules-functions/tech/tsconfig.json",
+        "--noEmit"
+      ],
+      "source": "scripts/local-checks.mjs:133",
+      "fullOnly": true
+    },
+    {
+      "name": "modules-functions/analytics typecheck (M22)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "modules-functions/analytics/node_modules/typescript/bin/tsc",
+        "-p",
+        "modules-functions/analytics/tsconfig.json",
+        "--noEmit"
+      ],
+      "source": "scripts/local-checks.mjs:133",
+      "fullOnly": true
+    },
+    {
+      "name": "modules-functions/analytics test",
+      "kind": "fast",
+      "argv": [
+        "npm",
+        "--prefix",
+        "modules-functions/analytics",
+        "test"
+      ],
+      "source": "scripts/local-checks.mjs:155",
+      "fullOnly": true
+    },
+    {
+      "name": "web test (node --test)",
+      "kind": "fast",
+      "argv": [
+        "npm",
+        "--prefix",
+        "web",
+        "test"
+      ],
+      "source": "scripts/local-checks.mjs:156",
+      "fullOnly": true
+    },
+    {
+      "name": "geo-redirect-worker test (node --test)",
+      "kind": "fast",
+      "argv": [
+        "node",
+        "--test",
+        "geo-redirect-worker/test/*.test.mjs"
+      ],
+      "source": "scripts/local-checks.mjs:157",
+      "fullOnly": true
+    },
+    {
+      "name": "functions jest (--runInBand, WEB-119)",
+      "kind": "functions-tests",
+      "argv": [
+        "npm",
+        "--prefix",
+        "functions",
+        "test",
+        "--",
+        "--runInBand"
+      ],
+      "source": "scripts/local-checks.mjs:279",
+      "env": {
+        "NODE_OPTIONS": {
+          "append": "--max-old-space-size=4096"
+        }
+      }
+    },
+    {
+      "name": "extractor gate (D35)",
+      "kind": "sibling",
+      "argv": [
+        "node",
+        "{APP}/scripts/docs-sync/verify-extractor.js"
+      ],
+      "source": "scripts/local-checks.mjs:249"
+    },
+    {
+      "name": "docs-generate (běh bez chyby)",
+      "kind": "sibling",
+      "argv": [
+        "node",
+        "{APP}/scripts/docs-generate/index.js",
+        "--dry-run",
+        "--repo=web"
+      ],
+      "source": "scripts/local-checks.mjs:253"
+    },
+    {
+      "name": "docs-verify (zastaralý GENERATED blok = varování)",
+      "kind": "sibling",
+      "argv": [
+        "node",
+        "scripts/docs/docs-verify-pr.mjs",
+        "{APP}/scripts/docs-verify/index.js",
+        "--repo=web",
+        "--warn-ok"
+      ],
+      "source": "scripts/local-checks.mjs:254"
+    },
+    {
+      "name": "anchor-status (běh bez chyby)",
+      "kind": "sibling",
+      "argv": [
+        "node",
+        "{APP}/scripts/docs-verify/anchor-status.js",
+        "--cross-repo"
+      ],
+      "source": "scripts/local-checks.mjs:255"
+    },
+    {
+      "name": "test:rules",
+      "kind": "emulator",
+      "argv": [
+        "npm",
+        "run",
+        "test:rules"
+      ],
+      "source": "scripts/local-checks.mjs:285",
+      "homeCopy": [
+        ".cache/firebase/emulators"
+      ]
+    }
+  ],
+  "keepWhenChanged": [
+    {
+      "check": "deploy tools (node --test)",
+      "files": [
+        "deploy/runtime-sa.json",
+        "deploy/functions-registry.json",
+        "deploy/build-sa-migrated.json"
+      ]
+    }
+  ]
+}

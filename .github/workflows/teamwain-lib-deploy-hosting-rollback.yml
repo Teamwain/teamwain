@@ -1,0 +1,354 @@
+name: teamwain deploy hosting rollback
+
+# Reusable workflow (workflow_call), port of the upstream hosting rollback workflow (T2g4b2 / #104): a manual rollback of a Firebase Hosting site to the PREVIOUS version of the live channel, with an approval.
+# Called from templates/workflows/deploy-hosting-rollback.yml, which owns the trigger (workflow_dispatch ONLY), the inputs and `concurrency` (its own group, not the deploy one: a shared group keeps one waiting run and the
+# rollback could push a waiting deploy out; the guard below refuses a rollback while the hosting deploy runs or waits).
+# What it does NOT bring back: functions behind `rewrites` - only the static content and the hosting configuration.
+#
+# FLOW: dry run (default) -> guard -> plan (GET only: the live version, the target = a concrete version, the target of the approval in the summary) -> the person starts it again with dry-run=false and
+# (optionally) `expect` = the target of the dry run -> the job `rollback` WAITS for the approval of the GitHub environment `approval-environment` -> GET again (the target must be exactly the planned one), ONE releases.create,
+# GET and a check that the live version is the target -> web smoke.
+#
+# REPLACES the upstream approval (decision, docs/rozhodnuti/T2g4b2-hosting.md): the upstream jobs `approval` (check -> consume of a Telegram approval, a second (approvals) service account, Firestore REST) are not ported - the
+# approval adapter is #10, the approval of steps #116. Instead the job `rollback` runs in `environment: <approval-environment>`; the project sets the required reviewers of that environment in the repository settings. Without the
+# input (an empty `approval-environment`) the workflow REFUSES a real run (fail closed): there is no apply without an approval gate. The environment holds no secret and gives the job no extra right.
+#
+# WHY THE CALLER FILE IS NAMED `deploy-*.yml`: the WIF provider of the project may let in only a `workflow_ref` that starts with `.github/workflows/deploy-`; for a reusable workflow that claim is the CALLER file.
+#
+# LEAST PRIVILEGE PER JOB (workflow-level `permissions: {}`; every job equal to upstream):
+#   guard    - contents + actions: read, control runner: the default branch only, workflow_dispatch only, the target from the configured ones; no hosting deploy runs or waits (read of the API only).
+#   plan     - contents: read, id-token: write, deploy runner: the deployer account (WIF, access token) -> hosting-rollback --plan (GET only). No npm.
+#   rollback - contents: read, id-token: write, deploy runner, only a real run with an approval environment and the first attempt: the deployer account -> --apply --expect. No npm.
+#   smoke    - contents: read, control runner: HTTP 200 of the addresses of the site. No cloud identity, no secret.
+# No secret at all except the token of the run; the cloud token only in the `env` of the step that calls the script and masked.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control); runs no PR code and has no cloud identity.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      runs-on-deploy:
+        description: JSON of the deploy-runner label(s) (runners.deploy); the jobs with the cloud identity.
+        type: string
+        required: true
+      project-id:
+        description: Cloud project id (adapterOptions.deploy-firebase.projectId).
+        type: string
+        required: true
+      wif-provider:
+        description: 'Full name of the Workload Identity provider (projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>).'
+        type: string
+        required: true
+      deployer-sa:
+        description: E-mail of the deployer service account the WIF provider lets impersonate.
+        type: string
+        required: true
+      deploy-workflow:
+        description: File name of the hosting deploy workflow (the caller template of teamwain-lib-deploy-hosting.yml); a rollback is refused while it runs or waits.
+        type: string
+        required: false
+        default: deploy-hosting.yml
+      approval-environment:
+        description: 'GitHub environment with required reviewers that gates the real rollback. Empty = a real run is refused (fail closed).'
+        type: string
+        required: false
+        default: ''
+      site:
+        description: 'Hosting target to roll back (a key of adapterOptions.deploy-firebase.hostingTargets).'
+        type: string
+        required: true
+      expect:
+        description: 'Optional: the approval target printed by the dry run (<target>-<version id>); a real run refuses when the plan of this run points elsewhere.'
+        type: string
+        required: false
+        default: ''
+      dry-run:
+        description: "A real rollback ONLY with the exact value 'false'; anything else = a dry run (the plan only, nothing is rolled back)."
+        type: string
+        required: false
+        default: 'true'
+
+# Nothing at the workflow level; every job asks for what it needs (a new job without its own block gets nothing).
+permissions: {}
+
+# `bash` = `bash --noprofile --norc -eo pipefail {0}` for every `run` step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Inputs reach the scripts through env (never `${{ }}` inside `run`); validated in the guard and again in the jobs with the cloud identity.
+  IN_SITE: ${{ inputs.site }}
+  IN_EXPECT: ${{ inputs.expect }}
+  IN_DRY_RUN: ${{ inputs.dry-run == 'false' && 'false' || 'true' }}
+  IN_APPROVAL_ENV: ${{ inputs.approval-environment }}
+  GUARD_REPO: ${{ inputs.repo }}
+  GUARD_REF: refs/heads/${{ inputs.default-branch }}
+
+jobs:
+  guard:
+    name: Branch, inputs and a running hosting deploy
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Guard (default branch of this repository only, workflow_dispatch only, valid inputs)
+        env:
+          IN_DEPLOY_WORKFLOW: ${{ inputs.deploy-workflow }}
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The rollback of the hosting is allowed only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+          [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || { echo "::error::workflow_dispatch only."; exit 1; }
+          fail() { echo "::error::Invalid input: $1"; exit 1; }
+          [[ "$IN_SITE" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || fail "site"
+          [[ "$IN_EXPECT" =~ ^([A-Za-z0-9][A-Za-z0-9._-]{0,99})?$ ]] || fail "expect"
+          [[ "$IN_APPROVAL_ENV" =~ ^[A-Za-z0-9._-]{0,100}$ ]] || fail "approval-environment"
+          [[ "$IN_DEPLOY_WORKFLOW" =~ ^[A-Za-z0-9._-]+\.ya?ml$ ]] || fail "deploy-workflow"
+          # Fail closed: a real rollback without an approval gate is not started at all.
+          if [ "$IN_DRY_RUN" = false ] && [ -z "$IN_APPROVAL_ENV" ]; then
+            echo "::error::A real rollback needs the input approval-environment (a GitHub environment with required reviewers). Without it only the dry run is possible."
+            exit 1
+          fi
+
+      - name: No hosting deploy runs or waits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_DEPLOY_WORKFLOW: ${{ inputs.deploy-workflow }}
+        run: |
+          busy=""
+          for s in queued in_progress waiting pending requested; do
+            n=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$IN_DEPLOY_WORKFLOW/runs" -f "status=$s" -f per_page=20 --jq '.workflow_runs | length') || { echo "::error::The list of the runs of $IN_DEPLOY_WORKFLOW failed."; exit 1; }
+            [[ "$n" =~ ^[0-9]+$ ]] || { echo "::error::The list of the runs of $IN_DEPLOY_WORKFLOW is unreadable."; exit 1; }
+            [ "$n" -eq 0 ] || busy="$busy $s=$n"
+          done
+          if [ -n "$busy" ]; then
+            echo "::error::Wait for the end of the hosting deploy ($busy) and start the rollback again."
+            exit 1
+          fi
+
+  plan:
+    name: Plan (live version -> target, read only)
+    needs: guard
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-deploy) }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      current: ${{ steps.plan.outputs.current }}
+      target: ${{ steps.plan.outputs.target }}
+      approval: ${{ steps.plan.outputs.approval }}
+    steps:
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::Only the default branch."
+            exit 1
+          fi
+          [[ "$IN_SITE" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || { echo "::error::Invalid input: site"; exit 1; }
+
+      # actions/checkout v5.0.1 - scripts and data only (no npm ci)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # google-github-actions/auth v3.0.0 - a short access token for REST (no credentials file).
+      - name: Login to the cloud (Workload Identity) - deployer
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.deployer-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: false
+
+      - name: Mask the access token
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          [ -n "$GCP_ACCESS_TOKEN" ] || { echo "::error::The login did not return an access token."; exit 1; }
+          echo "::add-mask::$GCP_ACCESS_TOKEN"
+
+      - name: Plan of the rollback (GET only)
+        id: plan
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        with:
+          task: hosting-rollback
+          args: --site=${{ inputs.site }} --plan
+
+      - name: Summary of the plan
+        env:
+          CURRENT: ${{ steps.plan.outputs.current }}
+          TARGET: ${{ steps.plan.outputs.target }}
+          TARGET_TIME: ${{ steps.plan.outputs.target_time }}
+          APPROVAL: ${{ steps.plan.outputs.approval }}
+          APPROVAL_ENV: ${{ inputs.approval-environment }}
+        run: |
+          {
+            echo "### Rollback of the hosting \`$IN_SITE\` - plan"
+            echo ""
+            echo "- live version: \`$CURRENT\`"
+            echo "- target (the previous version): \`$TARGET\` (released $TARGET_TIME)"
+            echo "- dry run: $IN_DRY_RUN"
+            echo ""
+            echo "Target of the approval: \`$APPROVAL\`. To roll back start the workflow again with dry-run=false and expect=\`$APPROVAL\`; the job Rollback then waits for the approval of the environment \`${APPROVAL_ENV:-(none - a real run is refused)}\`."
+            echo ""
+            echo "The rollback does not bring back the functions behind rewrites - only the static content and the hosting configuration."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # T94q (#1008): BEFORE the job that names the approval environment (GitHub creates a missing one without any protection as soon as a job uses it): it must exist, have required reviewers and accept only
+  # the default branch. A real run only; anything unclear = a red job, nothing is approved or deployed. Rule: core/approval/environment.mjs.
+  environment-check:
+    name: 'Rollback: check of the approval environment'
+    needs: guard
+    if: ${{ inputs.dry-run == 'false' && inputs.approval-environment != '' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # FIRST step: nothing else runs outside the default branch of this repository.
+      - name: Guard (default branch of this repository only)
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::The approval only from $GUARD_REF of $GUARD_REPO (running: $GITHUB_REPOSITORY @ $GITHUB_REF)."
+            exit 1
+          fi
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      - name: The environment has reviewers and accepts only the default branch
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVAL_ENVIRONMENT: ${{ inputs.approval-environment }}
+          DEFAULT_BRANCH: ${{ inputs.default-branch }}
+        with:
+          task: environment-check
+          args: --for hosting-rollback
+
+  # The REAL run: only with dry-run=false, an approval environment (the required reviewers of the repository settings) and the first attempt (a re-run = a new run, a new approval).
+  rollback:
+    name: Rollback (one releases.create)
+    needs: [plan, environment-check]
+    if: ${{ inputs.dry-run == 'false' && inputs.approval-environment != '' && github.run_attempt == 1 && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-deploy) }}
+    environment: ${{ inputs.approval-environment }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Guard (default branch, first attempt)
+        env:
+          PLANNED: ${{ needs.plan.outputs.approval }}
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "$GUARD_REPO" ] || [ "$GITHUB_REF" != "$GUARD_REF" ]; then
+            echo "::error::Only the default branch."
+            exit 1
+          fi
+          [ "$GITHUB_RUN_ATTEMPT" = 1 ] || { echo "::error::A re-run does not roll back for real (a new approval, a new run)."; exit 1; }
+          [[ "$IN_SITE" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || { echo "::error::Invalid input: site"; exit 1; }
+          [[ "$PLANNED" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] || { echo "::error::The plan returned no target of the approval."; exit 1; }
+          if [ -n "$IN_EXPECT" ] && [ "$IN_EXPECT" != "$PLANNED" ]; then
+            echo "::error::The plan of this run points to $PLANNED, the expected target is $IN_EXPECT - the state changed, run the dry run again."
+            exit 1
+          fi
+
+      # actions/checkout v5.0.1 - scripts and data only (no npm ci)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # T94q (#1008): exactly the commit of the approved run (the target version itself is bound by `--expect` below). A merge during the wait for the approval must not change what is deployed.
+      - name: The checkout is the approved commit
+        run: |
+          HEAD_SHA=$(git rev-parse HEAD)
+          [ "$HEAD_SHA" = "$GITHUB_SHA" ] || { echo "::error::The checkout ($HEAD_SHA) is not the commit of the approved run ($GITHUB_SHA): nothing is rolled back, start a new run."; exit 1; }
+
+      # google-github-actions/auth v3.0.0
+      - name: Login to the cloud (Workload Identity) - deployer
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ inputs.wif-provider }}
+          service_account: ${{ inputs.deployer-sa }}
+          project_id: ${{ inputs.project-id }}
+          token_format: access_token
+          create_credentials_file: false
+
+      - name: Mask the access token
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          [ -n "$GCP_ACCESS_TOKEN" ] || { echo "::error::The login did not return an access token."; exit 1; }
+          echo "::add-mask::$GCP_ACCESS_TOKEN"
+
+      # GET again: the target must be exactly the planned one (else "the state changed, a new approval"); then ONE POST and a check that the live version is the target (inside the script).
+      - name: Return the live channel to the planned version
+        id: apply
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        with:
+          task: hosting-rollback
+          args: --site=${{ inputs.site }} --apply --expect=${{ needs.plan.outputs.approval }}
+
+      - name: Summary of the rollback
+        env:
+          TARGET: ${{ steps.apply.outputs.target }}
+        run: |
+          {
+            echo "### Hosting \`$IN_SITE\` rolled back to \`$TARGET\`"
+            echo ""
+            echo "The next window deploys the hosting again only on a new change of the site - the fix has to come as a PR."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  smoke:
+    name: Smoke after the rollback (HTTP 200)
+    needs: rollback
+    if: ${{ needs.rollback.result == 'success' && github.event_name == 'workflow_dispatch' && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v5.0.1 - scripts and data only (no npm ci)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.5.0
+
+      # The addresses `hosting[id=<site>].smoke` of the release-train data; a site without them is a red job (fail closed), not a silent success.
+      - name: Addresses of the site = 200
+        uses: teamwain/teamwain/actions/run-task@v0.5.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SMOKE_HOSTING_ID: ${{ inputs.site }}
+        with:
+          task: web-smoke

@@ -1,0 +1,64 @@
+name: Setup checklist
+
+# Caller of the teamwain reusable workflow `teamwain-lib-setup-check.yml` (T9h): the checklist issue of the installation (label `teamwain:setup`) ticks itself. Owns the triggers and `concurrency`.
+# Runs after every push to the default branch, on a manual run, when a repository label is created / edited / deleted and once a day (UTC; the cron is fixed, a check costs seconds).
+# Permissions are only `issues: write` + `contents: read`: what the workflow token cannot verify (environments, secrets, rulesets, admin rights) stays ⚠️ "verify by hand" with its URL, never a false ✅.
+# It switches ITSELF off: the checklist issue is closed (all done, or closed by a person) -> the job ends at once and does nothing. Reopen the issue to switch it on again.
+
+on:
+  push:
+    branches: [__DEFAULT_BRANCH__]
+  label:
+    types: [created, edited, deleted]
+  # SCHED-CRON-BEGIN (T69n2b: dropped with `schedules.trigger: worker`; the marker lines are never rendered)
+  schedule:
+    - cron: '23 5 * * *'
+  # SCHED-CRON-END
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: teamwain-setup-check
+  cancel-in-progress: false
+
+jobs:
+  installed:
+    # install gate (T28a, #465; the same literal job as in master-health.yml): a repository fresh from the template has no `teamwain.config.json` yet (the bootstrap writes it), so a run on its first commit would be red for nothing.
+    # Without the config the job below is skipped (a notice, the run stays green). Only the file name is checked, no project code runs.
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      'on': ${{ steps.gate.outputs.on }}
+    steps:
+      # actions/checkout v5.0.1 - only the config file of the pushed commit, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - name: Install gate
+        id: gate
+        shell: bash
+        run: |
+          if [ -f teamwain.config.json ]; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::teamwain is not installed here yet (no teamwain.config.json): nothing to do yet. The run stays green."
+          fi
+
+  check:
+    needs: installed
+    if: ${{ needs.installed.outputs.on == 'true' }}
+    permissions:
+      contents: read
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-setup-check.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__

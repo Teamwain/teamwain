@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "requiredChecks": [
+    "brana/check-full"
+  ]
+}
