@@ -1,0 +1,108 @@
+name: E2E · Live profiles
+
+# T30 (#482): `scenario: skipped-gate` proves that a job skipped by the profile gate keeps a REQUIRED check green (a ruleset + a PR, only in tovarna-e2e; the run name is `E2E · Live · skipped-gate`, never read as all profiles).
+# T22c (#453): `scenario: beginner` runs the beginner scenario instead of the profiles (the template repository `teamwain-start` -> the form issue -> the bootstrap -> the first Pages build; no AI). Its run name is `E2E · Live · beginner`,
+# so it is never read as a run of all profiles. T22b (#442): the run name carries the profiles, because `publish-public` reads the runs (GET) and accepts only a green run of ALL profiles.
+run-name: E2E · Live · ${{ (inputs.scenario == 'beginner' || inputs.scenario == 'skipped-gate') && inputs.scenario || format('profiles={0}', inputs.profiles || 'all') }}
+
+# T22a (#420): the live test. The project of every profile is rendered like the bootstrap does and pushed to the private scratch repository `tovarna-e2e`; the workflows that profile owns
+# (app-build, app-preview, deploy-pages) run on a REAL runner there. Result: one comment in the issue "Živý test" (updated, not repeated) + this job summary. Only `success` is green.
+# By hand (`workflow_dispatch`) and as a step of the release (`workflow_call`). No weekly `schedule` since 19. 12. 2026 (Filip: GitHub minutes; the release gate in scripts/release/plan.mjs still demands a green run of this commit). Only on `main` of this repository, never for a pull request or a fork.
+# T24b (#566): E2E_TOKEN is a secret of the GitHub environment `e2e` (deployment branch: main), not a repository secret: a repository secret is readable by a workflow pushed on any branch.
+# E2E_TOKEN (fine-grained PAT, only tovarna-e2e) is in the environment of TWO steps only: the run (push + results) and the cleanup. Rendering, the report and everything else never see it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      profiles:
+        description: 'Profiles to test: all, or a comma list (web-pwa,web-auth,expo,flutter,android-kotlin,ios-swift,python-data)'
+        required: false
+        default: 'all'
+        type: string
+      ref:
+        description: 'teamwain tag the rendered workflows pin (empty = the version of this checkout)'
+        required: false
+        default: ''
+        type: string
+      scenario:
+        description: 'profiles = the render of every profile (default); beginner = the template repository to the first preview build, timed (no AI); skipped-gate = a skipped job keeps a required check green (ruleset + PR in the scratch repository)'
+        required: false
+        default: 'profiles'
+        type: choice
+        options:
+          - profiles
+          - beginner
+          - skipped-gate
+  workflow_call:
+    inputs:
+      profiles:
+        required: false
+        default: 'all'
+        type: string
+      ref:
+        required: false
+        default: ''
+        type: string
+      scenario:
+        required: false
+        default: 'profiles'
+        type: string
+    secrets:
+      E2E_TOKEN:
+        required: true
+
+permissions: {}
+
+# One live test at a time: the profile gate of the scratch repository reads ONE profile from its default branch.
+concurrency:
+  group: e2e-live
+  cancel-in-progress: false
+
+jobs:
+  live:
+    if: ${{ github.ref == 'refs/heads/main' && github.event.repository.fork == false }}
+    environment: e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      # actions/checkout v5.0.1 - no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+
+      - run: npm ci --ignore-scripts
+
+      - name: Render the profiles (no token)
+        env:
+          PROFILES: ${{ inputs.profiles }}
+          TEAMWAIN_REF: ${{ inputs.ref }}
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          set -euo pipefail
+          args=(render --out "$RUNNER_TEMP/e2e-render" --profiles "${PROFILES:-all}" --scenario "${SCENARIO:-profiles}")
+          if [ -n "${TEAMWAIN_REF}" ]; then args+=(--ref "${TEAMWAIN_REF}"); fi
+          node scripts/e2e/live.mjs "${args[@]}"
+
+      - name: Run the profiles in tovarna-e2e
+        env:
+          E2E_TOKEN: ${{ secrets.E2E_TOKEN }}
+        run: node scripts/e2e/live.mjs run --in "$RUNNER_TEMP/e2e-render" --run-id "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --results "$RUNNER_TEMP/e2e-results.json"
+
+      - name: Report (issue comment + summary)
+        if: ${{ always() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/e2e/live.mjs report --results "$RUNNER_TEMP/e2e-results.json"
+
+      - name: Clean up old e2e branches
+        if: ${{ always() }}
+        env:
+          E2E_TOKEN: ${{ secrets.E2E_TOKEN }}
+        run: node scripts/e2e/live.mjs cleanup

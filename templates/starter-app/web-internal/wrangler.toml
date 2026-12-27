@@ -1,0 +1,21 @@
+# The internal app (T84b, #811). No secret here: the team name and the app number are not secret. Until every SET_... is filled the app stays locked or does not deploy.
+name = "SET_APP_SLUG" # own name for every app: the same name would overwrite another app
+main = "src/index.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true # the lock runs before every file; never change this to a list of paths
+
+[vars]
+TEAM_DOMAIN = "SET_TEAM_DOMAIN" # <team>.cloudflareaccess.com
+ACCESS_AUD = "SET_ACCESS_AUD"   # the app number (64 characters); copy it only AFTER the rule is assigned to the app, the number changes with it
+
+# The list of people in the same Cloudflare account. A binding needs no key and has no public address.
+[[services]]
+binding = "PEOPLE"
+service = "people-gate"
+entrypoint = "PeopleList"

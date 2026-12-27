@@ -1,0 +1,25 @@
+# Name = the package name: lower case letters, digits and underscores (the bootstrap fills it from the app name).
+name: __APP_PACKAGE__
+description: A small Flutter app (list with a logic layer and tests).
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.14.3 <4.0.0"
+
+# Versions are EXACT on purpose (no ^): two installs give the same app. pubspec.lock pins the rest; update both with `flutter pub upgrade` after a deliberate change.
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: 1.14.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: 6.0.0
+
+flutter:
+  uses-material-design: true
+  # The look of the app: the file of the project root that the web starter and the brief share (T19c1). The bootstrap writes it; `flutter test` and the builds need it to exist.
+  assets:
+    - design/tokens.json

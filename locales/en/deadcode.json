@@ -1,0 +1,18 @@
+{
+  "issue.titleFiles": "Unused code: {files} files",
+  "issue.titleFilesOne": "Unused code: 1 file",
+  "issue.titleDeps": "Unused code: {deps} dependencies",
+  "issue.titleDepsOne": "Unused code: 1 dependency",
+  "issue.intro": "The weekly scan found code that nothing uses any more (left-overs of a refactor, unused dependencies). It is only a hint: nothing is deleted automatically and nothing is blocked. A file that is loaded in a way the scan cannot see belongs to the entry points in the config.",
+  "issue.files": "Files nobody uses ({n}):",
+  "issue.deps": "Dependencies nobody uses ({n}):",
+  "issue.more": "... and {n} more (the list is cut).",
+  "issue.run": "Scan: {url}",
+  "issue.after": "When the findings are gone (delete the code or add an entry point to the config), this task closes itself at the next weekly scan.",
+  "issue.closed": "The scan finds no unused code any more, closing.",
+  "summary.found": "Unused code: {files} files, {deps} dependencies (knip {version}, {seconds} s).",
+  "summary.clean": "No unused code found (knip {version}, {seconds} s).",
+  "summary.skipped": "Skipped: {reason}.",
+  "skip.noPackage": "the project has no package.json",
+  "skip.python": "the Python profile is not scanned yet"
+}

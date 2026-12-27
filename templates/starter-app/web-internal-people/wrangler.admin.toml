@@ -1,0 +1,22 @@
+# Managing people (T84b, #811): locked, administrators only. No secret here. Until every SET_... is filled it stays locked or does not deploy.
+name = "people-admin"
+main = "src/admin.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+[triggers]
+crons = ["17 3 * * *"] # once a day (UTC): deletes what is older than the periods in src/retention.mjs
+
+[vars]
+TEAM_DOMAIN = "SET_TEAM_DOMAIN" # <team>.cloudflareaccess.com
+ADMIN_AUD = "SET_ADMIN_AUD"     # the number of THIS app (64 characters); copy it only AFTER its rule is assigned
+FIRST_ADMIN_EMAIL = "SET_FIRST_ADMIN_EMAIL" # becomes the administrator on the first visit, only while there is none
+GITHUB_MEMBERS_URL = "" # optional: the page with the members of your GitHub organization; empty = text without a link
+APPS_URL = ""           # optional: the page with the apps of the company, goes into the invitation
+
+[[d1_databases]]
+binding = "DB"
+database_name = "people"
+database_id = "SET_PEOPLE_DATABASE_ID" # the same database as in wrangler.gate.toml
+migrations_dir = "migrations"

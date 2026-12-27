@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "teamwain.evals.schema.json",
+  "title": "teamwain evals: the questions an app that answers with AI must keep answering well (T25a, #1150)",
+  "description": "Checked with `teamwain evals check`, measured with `teamwain evals run`. A normal question needs `must` and `source`; a question the documents do not answer has `unknown: true` instead of both. These two rules are in core/evals/format.mjs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "questions"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "type": "integer", "enum": [1] },
+    "mode": { "description": "off = nothing is compared (default), report = only shown, block = a change stops when a question marked `critical` got worse.", "type": "string", "enum": ["off", "report", "block"], "default": "off" },
+    "unknownPhrases": { "description": "How the app says that it does not know, e.g. \"I do not know\". Needed when a question has `unknown: true`; one of them in the answer is enough.", "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S", "maxLength": 1000 } },
+    "run": { "description": "How to ask the app: the program and its parameters, never a line for a shell. It starts in the folder of the version, once for every question, gets one line of JSON {\"id\", \"question\"} on the input and must print one line {\"id\", \"answer\", \"source\"} (leave `source` out when there is none) and end with 0. It gets only PATH, HOME and LANG from the environment. Without `run` nothing is measured. The command runs without a ban on the network and without a separate user: own computer and own data only, never in an automation.", "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S", "maxLength": 1000 } },
+    "questions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "question"],
+        "properties": {
+          "id": { "description": "The only part of a question that is ever shown outside: no names, no company data.", "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" },
+          "question": { "type": "string", "pattern": "\\S" },
+          "must": { "description": "The fact the answer must contain. More items = more allowed spellings of the same fact, one of them is enough. Two facts = two questions.", "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S", "maxLength": 1000 } },
+          "source": { "description": "The document the answer must name.", "type": "string", "pattern": "\\S" },
+          "unknown": { "description": "true = the documents do not hold the answer, the app must say that it does not know.", "type": "boolean" },
+          "critical": { "description": "true = in the mode `block` a change that makes this question worse is stopped.", "type": "boolean", "default": false }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "answers": {
+      "description": "Saved answers of one version of the app. A question without a record, or a record without `answer`, was not measured.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "answers"],
+      "properties": {
+        "schemaVersion": { "type": "integer", "enum": [1] },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$" },
+              "answer": { "type": "string" },
+              "source": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

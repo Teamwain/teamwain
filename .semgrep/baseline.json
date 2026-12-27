@@ -1,0 +1,52 @@
+[
+  {
+    "rule": "no-unsafe-html",
+    "file": "deploy/start/prehled/js/app.js",
+    "line": 23,
+    "fingerprint": "e9e41950e780",
+    "owner": "FilHerCZ",
+    "reason": "The page is painted from strings of its own render functions, which escape every value; each place must be checked again before the entry is prolonged.",
+    "added": "2026-12-25",
+    "expires": "2027-03-25"
+  },
+  {
+    "rule": "no-unsafe-html",
+    "file": "deploy/start/prehled/js/app.js",
+    "line": 24,
+    "fingerprint": "04d76aa186f4",
+    "owner": "FilHerCZ",
+    "reason": "The page is painted from strings of its own render functions, which escape every value; each place must be checked again before the entry is prolonged.",
+    "added": "2026-12-25",
+    "expires": "2027-03-25"
+  },
+  {
+    "rule": "no-unsafe-html",
+    "file": "ui/js/app.js",
+    "line": 34,
+    "fingerprint": "caa500965315",
+    "owner": "FilHerCZ",
+    "reason": "The page is painted from strings of its own render functions, which escape every value; each place must be checked again before the entry is prolonged.",
+    "added": "2026-12-25",
+    "expires": "2027-03-25"
+  },
+  {
+    "rule": "no-unsafe-html",
+    "file": "wizard/js/app.js",
+    "line": 62,
+    "fingerprint": "80d6899ea185",
+    "owner": "FilHerCZ",
+    "reason": "The page is painted from strings of its own render functions, which escape every value; each place must be checked again before the entry is prolonged.",
+    "added": "2026-12-25",
+    "expires": "2027-03-25"
+  },
+  {
+    "rule": "no-unsafe-html",
+    "file": "wizard/js/app.js",
+    "line": 297,
+    "fingerprint": "50bbe917fb0d",
+    "owner": "FilHerCZ",
+    "reason": "The page is painted from strings of its own render functions, which escape every value; each place must be checked again before the entry is prolonged.",
+    "added": "2026-12-25",
+    "expires": "2027-03-25"
+  }
+]

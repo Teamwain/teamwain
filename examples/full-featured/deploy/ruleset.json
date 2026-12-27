@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "requiredChecks": [
+    "brana/check-full",
+    "Docs Verify (anchors, links, generated blocks, frontmatter/ledger/caps)"
+  ],
+  "tagPattern": "refs/tags/deploy/**",
+  "names": {
+    "branch": "master — jen přes PR + razítko brány (BĚH Y)",
+    "tags": "deploy tagy — neměnné (BĚH Y)"
+  }
+}
