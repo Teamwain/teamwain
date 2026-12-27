@@ -1,0 +1,96 @@
+# The office of the company
+
+The list of people and apps, the desk, watching, the library of the company and copies of data. All of it runs in the company's Cloudflare, nobody else sees it. Four parts over one database:
+
+| Part | Who may open it | What it does |
+|---|---|---|
+| `people-gate` (`wrangler.gate.toml`) | public | only tells the Cloudflare gate whether to let a person in. It refuses a question that Cloudflare did not sign. |
+| `people-admin` (`wrangler.admin.toml`) | administrators only | people and access, overview of the apps, library, connections, AI, taking data back, history of changes |
+| `company-desk` (`wrangler.desk.toml`) | everybody on the list | the desk: only the apps a person may enter, and "something does not work" |
+| `company-core` (`wrangler.core.toml`) | nobody, it has no address | watches the apps, makes copies of data, puts a failed version back, hands apps the data an administrator allowed |
+
+## Setup (once)
+
+You need the Cloudflare account of the company and Node.js 22 (or a GitHub Codespace, it is there already). First switch on the sign-in in Cloudflare: https://one.dash.cloudflare.com, choose a name for the company and the plan Free. Then run (put the latest version in place of `v0.7.0`):
+
+```sh
+npx --yes github:teamwain/teamwain#v0.7.0 office setup --lang en --admin your@email.com
+```
+
+1. The command shows a link where a one-time key with everything needed is made. Paste the key into the window; it is not shown and not stored anywhere.
+2. First it prints a plan. The same command with `--yes` does it: the database in the EU, the four parts, the locks, the watcher and the keys, each for one thing only. At the end it tries from outside that the locks are closed.
+3. Open the administration and add a second administrator right away. They must be a member of the Cloudflare account too. Remove yourself only after they have signed in.
+4. Delete the key from the first step, the command prints the link.
+
+You may run the command again at any time, what is there stays. More can come later: `--mail-from notices@company.com` (messages to administrators by e-mail, the domain must be switched on in Cloudflare Email), `--server` (copies of data on the server of the company), `--renew` (new keys, for example after an administrator leaves), `--github company` (the reminder when a creator is removed then leads straight to the members of your organization, `GITHUB_MEMBERS_URL`). The invitation holds the address of the desk (`APPS_URL`).
+
+**A new app:** `office app --name stock --title "Stock" --project company/stock --data --admin your@email.com --yes`. It makes the lock, the database and the line in the list, and connects the project, so an approved change puts itself out. Until you let somebody in, nobody gets there.
+
+The command never takes a program or a database it did not make itself. A rule somebody removed from a lock is not put back, it only says so.
+
+**A new version of Teamwain:** `office setup` and then `office refresh`, both with `--yes`. The second one puts all connected apps out again, the old and the new gate do not understand each other.
+
+## What an administrator finds on the overview
+
+- **Apps:** how important each one is. A critical one is watched all the time, a normal one in working hours, a helper only after a change. A plain program watches, no AI, so it costs no tokens.
+- **A failed change** goes back to the previous version by itself within minutes. The administrators get a message about that and about every repair of a published app. Data are not taken back by it.
+- **Library:** colours, logo and font of the company, templates (Word, PowerPoint, Excel, a DXF drawing) and knowledge. The apps take them from here, a new version is used everywhere at once and the previous one can be put back. Files with macros are refused. Before you build the next app, download "For building the next app" there and add the file to the idea in the setup wizard, so the AI knows the rules written as text or in Word from the start. What does not fit is listed at the end of the file, add it on its own.
+- **Connections:** what the apps may share. Nothing flows by itself, you allow single columns, only for reading, and stop it at any time. An app that may read sensitive data is marked as sensitive and stays so after the connection is stopped, because it keeps its copy. Only you take the mark off, on its page.
+- **Microsoft 365:** connects one chosen file (Word, Excel, PowerPoint, PDF…), a whole folder with the folders in it, or a list of SharePoint, only for reading and without a stored password. **Mind the rights:** by connecting it the file, folder or list gets rights of its own at Microsoft and stops taking them from the site; whoever you let into the whole site later has to get access to this one separately. Files of Teams belong here too. You see the beginning and confirm what the apps may be offered; until then nothing of it goes anywhere. What is in the files is the column `Content`: without it an app sees only their names, and you have to tick it yourself. A file is given out only when it stands in the connected folder right now. A notebook, a shortcut and a folder closed to us are only named; a file with rights of its own may not show at all. A text over 2,000 characters in one cell ends with `[…]`. We read 2,000 files or about 30 folders at most, and of a list 12 columns with people or from another list; more is not connected and you are told. When our access ends, the apps stop getting the data. The page prints a short script for the Microsoft administrator to run in https://shell.azure.com, and a second one only for companies that want lists too. It does not read the calendar, mail or chats of Teams yet. **Google** has the same rules: Sheets, Docs, Slides, other files, whole folders and shared drives. The administrator of Google runs a short script once in https://shell.cloud.google.com and the company gets an address; an app sees only what somebody shares with this address as a viewer. A company that forbids sharing outside has to allow it for this address. What is shared may be connected by every administrator of the desk, even one who cannot see it in Google. We know a change by the time of the last edit, so a table with `IMPORTRANGE` or `NOW` may be older than it looks. Documents of Google are read as Word, Excel and PowerPoint, 10 MB each at most.
+- **AI:** a key of Claude, ChatGPT or Gemini, or the address of your own model. It is off until you switch it on, for each app separately and with a monthly limit of questions and tokens (limit the money at the provider). What an app sends goes out as it is, so an app with sensitive data needs one more permission from you. It can also read the descriptions of the apps and suggest connections; it does not see the data of the apps and you decide.
+- **Data back in time:** you take the database of an app back by an hour, to this morning or to a chosen time (30 days back, 7 on the free plan). It can be undone.
+- **Papers for IT and a lawyer:** one file made from what is really set up. It is a self-assessment, not a certificate.
+
+## Copies of data
+
+Every night a copy of every database is made and stored in R2 in the account of the company in the EU, for 90 days. R2 has to be switched on once in Cloudflare (it wants a payment card, the first 10 GB are free). **On the server of the company:** run `office setup --server --yes`, copy `server/pull-backups.mjs` and the file `company-server.env` to the server and run `node --env-file=company-server.env pull-backups.mjs /copies` every hour. The server asks by itself, nothing is opened into the company. The copy of the list of people stays in the cloud, the signing key is in it. Try a recovery into a trial database once a quarter.
+
+## Roles
+
+| Role | In the apps | In managing people |
+|---|---|---|
+| user | only the apps you let them into | no access |
+| creator | the same as a user | no access; must be in the GitHub of the company too, add them there separately |
+| administrator | the same as a user | changes the list of people |
+
+## Every day
+
+- **Add:** e-mail → "Add" → "Let into" the app. If the e-mail has another domain than the administrators, the page asks before it saves.
+- **Invite:** open "Invitation" next to the person → "Copy" or "Open in my e-mail". You send it from your own e-mail, managing people sends nothing. It holds the exact e-mail and the sentence "No code arrived? Ask the administrator to add you." Who is not on the list gets no code, although the page says it was sent.
+- **Remove:** "Remove". The apps keep the person out on the next load, even while still signed in. For a creator or an administrator the page reminds you where else to remove them: from the GitHub of the company, from Cloudflare (members of the account) and from the AI account of the company. It does not do it itself. Do the same for somebody who was a creator or an administrator earlier.
+- **Bring back somebody removed by mistake:** "Recently removed" → "Bring back", within 30 days. The access to the apps comes back too. An administrator comes back as a user; you have to make them an administrator again.
+- The last administrator cannot be removed.
+
+## How long things are kept
+
+The cleaning runs by itself once a day in `people-admin`, so once the period is over, the data is deleted the following day at the latest. It writes "old records deleted" into the history, without names and e-mails.
+
+| What | How long | Then |
+|---|---|---|
+| a removed person: e-mail, role, apps and the time of the removal | 30 days | deleted, the person cannot be brought back |
+| the history of changes, with the e-mails of removed people too | 12 months | deleted |
+| messages of colleagues to the administrator | 12 months; of a removed person 30 days | deleted |
+
+- The periods are in one place, `src/retention.mjs`. **Have the lawyer of the company confirm them before you start.**
+- Deleted data stay in the history of the database that Cloudflare keeps: 30 days, 7 days on the free plan.
+- Cloudflare keeps its own record of changes in the account of the company for 18 months. The cleaning does not touch it.
+- **A company that has the list already:** run the three commands of the part "Close all apps" in the given order. Without the change of the database removing works, but nobody can be brought back, the cleaning does not run and no creator can be added. The people, their access and the history go through the change as they are.
+
+## Close all apps
+
+A stolen notebook or a suspicion: in `people-admin` press "Close all apps for people" and confirm. From the next request nobody gets into any app, not even an administrator. Then try to open any app and reload the page in a minute: it should show "The gate confirmed it". The confirmation holds for 10 minutes. The data stay, managing people keeps working and the history shows who closed them and when. Remove the people you do not trust and press "Open the apps".
+
+- **What it does not do:** it does not stop automatic jobs inside the apps, signs nobody out of Cloudflare, and a connection that is already open may last a little longer.
+- **A company that has the list already:** in this order `npx wrangler d1 migrations apply people --remote -c wrangler.gate.toml`, `npx wrangler deploy -c wrangler.gate.toml`, `npx wrangler deploy -c wrangler.admin.toml`. Until the first step is done the apps work as before and the button is missing. With the old gate the button would close nothing. **Do not deploy the gate gradually by percentage:** with two versions at once the older one lets people in while the page says closed. Then deploy all apps again, so that they tell people "The apps of the company are closed now". Who is only signing in sees just the refusal of Cloudflare.
+- **"The closing cannot be confirmed, the apps may be open":** the gate has not reported since the closing or in the last 10 minutes, or an older version runs that does not know the button. Try to open any app and reload the page in a minute. The message stays? 1. In Zero Trust → **Access controls → Applications** remove the rule "People" from every app and press **Revoke existing tokens**; leave `people-admin` as it is. 2. Run the three commands of the previous point. 3. Give the rule "People" back to one app and try to open it. Once the page confirms the closing, give it back to the others. After a return to an older gate the page may show the old confirmation for 10 more minutes.
+- **"It cannot be found out whether the apps are closed":** the table `stop` is missing in the database or has another shape. If it has another shape, delete it first: `npx wrangler d1 execute people --remote -c wrangler.gate.toml --command "DROP TABLE stop"`. `npx wrangler d1 execute people --remote -c wrangler.gate.toml --file migrations/0002_stop.sql` makes a new one; the apps are open then. **If the suspicion lasts, close them again at once.**
+- **After the database went back in time (Time Travel):** the old state of the apps and the old list of people came back too. Check at once what the page shows, close the apps again and remove again whoever you had removed in the meantime. Deleted data came back too, the next cleaning deletes them.
+- **A stolen notebook of an administrator:** the thief would open the apps again. So **another administrator** first presses "Make user" or "Remove" for the stolen account in `people-admin`, then signs it out of Cloudflare (Zero Trust → **Team & Resources → Users** → the person → **Action → Revoke**) and removes it from the members of the Cloudflare account. Only then do they close the apps.
+
+## When something does not work
+
+- **After an update of the gate** deploy all apps again at once, and the other way round. Until then they show "Locked" (`not-on-the-list` in the log).
+- **The list does not answer:** the apps stay locked. An administrator gets into `people-admin` as a member of the Cloudflare account, the gate is not needed for that.
+- **What the lock cannot guarantee:** an administrator of the Cloudflare account can switch the locks off or change the database directly. Keep them few, with two-step verification.
+- The signing key is in the database too. Do not send its backup to anybody and do not put it into the repository.
+- The company should be on the **paid Workers plan**. The gate is public: on the free plan a stranger can flood it, use up the daily limit and leave the apps locked.

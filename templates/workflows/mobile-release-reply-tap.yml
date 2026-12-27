@@ -1,0 +1,43 @@
+name: Mobile app - release a version
+
+# Caller of the teamwain reusable workflow `teamwain-lib-mobile-release-reply-tap.yml` (T95c4, #936). Installed only with `mobile.release.enabled: true` AND without a channel with buttons (`adapters.approve: none`); a project with
+# buttons gets `mobile-release-request.yml` + `mobile-release-tap.yml` instead. By hand: it checks the newest state of the default branch and asks in a new issue. By a comment: only a "yes" / "no" of a person who may approve,
+# under such an issue, goes on; any other comment starts one short job without a key and without a right to write, or none. Nothing is built before a person approves; Teamwain publishes nothing.
+# The title of an issue is text of anybody, so `run-name` carries only numbers; by `(c=<comment>)` a later answer recognises that the run of an earlier one is over. No `concurrency` here: a comment of anybody must never cancel an answer. Keep the job id `mobile_release`: the release leaves out its own checks by it. Keep `-tap` in the file name: a change of this file is then always approved by a person.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, for example 1.4.2 (empty = the one written in the project)'
+        type: string
+        required: false
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+run-name: Mobile app - release a version ${{ github.event.issue.number && format('(answer in #{0}) (c={1})', github.event.issue.number, github.event.comment.id) || '' }}
+
+jobs:
+  mobile_release:
+    # a called workflow may not ask for more than this job grants: the union of its jobs (contents: write belongs to the job `tag` alone; the job that reads a comment has rights to read only)
+    permissions:
+      contents: write
+      checks: read
+      actions: read
+      statuses: write
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-mobile-release-reply-tap.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-light: '__RUNS_ON_LIGHT__'
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+      workflows-environment: '__WORKFLOWS_ENVIRONMENT__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}
+      APPROVAL_HMAC_KEY: ${{ secrets.__APPROVAL_HMAC_SECRET__ }}

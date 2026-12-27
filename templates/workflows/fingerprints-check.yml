@@ -1,0 +1,22 @@
+name: Fingerprints match the code (PR)
+
+# Caller of the teamwain reusable workflow. Only for projects with the firebase deploy adapter (fingerprints); the paths below are the project's
+# fingerprint directory (`files.fingerprintsDir`) and the workflow itself.
+on:
+  pull_request:
+    paths:
+      - '__FINGERPRINTS_DIR__/**'
+      - '.github/workflows/fingerprints-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    permissions:
+      contents: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-fingerprints-check.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on: '__RUNS_ON_HOSTED__'
+      build-command: '__BUILD_COMMAND__'

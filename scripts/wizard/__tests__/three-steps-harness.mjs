@@ -1,0 +1,120 @@
+// The made-up server, GitHub and browser of the tests of the three steps (T100b, #1118): three-steps-browser.test.mjs (the walk) and three-steps-review-browser.test.mjs (two tabs, two accounts, a project that is gone).
+import { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
+import { json } from './helpers.mjs';
+import { catalogOf } from '../file-page.mjs';
+import { stageWizard } from '../stage.mjs';
+
+let chromium;
+try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { /* the tests are skipped */ }
+/** false, or why the tests cannot run here. */
+export const SKIP = !chromium && 'no Playwright on this machine';
+const cs = catalogOf('cs');
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const SLOW_MS = 1500;
+export const IDEA = 'Zakázky na jednom místě.', NAME = 'zakazky-jednom-miste';
+
+/** Call inside `describe`: registers its before / after. `back()` = the state of the made-up server of the last `open()`, `base()` = the address of the page. */
+export function rig() {
+  const TAKEN = { exists: true, fromTemplate: false, appInstalled: false, installUrl: null, scope: null, installationId: null, private: false };
+  let browser, server, dir, base, back;
+  /** `back`: taken = names of other projects of the person, made / installed = what was confirmed on GitHub (a private project is invisible until our app is in it), install / ai = states of the progress, start = an answer of POST /api/projects (after startMs), 'lost' = the issue is made but the answer is a 502, login = who signs in, gone = the project cannot be seen, deaf = 401 to whoever asks for the plan, however fresh the sign-in is, meFails = /api/me is broken. */
+  function api(req, res, url, body) {
+    const say = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data)); };
+    const to = (Location) => res.writeHead(302, { Location }).end();
+    const path = url.pathname, ref = decodeURIComponent(path.split('/')[3] ?? '').split('/'), name = ref.at(-1), firm = ref.length > 1 ? ref[0] : ''; // T101c: `firm/name` = a project of a company
+    if (path === '/api/login') { back.logins += 1; if (back.refuse) return to(`/#signin=${back.refuse}`); back.signedIn = true; return to('/#code=one-time'); }
+    if (path === '/api/install') { if (back.cancel) return to('/'); back.installed = true; back.signedIn = true; return to('/#code=one-time'); }
+    if (path === '/api/session') return say(200, { token: 'signed-session' });
+    if (!back.signedIn) return say(401, { error: 'unauthorized' });
+    if (path === '/api/me') return back.meFails ? say(502, { error: 'github' }) : say(200, { login: back.login });
+    if (path === '/api/projects') { back.starts += 1; back.sent = body; const lost = back.start === 'lost', answer = lost ? [502, { error: 'github' }] : back.start ?? [201, { url: 'https://github.com/jana/x/issues/1' }]; if (back.issue && (lost || answer[0] === 201)) return say(409, { error: 'already-started' }); return setTimeout(() => { if (lost || answer[0] === 201) { back.issue = true; back.issues += 1; } say(...answer); }, back.startMs); } // looks first, makes the issue later, as worker/src/projects.mjs
+    if (path.endsWith('/handover')) {
+      if (req.method === 'DELETE') { back.given += 1; return res.writeHead(204).end(); }
+      if (back.gone) return say(404, { error: 'repo' });
+      if (back.deaf) return say(401, { error: 'unauthorized' });
+      back.lent += 1; return back.isPrivate || !/"privateOnly":true/.test(body) ? say(201, { token: 'lent-access' }) : say(409, { error: 'project-public' });
+    }
+    if (path.endsWith('/progress')) {
+      back.asked += 1;
+      if (back.gone) return say(404, { error: 'repo' });
+      if (firm && back.refused) return say(...back.refused);
+      const steps = [['repo', 'done'], ['issue', back.issue ? 'done' : 'pending'], ['install', back.issue ? back.install : 'pending'], ['ai', back.ai]].map(([id, state]) => ({ id, state }));
+      if (steps.every((s) => s.state === 'done')) back.signedIn = false; // as worker/src/projects.mjs does
+      return say(200, { steps, pulpitUrl: 'https://jana.github.io/x/teamwain/' });
+    }
+    back.lookups.push(ref.join('/'));
+    if (firm && firm === back.slow?.firm && back.slow.skip-- === 0) return setTimeout(() => say(200, { ...TAKEN, company: true }), back.slow.ms); // one answer about this company comes late: the name is taken there
+    if (firm && back.refused) return say(...back.refused);
+    const company = firm ? { company: firm === back.firm } : {};
+    if (back.taken.includes(name)) return say(200, TAKEN);
+    const seen = back.made && back.installed && !back.gone && name === back.project && (firm ? firm === back.owner : !back.owner || back.owner === back.login); // T101c: without the company our server sees the project of the person, never the one of the company
+    return say(200, { exists: seen, fromTemplate: seen, appInstalled: seen, installUrl: `${base}api/install?target=1`.replace('http:', 'https:'), scope: seen ? 'selected' : null, installationId: seen ? 7 : null, private: seen && back.isPrivate, installed: seen && back.issue && back.install === 'done', aiConnected: false, ...company });
+  }
+  before(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'wiz-three-'));
+    stageWizard(dir);
+    server = createServer((req, res) => {
+      const url = new URL(req.url, 'http://x');
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c)).on('end', () => {
+        if (url.pathname.startsWith('/api/')) { const body = Buffer.concat(chunks).toString(); back.bodies.push(body); api(req, res, url, body); return; }
+        const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+        if (file === 'config.json') { res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ...json('wizard/config.json'), backendUrl: '', pollMs: 50, hours: back.hours, companies: back.companies })); return; }
+        try { const text = readFileSync(join(dir, file)); res.writeHead(200, { 'Content-Type': MIME[extname(file)] ?? 'text/plain' }).end(text); } catch { res.writeHead(404).end(); }
+      });
+    });
+    await new Promise((ok) => { server.listen(0, '127.0.0.1', ok); });
+    base = `http://127.0.0.1:${server.address().port}/`;
+    browser = await chromium.launch({ args: ['--no-proxy-server'] });
+  });
+  after(async () => { await browser?.close(); server?.close(); if (dir) rmSync(dir, { recursive: true, force: true }); });
+
+  async function open(o = {}, path = '', context = {}) {
+    back = { login: 'jana', logins: 0, gone: false, meFails: false, startMs: 0, signedIn: false, taken: [], made: false, installed: false, install: 'running', ai: 'pending', starts: 0, said: [], issues: 0, issue: false, isPrivate: true, lent: 0, given: 0, asked: 0, bodies: [], github: [], ideas: [], posts: 0, hours: false, companies: false, firm: 'pekarna-novak', owner: '', lookups: [], slow: null, ...o };
+    const ctx = await browser.newContext({ locale: 'cs-CZ', timezoneId: 'Europe/Prague', reducedMotion: 'reduce', viewport: { width: 1280, height: 900 }, ...context });
+    ctx.setDefaultTimeout(8000);
+    const left = [], errors = [];
+    await ctx.route((url) => !url.href.startsWith(base), (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/install') return route.fulfill({ status: 302, headers: { Location: `${base}api/install` } }); // the page only takes https addresses
+      if (url.host === 'api.github.com') { // `github` = statuses of the next POSTs; 'lost' = the idea is made but the answer never comes, 'slow' = the same and it is seen only after SLOW_MS
+        const r = route.request(), headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Content-Type': 'application/json' };
+        if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+        if (/\/issues\/comments$/.test(url.pathname)) return route.fulfill({ status: 200, headers, body: JSON.stringify([...back.said].reverse()) });
+        const talk = /\/issues\/(\d+)\/comments$/.exec(url.pathname); // T102b: the comments of an idea, `said` = all of them
+        if (talk && r.method() === 'POST') { const c = { id: 90 + back.said.length, body: r.postDataJSON().body, author_association: 'OWNER', user: { login: back.login, type: 'User' }, performed_via_github_app: { id: 6252112 }, created_at: '2026-12-27T09:00:00Z', updated_at: '2026-12-27T09:00:00Z', html_url: `https://github.com${url.pathname}` }; back.said.push(c); return route.fulfill({ status: 201, headers, body: JSON.stringify(c) }); }
+        if (talk) return route.fulfill({ status: 200, headers, body: JSON.stringify(back.said) });
+        if (r.method() === 'GET') return route.fulfill({ status: 200, headers, body: JSON.stringify(back.ideas) });
+        const bad = back.github.shift();
+        if (Number.isInteger(bad)) return route.fulfill({ status: bad, headers, body: '{}' });
+        const idea = { url: url.href, ...r.postDataJSON() };
+        if (bad === 'slow') { const mine = back; mine.posts += 1; setTimeout(() => mine.ideas.push(idea), SLOW_MS); return new Promise(() => {}); }
+        back.posts += 1; back.ideas.push(idea);
+        return bad ? new Promise(() => {}) : route.fulfill({ status: 201, headers, body: '{}' });
+      }
+      left.push(url.href);
+      if (url.pathname === '/new') { back.made = !back.cancel; back.project = url.searchParams.get('name'); back.owner = url.searchParams.get('owner'); }
+      return route.fulfill({ status: 200, contentType: 'text/html', body: 'another site' });
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(base + path);
+    return { ctx, page, left, errors };
+  }
+  const press = (page, action) => page.click(`[data-action="${action}"]:not([disabled])`);
+  const opens = async (ctx, page, action) => { const [tab] = await Promise.all([ctx.waitForEvent('page'), press(page, action)]); await tab.waitForLoadState(); await tab.close(); };
+  const says = (page, key) => page.waitForFunction((t) => document.getElementById('app')?.textContent.includes(t), cs[key]);
+  /** The person says they are here for themselves (T101a, #1138); nothing when they said it already. */
+  const solo = async (page) => { await page.waitForSelector('#owner-switch'); if (await page.locator('#owner-switch.ghost').count()) await press(page, 'switch-owner'); await page.waitForSelector('.owner p'); };
+  const toProject = async (page) => { await page.fill('#f-description', IDEA); await solo(page); await press(page, 'next'); await press(page, 'login'); await page.waitForSelector('[data-action="open-create"]'); };
+  const toClaude = async (ctx, page) => { await toProject(page); await opens(ctx, page, 'open-create'); await press(page, 'open-install'); await page.waitForSelector('#screen-building'); };
+  /** The page for a file inside the first step, with a file in it. */
+  const pick = async (page, file) => { const frame = await (await page.waitForSelector('#file-box iframe')).contentFrame(); await frame.setInputFiles('#file', file); await frame.waitForSelector('#consent'); return frame; };
+  return { solo, pick, open, press, opens, says, toProject, toClaude, back: () => back, base: () => base };
+}

@@ -1,0 +1,25 @@
+#!/bin/bash
+# Egress of the twjob-* users: no private nets, no link-local, no CGNAT; public 80/443 only. Own chains TWCI_*, nothing shared with other pools.
+set -eu
+L=/run/twci-firewall; PORTS=$(ss -Hltn 'src 127.0.0.0/8' | awk '{n=split($4,a,":"); print a[n]}' | sort -un | head -200)
+ipt() { iptables -w "$@"; }
+stop() {
+  for t in "filter TWCI_OUT" "nat TWCI_NAT"; do set -- $t
+    while iptables -w -t "$1" -S OUTPUT | grep -q -- "-j $2\$"; do
+      r=$(iptables -w -t "$1" -S OUTPUT | grep -- "-j $2\$" | head -1 | sed 's/^-A/-D/'); iptables -w -t "$1" $r || break; done
+    iptables -w -t "$1" -F "$2" 2>/dev/null || true; iptables -w -t "$1" -X "$2" 2>/dev/null || true; done
+  while ip6tables -w -S OUTPUT | grep -q -- '-j TWCI_OUT6$'; do r=$(ip6tables -w -S OUTPUT | grep -- '-j TWCI_OUT6$' | head -1 | sed 's/^-A/-D/'); ip6tables -w $r || break; done
+  ip6tables -w -F TWCI_OUT6 2>/dev/null || true; ip6tables -w -X TWCI_OUT6 2>/dev/null || true
+}
+start() {
+  { echo '*filter'; echo ':TWCI_OUT - [0:0]'
+    echo '-A TWCI_OUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT'
+    echo '-A TWCI_OUT -d 127.0.0.53/32 -p udp --dport 53 -j ACCEPT'; echo '-A TWCI_OUT -d 127.0.0.53/32 -p tcp --dport 53 -j ACCEPT'
+    for p in $PORTS; do [ "$p" = 53 ] || echo "-A TWCI_OUT -d 127.0.0.0/8 -p tcp --dport $p -j REJECT --reject-with tcp-reset"; done
+    echo '-A TWCI_OUT -o lo -j ACCEPT'
+    for n in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10; do echo "-A TWCI_OUT -d $n -j REJECT"; done
+    echo '-A TWCI_OUT -p tcp -m multiport --dports 80,443 -j ACCEPT'; echo '-A TWCI_OUT -j REJECT'; echo COMMIT
+    echo '*nat'; echo ':TWCI_NAT - [0:0]'; echo COMMIT; } | iptables-restore -w --noflush
+  printf '*filter\n:TWCI_OUT6 - [0:0]\n-A TWCI_OUT6 -o lo -j ACCEPT\n-A TWCI_OUT6 -j REJECT --reject-with icmp6-port-unreachable\nCOMMIT\n' | ip6tables-restore -w --noflush
+}
+case "${1:-start}" in start) start;; stop) stop;; *) echo "usage: $0 start|stop" >&2; exit 2;; esac

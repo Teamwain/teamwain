@@ -1,0 +1,657 @@
+{
+  "_comment": "Data of teamwain setup (T6a, texts per language T7d): accounts and logins per choice. `text.<lang>` = the texts for people (title, what, how, store, manual); the rest is language neutral. Provider names live here, not in core/ (coupling gate).",
+  "notifyChoices": [
+    "none",
+    "telegram",
+    "webhook"
+  ],
+  "accounts": [
+    {
+      "id": "github",
+      "required": true,
+      "url": "https://github.com/signup",
+      "kind": "login",
+      "minutes": 5,
+      "text": {
+        "cs": {
+          "title": "GitHub",
+          "what": "Účet s admin právy k repozitáři (štítky, environmenty, secrety, ruleset).",
+          "how": "`gh auth login` (bez osobního tokenu v repu)",
+          "store": "lokální přihlášení `gh`"
+        },
+        "en": {
+          "title": "GitHub",
+          "what": "An account with admin rights to the repository (labels, environments, secrets, ruleset).",
+          "how": "`gh auth login` (no personal token in the repo)",
+          "store": "the local `gh` login"
+        },
+        "de": {
+          "title": "GitHub",
+          "what": "Ein Konto mit Admin-Rechten für das Repository (Labels, Environments, Secrets, Ruleset).",
+          "how": "`gh auth login` (kein persönliches Token im Repo)",
+          "store": "die lokale `gh`-Anmeldung"
+        }
+      }
+    },
+    {
+      "id": "claude-routines",
+      "required": true,
+      "when": {
+        "sessions": [
+          "claude-routines"
+        ]
+      },
+      "url": "https://claude.ai",
+      "kind": "mixed",
+      "minutes": 15,
+      "text": {
+        "cs": {
+          "title": "Claude: předplatné + Routine",
+          "what": "Předplatné Claude s možností Routines; Routine pro každou roli (implementátor, recenzent) a její token spouštění (`sk-ant-…`) + ID routine (`trig_…`).",
+          "how": "přihlášení v prohlížeči; token a ID vytvoříš u Routine",
+          "store": {
+            "server": "prostředí Dispečera na serveru (jména proměnných v `adapterOptions.sessions-claude-routines`)",
+            "actions": "GitHub secret (viz T6c)",
+            "manual": "prostředí, odkud session spouštíš (jména proměnných v configu)"
+          }
+        },
+        "en": {
+          "title": "Claude: subscription + Routine",
+          "what": "A Claude subscription with Routines; one Routine per role (implementer, reviewer) and its trigger token (`sk-ant-…`) + the routine ID (`trig_…`).",
+          "how": "log in in the browser; you create the token and the ID at the Routine",
+          "store": {
+            "server": "the Dispatcher environment on the server (variable names in `adapterOptions.sessions-claude-routines`)",
+            "actions": "a GitHub secret (see T6c)",
+            "manual": "the environment you start sessions from (variable names in the config)"
+          }
+        },
+        "de": {
+          "title": "Claude: Abo + Routine",
+          "what": "Ein Claude-Abo mit Routines; eine Routine pro Rolle (Implementierer, Reviewer) und ihr Auslöse-Token (`sk-ant-…`) + die Routine-ID (`trig_…`).",
+          "how": "Im Browser anmelden; Token und ID erstellst du bei der Routine",
+          "store": {
+            "server": "die Umgebung des Dispatchers auf dem Server (Variablennamen in `adapterOptions.sessions-claude-routines`)",
+            "actions": "ein GitHub-Secret (siehe T6c)",
+            "manual": "die Umgebung, aus der du Sessions startest (Variablennamen in der Config)"
+          }
+        }
+      }
+    },
+    {
+      "id": "codex",
+      "required": true,
+      "when": {
+        "sessions": [
+          "codex"
+        ]
+      },
+      "url": "https://chatgpt.com",
+      "kind": "mixed",
+      "minutes": 30,
+      "text": {
+        "cs": {
+          "title": "ChatGPT s Codexem",
+          "what": "Předplatné ChatGPT s Codexem; `codex login` na self-hosted runneru (doporučeno), alternativa API klíč OpenAI. Nehodí se pro veřejné repo. Navíc token pro spuštění workflow (`CODEX_DISPATCH_TOKEN`, právo `actions: write`).",
+          "how": "`codex login` na runneru; token spouštění vytvoříš na GitHubu",
+          "store": "trvalý `CODEX_HOME` na self-hosted runneru (adresář 700); token spouštění v prostředí Dispečera; pro API klíč environment secret `OPENAI_API_KEY`"
+        },
+        "en": {
+          "title": "ChatGPT with Codex",
+          "what": "A ChatGPT subscription with Codex; `codex login` on a self-hosted runner (recommended), alternatively an OpenAI API key. Not suitable for a public repo. Plus a token to start the workflow (`CODEX_DISPATCH_TOKEN`, the `actions: write` permission).",
+          "how": "`codex login` on the runner; you create the trigger token on GitHub",
+          "store": "a persistent `CODEX_HOME` on the self-hosted runner (directory 700); the trigger token in the Dispatcher environment; for an API key the environment secret `OPENAI_API_KEY`"
+        },
+        "de": {
+          "title": "ChatGPT mit Codex",
+          "what": "Ein ChatGPT-Abo mit Codex; `codex login` auf einem selbst gehosteten Runner (empfohlen), alternativ ein OpenAI-API-Schlüssel. Nicht geeignet für ein öffentliches Repo. Dazu ein Token zum Starten des Workflows (`CODEX_DISPATCH_TOKEN`, Berechtigung `actions: write`).",
+          "how": "`codex login` auf dem Runner; das Auslöse-Token erstellst du bei GitHub",
+          "store": "ein dauerhaftes `CODEX_HOME` auf dem selbst gehosteten Runner (Verzeichnis 700); das Auslöse-Token in der Umgebung des Dispatchers; bei einem API-Schlüssel das Environment-Secret `OPENAI_API_KEY`"
+        }
+      }
+    },
+    {
+      "id": "github-copilot",
+      "required": true,
+      "when": {
+        "sessions": [
+          "github-copilot"
+        ]
+      },
+      "url": "https://github.com/features/copilot",
+      "kind": "mixed",
+      "minutes": 20,
+      "text": {
+        "cs": {
+          "title": "GitHub Copilot",
+          "what": "Předplatné Copilot (Pro, Pro+, Business nebo Enterprise) s cloud agentem zapnutým pro repozitář + UŽIVATELSKÝ fine-grained token (API instalační token nepřijme).",
+          "how": "předplatné v nastavení GitHubu; token v Settings › Developer settings",
+          "store": "prostředí Dispečera, proměnná `COPILOT_ASSIGN_TOKEN`"
+        },
+        "en": {
+          "title": "GitHub Copilot",
+          "what": "A Copilot subscription (Pro, Pro+, Business or Enterprise) with the cloud agent turned on for the repository + a USER fine-grained token (an API installation token is not accepted).",
+          "how": "the subscription in the GitHub settings; the token in Settings › Developer settings",
+          "store": "the Dispatcher environment, variable `COPILOT_ASSIGN_TOKEN`"
+        },
+        "de": {
+          "title": "GitHub Copilot",
+          "what": "Ein Copilot-Abo (Pro, Pro+, Business oder Enterprise) mit aktiviertem Cloud-Agent für das Repository + ein fein abgestuftes USER-Token (ein API-Installations-Token wird nicht akzeptiert).",
+          "how": "das Abo in den GitHub-Einstellungen; das Token unter Settings › Developer settings",
+          "store": "die Umgebung des Dispatchers, Variable `COPILOT_ASSIGN_TOKEN`"
+        }
+      }
+    },
+    {
+      "id": "agent-cli-codex",
+      "required": true,
+      "when": {
+        "sessions": [
+          "agent-cli"
+        ],
+        "agent": [
+          "codex"
+        ]
+      },
+      "url": "https://platform.openai.com/api-keys",
+      "kind": "key",
+      "minutes": 10,
+      "text": {
+        "cs": {
+          "title": "Klíč OpenAI (agent Codex)",
+          "what": "API klíč OpenAI pro agenta z příkazové řádky; navíc token spouštění `AGENT_DISPATCH_TOKEN`.",
+          "how": "klíč vytvoříš v konzoli poskytovatele",
+          "store": "GitHub environment `agent-session`, secret `AGENT_API_KEY`"
+        },
+        "en": {
+          "title": "OpenAI key (Codex agent)",
+          "what": "An OpenAI API key for the command-line agent; plus the trigger token `AGENT_DISPATCH_TOKEN`.",
+          "how": "you create the key in the provider console",
+          "store": "GitHub environment `agent-session`, secret `AGENT_API_KEY`"
+        },
+        "de": {
+          "title": "OpenAI-Schlüssel (Codex-Agent)",
+          "what": "Ein OpenAI-API-Schlüssel für den Kommandozeilen-Agenten; dazu das Auslöse-Token `AGENT_DISPATCH_TOKEN`.",
+          "how": "den Schlüssel erstellst du in der Konsole des Anbieters",
+          "store": "GitHub-Environment `agent-session`, Secret `AGENT_API_KEY`"
+        }
+      }
+    },
+    {
+      "id": "agent-cli-gemini",
+      "required": true,
+      "when": {
+        "sessions": [
+          "agent-cli"
+        ],
+        "agent": [
+          "gemini"
+        ]
+      },
+      "url": "https://aistudio.google.com/apikey",
+      "kind": "key",
+      "minutes": 10,
+      "text": {
+        "cs": {
+          "title": "Klíč Gemini (agent Gemini)",
+          "what": "API klíč Gemini; navíc token spouštění `AGENT_DISPATCH_TOKEN`.",
+          "how": "klíč vytvoříš v Google AI Studiu",
+          "store": "GitHub environment `agent-session`, secret `AGENT_API_KEY`"
+        },
+        "en": {
+          "title": "Gemini key (Gemini agent)",
+          "what": "A Gemini API key; plus the trigger token `AGENT_DISPATCH_TOKEN`.",
+          "how": "you create the key in Google AI Studio",
+          "store": "GitHub environment `agent-session`, secret `AGENT_API_KEY`"
+        },
+        "de": {
+          "title": "Gemini-Schlüssel (Gemini-Agent)",
+          "what": "Ein Gemini-API-Schlüssel; dazu das Auslöse-Token `AGENT_DISPATCH_TOKEN`.",
+          "how": "den Schlüssel erstellst du in Google AI Studio",
+          "store": "GitHub-Environment `agent-session`, Secret `AGENT_API_KEY`"
+        }
+      }
+    },
+    {
+      "id": "agent-cli-opencode",
+      "required": true,
+      "when": {
+        "sessions": [
+          "agent-cli"
+        ],
+        "agent": [
+          "opencode"
+        ]
+      },
+      "url": "https://opencode.ai/docs/providers",
+      "kind": "key",
+      "minutes": 10,
+      "text": {
+        "cs": {
+          "title": "Klíč poskytovatele (agent OpenCode)",
+          "what": "API klíč poskytovatele modelu, který OpenCode použije; navíc token spouštění `AGENT_DISPATCH_TOKEN`.",
+          "how": "klíč vytvoříš u zvoleného poskytovatele",
+          "store": "GitHub environment `agent-session`, secret `AGENT_API_KEY`"
+        },
+        "en": {
+          "title": "Provider key (OpenCode agent)",
+          "what": "An API key of the model provider that OpenCode will use; plus the trigger token `AGENT_DISPATCH_TOKEN`.",
+          "how": "you create the key at the provider you chose",
+          "store": "GitHub environment `agent-session`, secret `AGENT_API_KEY`"
+        },
+        "de": {
+          "title": "Anbieter-Schlüssel (OpenCode-Agent)",
+          "what": "Ein API-Schlüssel des Modellanbieters, den OpenCode nutzen wird; dazu das Auslöse-Token `AGENT_DISPATCH_TOKEN`.",
+          "how": "den Schlüssel erstellst du bei dem Anbieter, den du gewählt hast",
+          "store": "GitHub-Environment `agent-session`, Secret `AGENT_API_KEY`"
+        }
+      }
+    },
+    {
+      "id": "agent-cli-aider",
+      "required": true,
+      "when": {
+        "sessions": [
+          "agent-cli"
+        ],
+        "agent": [
+          "aider"
+        ]
+      },
+      "url": "https://aider.chat/docs/llms.html",
+      "kind": "key",
+      "minutes": 10,
+      "text": {
+        "cs": {
+          "title": "Klíč poskytovatele (agent Aider)",
+          "what": "API klíč poskytovatele modelu, který Aider použije; navíc token spouštění `AGENT_DISPATCH_TOKEN`.",
+          "how": "klíč vytvoříš u zvoleného poskytovatele",
+          "store": "GitHub environment `agent-session`, secret `AGENT_API_KEY`"
+        },
+        "en": {
+          "title": "Provider key (Aider agent)",
+          "what": "An API key of the model provider that Aider will use; plus the trigger token `AGENT_DISPATCH_TOKEN`.",
+          "how": "you create the key at the provider you chose",
+          "store": "GitHub environment `agent-session`, secret `AGENT_API_KEY`"
+        },
+        "de": {
+          "title": "Anbieter-Schlüssel (Aider-Agent)",
+          "what": "Ein API-Schlüssel des Modellanbieters, den Aider nutzen wird; dazu das Auslöse-Token `AGENT_DISPATCH_TOKEN`.",
+          "how": "den Schlüssel erstellst du bei dem Anbieter, den du gewählt hast",
+          "store": "GitHub-Environment `agent-session`, Secret `AGENT_API_KEY`"
+        }
+      }
+    },
+    {
+      "id": "server",
+      "required": true,
+      "when": {
+        "run": [
+          "server"
+        ]
+      },
+      "url": "https://www.oracle.com/cloud/free/",
+      "kind": "ssh",
+      "minutes": 45,
+      "text": {
+        "cs": {
+          "title": "Server pro Dispečera",
+          "what": "Linux VPS (např. Oracle Cloud Free) a SSH přístup; Dispečer se k GitHubu hlásí fine-grained tokenem jen pro tento repozitář (viz docs/servery.md).",
+          "how": "SSH klíč zůstává u tebe",
+          "store": "token Dispečera na serveru (root, režim 600); nic z toho nejde do repa"
+        },
+        "en": {
+          "title": "Server for the Dispatcher",
+          "what": "A Linux VPS (e.g. Oracle Cloud Free) and SSH access; the Dispatcher logs in to GitHub with a fine-grained token for this repository only (see docs/servery.md).",
+          "how": "the SSH key stays with you",
+          "store": "the Dispatcher token on the server (root, mode 600); none of it goes into the repo"
+        },
+        "de": {
+          "title": "Server für den Dispatcher",
+          "what": "Ein Linux-VPS (z. B. Oracle Cloud Free) und SSH-Zugang; der Dispatcher meldet sich mit einem fein abgestuften Token nur für dieses Repository bei GitHub an (siehe docs/servery.md).",
+          "how": "der SSH-Schlüssel bleibt bei dir",
+          "store": "das Dispatcher-Token auf dem Server (root, Modus 600); nichts davon kommt ins Repo"
+        }
+      }
+    },
+    {
+      "id": "telegram",
+      "when": {
+        "notify": [
+          "telegram"
+        ]
+      },
+      "url": "https://t.me/BotFather",
+      "kind": "token",
+      "minutes": 10,
+      "text": {
+        "cs": {
+          "title": "Telegram bot",
+          "what": "Bot přes BotFather (token) a ID chatu; jeden bot a jeden chat slouží pro oznámení i schvalování.",
+          "how": "v Telegramu napiš BotFatherovi `/newbot`",
+          "store": "GitHub secrets / environment `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (a prostředí Dispečera)",
+          "manual": "Telegram: `init` ho přepínačem nezapíná. Do configu přidej `adapters.notify` a `adapters.approve` = `telegram` a `adapterOptions.notify-telegram` (docs/adaptery.md › Telegram)."
+        },
+        "en": {
+          "title": "Telegram bot",
+          "what": "A bot through BotFather (token) and a chat ID; one bot and one chat serve both notifications and approvals.",
+          "how": "in Telegram write `/newbot` to BotFather",
+          "store": "GitHub secrets / environment `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (and the Dispatcher environment)",
+          "manual": "Telegram: `init` does not turn it on with a flag. Add `adapters.notify` and `adapters.approve` = `telegram` and `adapterOptions.notify-telegram` to the config (docs/adaptery.md › Telegram)."
+        },
+        "de": {
+          "title": "Telegram-Bot",
+          "what": "Ein Bot über BotFather (Token) und eine Chat-ID; ein Bot und ein Chat dienen sowohl für Benachrichtigungen als auch für Freigaben.",
+          "how": "in Telegram schreibst du `/newbot` an BotFather",
+          "store": "GitHub-Secrets / Environment `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (und die Umgebung des Dispatchers)",
+          "manual": "Telegram: `init` schaltet es nicht per Flag ein. Ergänze in der Config `adapters.notify` und `adapters.approve` = `telegram` sowie `adapterOptions.notify-telegram` (docs/adaptery.md › Telegram)."
+        }
+      }
+    },
+    {
+      "id": "webhook-slack",
+      "when": {
+        "notify": [
+          "webhook"
+        ],
+        "format": [
+          "slack"
+        ]
+      },
+      "url": "https://api.slack.com/messaging/webhooks",
+      "kind": "token",
+      "minutes": 5,
+      "text": {
+        "cs": {
+          "title": "Slack: příchozí webhook",
+          "what": "URL příchozího webhooku (URL je tajemství).",
+          "how": "založ aplikaci a Incoming Webhook",
+          "store": "`NOTIFY_WEBHOOK_URL` (GitHub secret + prostředí Dispečera)"
+        },
+        "en": {
+          "title": "Slack: incoming webhook",
+          "what": "The URL of an incoming webhook (the URL is a secret).",
+          "how": "create an app and an Incoming Webhook",
+          "store": "`NOTIFY_WEBHOOK_URL` (GitHub secret + Dispatcher environment)"
+        },
+        "de": {
+          "title": "Slack: Incoming Webhook",
+          "what": "Die URL eines Incoming Webhooks (die URL ist ein Geheimnis).",
+          "how": "eine App und einen Incoming Webhook erstellen",
+          "store": "`NOTIFY_WEBHOOK_URL` (GitHub-Secret + Umgebung des Dispatchers)"
+        }
+      }
+    },
+    {
+      "id": "webhook-discord",
+      "when": {
+        "notify": [
+          "webhook"
+        ],
+        "format": [
+          "discord"
+        ]
+      },
+      "url": "https://support.discord.com/hc/en-us/articles/228383668",
+      "kind": "token",
+      "minutes": 5,
+      "text": {
+        "cs": {
+          "title": "Discord: webhook kanálu",
+          "what": "URL webhooku kanálu (URL je tajemství).",
+          "how": "Nastavení kanálu › Integrace › Webhooky",
+          "store": "`NOTIFY_WEBHOOK_URL` (GitHub secret + prostředí Dispečera)"
+        },
+        "en": {
+          "title": "Discord: channel webhook",
+          "what": "The URL of a channel webhook (the URL is a secret).",
+          "how": "Channel settings › Integrations › Webhooks",
+          "store": "`NOTIFY_WEBHOOK_URL` (GitHub secret + Dispatcher environment)"
+        },
+        "de": {
+          "title": "Discord: Kanal-Webhook",
+          "what": "Die URL eines Kanal-Webhooks (die URL ist ein Geheimnis).",
+          "how": "Kanaleinstellungen › Integrationen › Webhooks",
+          "store": "`NOTIFY_WEBHOOK_URL` (GitHub-Secret + Umgebung des Dispatchers)"
+        }
+      }
+    },
+    {
+      "id": "webhook-teams",
+      "when": {
+        "notify": [
+          "webhook"
+        ],
+        "format": [
+          "teams"
+        ]
+      },
+      "url": "https://learn.microsoft.com/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook",
+      "kind": "token",
+      "minutes": 10,
+      "text": {
+        "cs": {
+          "title": "Teams: příchozí webhook",
+          "what": "URL příchozího webhooku kanálu (URL je tajemství).",
+          "how": "nastavení kanálu v Teams",
+          "store": "`NOTIFY_WEBHOOK_URL` (GitHub secret + prostředí Dispečera)"
+        },
+        "en": {
+          "title": "Teams: incoming webhook",
+          "what": "The URL of an incoming webhook of a channel (the URL is a secret).",
+          "how": "the channel settings in Teams",
+          "store": "`NOTIFY_WEBHOOK_URL` (GitHub secret + Dispatcher environment)"
+        },
+        "de": {
+          "title": "Teams: Incoming Webhook",
+          "what": "Die URL eines Incoming Webhooks eines Kanals (die URL ist ein Geheimnis).",
+          "how": "die Kanaleinstellungen in Teams",
+          "store": "`NOTIFY_WEBHOOK_URL` (GitHub-Secret + Umgebung des Dispatchers)"
+        }
+      }
+    },
+    {
+      "id": "webhook-json",
+      "when": {
+        "notify": [
+          "webhook"
+        ],
+        "format": [
+          "json"
+        ]
+      },
+      "url": null,
+      "kind": "token",
+      "minutes": 5,
+      "text": {
+        "cs": {
+          "title": "Vlastní webhook (JSON)",
+          "what": "HTTPS adresa tvého endpointu, který přijme JSON (URL je tajemství).",
+          "how": "adresu dostaneš od svého systému",
+          "store": "`NOTIFY_WEBHOOK_URL` (GitHub secret + prostředí Dispečera)"
+        },
+        "en": {
+          "title": "Custom webhook (JSON)",
+          "what": "The HTTPS address of your endpoint that accepts JSON (the URL is a secret).",
+          "how": "you get the address from your own system",
+          "store": "`NOTIFY_WEBHOOK_URL` (GitHub secret + Dispatcher environment)"
+        },
+        "de": {
+          "title": "Eigener Webhook (JSON)",
+          "what": "Die HTTPS-Adresse deines Endpunkts, der JSON entgegennimmt (die URL ist ein Geheimnis).",
+          "how": "die Adresse bekommst du aus deinem eigenen System",
+          "store": "`NOTIFY_WEBHOOK_URL` (GitHub-Secret + Umgebung des Dispatchers)"
+        }
+      }
+    },
+    {
+      "id": "firebase",
+      "when": {
+        "deploy": [
+          "firebase"
+        ]
+      },
+      "url": "https://console.firebase.google.com",
+      "kind": "login",
+      "commands": [
+        "gcloud iam workload-identity-pools create <POOL> --project=<PROJECT_ID> --location=global --display-name=\"GitHub Actions\"",
+        "gcloud iam workload-identity-pools providers create-oidc <PROVIDER> --project=<PROJECT_ID> --location=global --workload-identity-pool=<POOL> --issuer-uri=https://token.actions.githubusercontent.com --attribute-mapping=\"google.subject=assertion.sub,attribute.repository=assertion.repository\" --attribute-condition=\"assertion.repository=='{repo}'\"",
+        "gcloud iam service-accounts create <SA_NAME> --project=<PROJECT_ID>",
+        "gcloud iam service-accounts add-iam-policy-binding <SA_NAME>@<PROJECT_ID>.iam.gserviceaccount.com --project=<PROJECT_ID> --role=roles/iam.workloadIdentityUser --member=\"principalSet://iam.googleapis.com/projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/<POOL>/attribute.repository/{repo}\""
+      ],
+      "minutes": 60,
+      "text": {
+        "cs": {
+          "title": "Firebase / GCP + Workload Identity Federation",
+          "what": "Projekt GCP a federace identity GitHub → GCP (bez klíčů služebních účtů). Příkazy níže se nespouštějí samy; spustí je člověk a před ostrým použitím je vyzkouší na zkušebním projektu.",
+          "how": "`gcloud auth login`, pak příkazy níže",
+          "store": "žádný klíč; jména účtů a provideru jdou do `workflows.*` v configu (to nejsou tajemství)",
+          "manual": "Firebase: příkazy z přehledu účtů spusť ty, pak doplň `workflows.*` a dej pěti GitHub environmentům požadované schvalovatele."
+        },
+        "en": {
+          "title": "Firebase / GCP + Workload Identity Federation",
+          "what": "A GCP project and a GitHub → GCP identity federation (no service account keys). The commands below do not run by themselves; a person runs them and tries them on a test project before real use.",
+          "how": "`gcloud auth login`, then the commands below",
+          "store": "no key; the account and provider names go to `workflows.*` in the config (they are not secrets)",
+          "manual": "Firebase: run the commands from the accounts overview yourself, then fill in `workflows.*` and give the five GitHub environments the required reviewers."
+        },
+        "de": {
+          "title": "Firebase / GCP + Workload Identity Federation",
+          "what": "Ein GCP-Projekt und eine Identitätsföderation GitHub → GCP (keine Dienstkonto-Schlüssel). Die Befehle unten laufen nicht von selbst; eine Person führt sie aus und probiert sie vor dem echten Einsatz in einem Testprojekt aus.",
+          "how": "`gcloud auth login`, danach die Befehle unten",
+          "store": "kein Schlüssel; die Namen von Konto und Provider kommen in `workflows.*` in der Config (sie sind keine Geheimnisse)",
+          "manual": "Firebase: Führe die Befehle aus der Konten-Übersicht selbst aus, trage danach `workflows.*` ein und gib den fünf GitHub-Environments die erforderlichen Reviewer."
+        }
+      }
+    },
+    {
+      "id": "deploy-command",
+      "when": {
+        "deploy": [
+          "command"
+        ]
+      },
+      "url": null,
+      "kind": "token",
+      "minutes": 15,
+      "text": {
+        "cs": {
+          "title": "Token platformy nasazení",
+          "what": "Token platformy, jejíž CLI nasazuje (Vercel, Netlify, Cloudflare Pages…); jména proměnných viz docs/adaptery.md.",
+          "how": "token vytvoříš v nastavení platformy",
+          "store": "GitHub environment `deploy-command` (s požadovanými schvalovateli), secret podle `tokenSecret`",
+          "manual": "Nasazení příkazem: doplň `deployCommand` a vytvoř GitHub environment s požadovanými schvalovateli a tokenem."
+        },
+        "en": {
+          "title": "Deploy platform token",
+          "what": "A token of the platform whose CLI deploys (Vercel, Netlify, Cloudflare Pages…); for the variable names see docs/adaptery.md.",
+          "how": "you create the token in the platform settings",
+          "store": "the GitHub environment `deploy-command` (with the required reviewers), a secret according to `tokenSecret`",
+          "manual": "Deploy by command: fill in `deployCommand` and create a GitHub environment with the required reviewers and the token."
+        },
+        "de": {
+          "title": "Token der Deploy-Plattform",
+          "what": "Ein Token der Plattform, deren CLI deployt (Vercel, Netlify, Cloudflare Pages…); die Variablennamen stehen in docs/adaptery.md.",
+          "how": "das Token erstellst du in den Einstellungen der Plattform",
+          "store": "das GitHub-Environment `deploy-command` (mit den erforderlichen Reviewern), ein Secret gemäß `tokenSecret`",
+          "manual": "Deploy per Befehl: Trage `deployCommand` ein und erstelle ein GitHub-Environment mit den erforderlichen Reviewern und dem Token."
+        }
+      }
+    },
+    {
+      "id": "pages",
+      "when": {
+        "deploy": [
+          "pages"
+        ]
+      },
+      "url": null,
+      "kind": "login",
+      "minutes": 2,
+      "text": {
+        "cs": {
+          "title": "GitHub Pages (web zdarma na github.io)",
+          "what": "Žádný další účet ani token: web se zveřejní z GitHub Actions jen tokenem workflow. Pages se musí jednou zapnout se zdrojem GitHub Actions.",
+          "how": "Settings → Pages → Source: GitHub Actions (stačí jednou)",
+          "store": "nic se neukládá (žádné tajemství)",
+          "manual": "Zapni GitHub Pages: Settings → Pages → Source: GitHub Actions; pak se web objeví na https://<owner>.github.io/<repo>/."
+        },
+        "en": {
+          "title": "GitHub Pages (free web at github.io)",
+          "what": "No further account or token: the site is published from GitHub Actions with the token of the workflow only. Pages must be switched on once with the source GitHub Actions.",
+          "how": "Settings → Pages → Source: GitHub Actions (once is enough)",
+          "store": "nothing is stored (no secret)",
+          "manual": "Switch GitHub Pages on: Settings → Pages → Source: GitHub Actions; the site then appears at https://<owner>.github.io/<repo>/."
+        },
+        "de": {
+          "title": "GitHub Pages (kostenlose Website unter github.io)",
+          "what": "Kein weiteres Konto und kein Token: Die Website wird aus GitHub Actions nur mit dem Token des Workflows veröffentlicht. Pages muss einmalig mit der Quelle GitHub Actions eingeschaltet werden.",
+          "how": "Settings → Pages → Source: GitHub Actions (einmal genügt)",
+          "store": "nichts wird gespeichert (kein Secret)",
+          "manual": "GitHub Pages einschalten: Settings → Pages → Source: GitHub Actions; die Website erscheint dann unter https://<owner>.github.io/<repo>/."
+        }
+      }
+    },
+    {
+      "id": "codemagic",
+      "when": {
+        "build": [
+          "codemagic"
+        ]
+      },
+      "url": "https://codemagic.io/signup",
+      "kind": "token",
+      "minutes": 10,
+      "text": {
+        "cs": {
+          "title": "Codemagic",
+          "what": "API token Codemagicu (ID aplikace a workflow nejsou tajemství).",
+          "how": "User settings › Integrations › Codemagic API",
+          "store": "proměnná `CODEMAGIC_API_TOKEN` (jméno v `adapterOptions.build-codemagic.tokenEnv`)"
+        },
+        "en": {
+          "title": "Codemagic",
+          "what": "A Codemagic API token (the app ID and the workflow are not secrets).",
+          "how": "User settings › Integrations › Codemagic API",
+          "store": "the variable `CODEMAGIC_API_TOKEN` (the name is in `adapterOptions.build-codemagic.tokenEnv`)"
+        },
+        "de": {
+          "title": "Codemagic",
+          "what": "Ein Codemagic-API-Token (die App-ID und der Workflow sind keine Geheimnisse).",
+          "how": "User settings › Integrations › Codemagic API",
+          "store": "die Variable `CODEMAGIC_API_TOKEN` (der Name steht in `adapterOptions.build-codemagic.tokenEnv`)"
+        }
+      }
+    },
+    {
+      "id": "eas",
+      "when": {
+        "build": [
+          "eas"
+        ]
+      },
+      "url": "https://expo.dev/signup",
+      "kind": "token",
+      "minutes": 10,
+      "text": {
+        "cs": {
+          "title": "Expo (EAS)",
+          "what": "Účet Expo (zdarma) a přístupový token. ID projektu (`projectId`) a profil z eas.json nejsou tajemství.",
+          "how": "Zaregistruj se na expo.dev, pak Account settings › Access tokens (https://expo.dev/settings/access-tokens) › Create token",
+          "store": "secret `EXPO_TOKEN` v prostředí (environment) repozitáře, ne jako repository secret (jméno v `adapterOptions.build-eas.tokenEnv`)"
+        },
+        "en": {
+          "title": "Expo (EAS)",
+          "what": "An Expo account (free) and an access token. The project ID (`projectId`) and the eas.json profile are not secrets.",
+          "how": "Sign up at expo.dev, then Account settings › Access tokens (https://expo.dev/settings/access-tokens) › Create token",
+          "store": "the secret `EXPO_TOKEN` in a repository environment, not as a repository secret (the name is in `adapterOptions.build-eas.tokenEnv`)"
+        },
+        "de": {
+          "title": "Expo (EAS)",
+          "what": "Ein Expo-Konto (kostenlos) und ein Zugriffstoken. Die Projekt-ID (`projectId`) und das eas.json-Profil sind keine Geheimnisse.",
+          "how": "Registriere dich auf expo.dev, dann Account settings › Access tokens (https://expo.dev/settings/access-tokens) › Create token",
+          "store": "das Secret `EXPO_TOKEN` in einer Repository-Umgebung (Environment), nicht als Repository-Secret (der Name steht in `adapterOptions.build-eas.tokenEnv`)"
+        }
+      }
+    }
+  ]
+}

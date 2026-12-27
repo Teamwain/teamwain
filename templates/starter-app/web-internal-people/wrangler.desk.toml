@@ -1,0 +1,27 @@
+# The desk of the company (T103a, #1203): locked, for everybody on the list of people. No secret here. Until every SET_... is filled it stays locked or does not deploy.
+name = "company-desk"
+main = "src/office/desk.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+TEAM_DOMAIN = "SET_TEAM_DOMAIN" # <team>.cloudflareaccess.com
+DESK_AUD = "SET_DESK_AUD"       # the number of THIS app (64 characters); the same one is in the settings of the office as `desk_aud`
+ADMIN_URL = "SET_ADMIN_URL"     # the address of the administration, shown only to administrators
+
+[assets]
+directory = "../../../brand"
+binding = "ASSETS"
+run_worker_first = true # the lock runs before every file
+
+[[services]]
+binding = "PEOPLE"
+service = "people-gate"
+entrypoint = "PeopleList"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "people"
+database_id = "SET_PEOPLE_DATABASE_ID" # the same database as in wrangler.gate.toml
+migrations_dir = "migrations"

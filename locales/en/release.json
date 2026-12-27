@@ -1,0 +1,20 @@
+{
+  "title": "Release plan for Teamwain {tag} at commit {sha}",
+  "check.semver": "version \"{version}\" is not X.Y.Z",
+  "check.shaMissing": "no commit given and `origin/main` cannot be read — run `git fetch origin main` or pass --sha",
+  "check.refMismatch": "{file}: the reference @{ref} is not @{major}, which the release snapshot rewrites to the exact tag",
+  "check.defaultRef": "package.json version {version} gives the default ref of the generated workflows {tag}, but this release is {want}",
+  "check.noRefs": "no `<owner>/teamwain/...@vN` reference found in .github/workflows — the check cannot confirm anything",
+  "check.mainRed": "commit {sha} is not green: {detail}",
+  "check.mainUnknown": "cannot verify that main is green ({detail}) — check the CI of commit {sha} by hand before tagging",
+  "check.tagExists": "the tag {tag} already exists in the repository ({detail}) — a released version is never moved",
+  "check.notesMissing": "release notes missing — pass --notes <file> with the text of the GitHub Release",
+  "check.notesNoUserSection": "release notes have no `## Pro uživatele` (or `## For users`) section — the weekly update workflow of projects sends users exactly this section",
+  "ok.refs": "{n} references @{major} in .github/workflows will be pinned to the exact release tag in the snapshot",
+  "ok.defaultRef": "default ref of the generated workflows = {tag}",
+  "ok.main": "main (commit {sha}) is green",
+  "ok.notes": "release notes have the `## Pro uživatele` / `## For users` section",
+  "commands": "Commands (run them yourself after the owner approves; this script pushes nothing):",
+  "after": "After pushing: `teamwain doctor --online` in a project that pins {tag} must no longer report online-pin.",
+  "blocked": "Not ready: fix the problems above first (nothing is printed to run)."
+}

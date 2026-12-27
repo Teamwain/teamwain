@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "project": { "repo": "FilHerCZ/tovarna-dev", "defaultBranch": "main", "timezone": "Europe/Prague", "private": true },
+  "trust": { "actors": ["FilHerCZ"] },
+  "runners": { "control": "ubuntu-24.04", "gate": "ubuntu-24.04", "deploy": "ubuntu-24.04" },
+  "adapters": { "deploy": "none", "approve": "none", "notify": "console" },
+  "files": {
+    "secretRotation": "teamwain.secret-rotation.json",
+    "depsAudit": "teamwain.deps-audit.json",
+    "semgrep": "teamwain.semgrep.json"
+  },
+  "servers": {
+    "runnerPool": {
+      "mode": "shadow",
+      "unitPrefix": "twci",
+      "jobUser": "twjob",
+      "slice": "twci.slice",
+      "prefix": "/opt/twci-runner-pool",
+      "stateDir": "/var/lib/twci-runner-pool",
+      "configDir": "/etc/twci-runner-pool",
+      "runtimeDir": "/opt/twci-runner",
+      "firewallUnit": "twci-firewall",
+      "egressChains": {
+        "out": "TWCI_OUT",
+        "nat": "TWCI_NAT",
+        "out6": "TWCI_OUT6"
+      },
+      "ctlLabel": "twci-ctl",
+      "deployLabel": "twci-deploy",
+      "baseLabels": [
+        "self-hosted",
+        "Linux",
+        "ARM64"
+      ],
+      "repos": [
+        {
+          "repo": "FilHerCZ/tovarna-dev",
+          "labels": [
+            "twci-arm64"
+          ]
+        }
+      ],
+      "heavyWorkflows": [
+        "CI"
+      ],
+      "classes": {
+        "heavy": {
+          "max": 1,
+          "memAvailableMinGiB": 4
+        },
+        "light": {
+          "max": 0,
+          "memAvailableMinGiB": 2
+        }
+      },
+      "totalMax": 1
+    }
+  }
+}

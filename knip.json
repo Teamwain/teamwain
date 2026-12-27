@@ -1,0 +1,18 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "bin/*.mjs",
+    "core/**/bin/*.mjs",
+    "adapters/*/bin/*.mjs",
+    "scripts/**/*.mjs",
+    "core/runners/wait-report-cli.mjs",
+    "worker/src/index.mjs",
+    "ui/js/*.js",
+    "wizard/js/*.js",
+    "templates/server/**/*.mjs",
+    "**/__tests__/*.test.mjs",
+    "worker/test/*.test.mjs"
+  ],
+  "project": ["**/*.{mjs,js,cjs}"],
+  "ignore": ["templates/starter-app/**", "templates/**/fixtures/**", "**/__tests__/fixtures/**", "import/**"]
+}

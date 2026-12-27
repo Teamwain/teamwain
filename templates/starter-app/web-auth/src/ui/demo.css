@@ -1,0 +1,4 @@
+/* Demo mode (no backend connected yet): calm notice, readable on a phone. No colour is written here: the variables come from design/tokens.json (made by tokens.ts of the web starter, which this overlay does not replace) (T19c1, #412). */
+.demo-box { margin: var(--space-lg) 0; padding: var(--space-md) var(--space-lg); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-accent-surface); color: var(--color-text); }
+.demo-box p { margin: var(--space-xs) 0; }
+select { font-size: 1rem; padding: var(--space-xs); }

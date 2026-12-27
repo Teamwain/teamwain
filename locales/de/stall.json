@@ -1,0 +1,7 @@
+{
+  "text": "Claude hat noch nicht mit der Arbeit begonnen. Häufigster Grund: das Limit des Abos ist aufgebraucht oder die Aufgabe ist ausgeschaltet.",
+  "pct": "Zuletzt {pct} % der Woche — das Limit ist wahrscheinlich aufgebraucht.",
+  "try": "Versuch „Run now“: {url}; wenn das nicht hilft, prüf dort die Aufgabe (ist sie an? ist das Repo verbunden?).",
+  "card": "Die KI steht seit {time}.",
+  "card.pct": "Die KI steht seit {time} (zuletzt {pct} % der Woche)."
+}

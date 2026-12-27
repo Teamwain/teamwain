@@ -1,0 +1,19 @@
+name: Pomoc / Help
+description: Něco nefunguje nebo nevíš, co dál? / Something does not work or you do not know what to do next?
+title: "Pomoc / Help: "
+labels: ["teamwain:help"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Popiš, co se děje, vlastními slovy. Teamwain se podívá na poslední selhání a do tohoto issue napíše, co se stalo a co dělat.
+        Describe what is happening in your own words. The factory looks at the last failure and writes here what happened and what to do.
+
+        **Nevkládej hesla ani klíče. / Do not paste passwords or keys.**
+  - type: textarea
+    id: problem
+    attributes:
+      label: Co se děje? / What is happening?
+      description: Co jsi dělal, co jsi čekal a co se stalo místo toho. / What you did, what you expected and what happened instead.
+    validations:
+      required: true

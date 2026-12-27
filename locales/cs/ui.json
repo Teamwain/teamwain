@@ -1,0 +1,19 @@
+{
+  "changes.one": "Tahle změna se týká 1 souboru.",
+  "changes.many": "Tahle změna se týká {n} souborů.",
+  "changes.unknown": "Teamwain nedokázal spočítat soubory této změny. Otevři ji na GitHubu a podívej se.",
+  "ask.summary": "Stavím projekt {name} (typ appky: {profile}) v AI harnessu Teamwain na GitHubu ({repo}). Chtěl(a) bych poradit, co postavit dál.",
+  "rules.cause.stop-missing-info": "Zadání se opakovaně zastavují, protože v textu chybí něco, co AI potřebuje vědět.",
+  "rules.cause.stop-out-of-touches": "Zadání se opakovaně zastavují, protože AI potřebuje soubory, které zadání neuvedlo.",
+  "rules.cause.ci-failure": "Automatické kontroly opakovaně padají ze stejného důvodu.",
+  "rules.cause.review-rounds": "Kontrola vrací změny znovu a znovu kvůli stejným bodům.",
+  "rules.cause.guessed-returned": "AI opakovaně hádá něco, co v zadání nebylo, a odhad se pak vrací.",
+  "rules.cause.merge-conflict": "Změny se opakovaně srážejí, protože na stejných souborech pracuje víc zadání.",
+  "rules.cause.timeout": "Zadání opakovaně nestihnou doběhnout v čase.",
+  "rules.cause.budget": "Zadání opakovaně vyčerpají rozpočet dřív, než jsou hotová.",
+  "rules.cause.slop-guard": "Hlídač nadbytečné dokumentace opakovaně zastavuje změny.",
+  "rules.cause.ui-tokens": "Kontrola designových tokenů opakovaně neprojde.",
+  "waitlist.line": "Waitlist: hosted/tým {hosted}, existující appka {existing}, hvězdičky {stars}",
+  "asleep.database": "GitHub vypnul pravidelné úlohy, protože se v projektu dva měsíce nic nezměnilo. Databáze zdarma proto po čase bez používání usne a appka přestane ukazovat data. Otevři každou uvedenou úlohu a klepni na „Enable workflow“. Když appka ani potom neukazuje data, otevři svůj projekt na supabase.com a obnov ho.",
+  "asleep.jobs": "GitHub vypnul pravidelné úlohy, protože se v projektu dva měsíce nic nezměnilo. Samy se už nespustí. Otevři každou uvedenou úlohu a klepni na „Enable workflow“."
+}
