@@ -1,0 +1,153 @@
+name: CI
+
+on:
+  # Actions minutes (Filip 18. 12. 2026: ~6 500 min in 18 days, almost all of it this workflow): a draft PR is not tested
+  # on every push of the session; the full run starts when the PR is marked ready (`ready_for_review`) and on later pushes.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push cancels the older run of the same PR (that head is never merged); runs on main are never cancelled (a release by SHA needs a finished run).
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    # Skipped on a draft PR (a skipped job counts as passed for a required check; the run on `ready_for_review` decides).
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # RUNNERS: the repository variable CI_RUNS_ON (JSON) moves the tests of this repository to a self-hosted runner; unset = GitHub-hosted (as before).
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
+    steps:
+      # T24n (#816): own server only - a per-job TMPDIR under RUNNER_TEMP (emptied by the runner at the start and the end of each job) and an early
+      # warning when the disk is nearly full. Same two steps in every job that runs project code (scripts/workflows/__tests__/job-tmp.test.mjs).
+      - name: Job temp folder and free disk space (own runner)
+        id: twtmp
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          # A runner with a TMPDIR of its own (the JIT pool removes it itself) keeps it; an empty one, the shared /tmp and ~/tmp of the install script (core/server/simple-runner.mjs, nobody empties it) are replaced.
+          use=${TMPDIR:-/tmp}
+          make=
+          if [ "${use%/}" = /tmp ] || [ "${use%/}" = "${HOME:-}/tmp" ]; then
+            # Unix socket paths are limited to about 107 characters; a long RUNNER_TEMP keeps the TMPDIR of the runner.
+            if [ $((${#RUNNER_TEMP} + 8)) -le 70 ]; then use=$RUNNER_TEMP; make=1
+            else echo "::warning::RUNNER_TEMP is too long for a per-job TMPDIR; temporary files of this job are not removed."; fi
+          fi
+          [ -d "$use" ] || use=$RUNNER_TEMP
+          free_mb=$(df -Pm "$use" | awk 'NR==2 {print $4}') || true # an unknown value never stops the job
+          inodes=$(df -Pi "$use" | awk 'NR==2 {print ($2+0 > 0) ? $4 : "unlimited"}') || true
+          low() { [ "$free_mb" -lt "$1" ] || { [ "$inodes" != unlimited ] && [ "$inodes" -lt "$2" ]; }; } 2>/dev/null
+          advice="Delete old files of the runner user on the server (Teamwain docs/servery.md)."
+          if low 200 5000; then
+            echo "::error::The disk of this runner is full (free: $free_mb MB, $inodes inodes; needed: 200 MB, 5000 inodes). $advice Then run the job again."
+            exit 1
+          fi
+          if low 2048 100000; then echo "::warning::The disk of this runner is almost full (free: $free_mb MB, $inodes inodes). $advice"; fi
+          if [ -n "$make" ]; then
+            dir=$(mktemp -d "$RUNNER_TEMP/tXXXXXX")
+            chmod 0711 "$dir" # tests that switch to another user (sudo -u) must be able to pass through, as in /tmp
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      # typescript (devDependency) for the symbol tests of deploy-firebase; teamwain has no runtime dependencies.
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      # T28f (#470): the tests of the Worker (own package, own lockfile; `check` = npm ci + npm test there).
+      - run: npm --prefix worker run check
+      # T65g (#989): the tests of the website (own package, own lockfile), only when site/ or brand/ changed. Tests BEFORE the build, as in deploy-site.yml:
+      # a test that needs a ready site/dist must fail here, not in the deploy. A PR is compared with the base side of its merge commit, a push with the
+      # state before it; an unknown base (new branch, rewritten history) runs the tests.
+      - name: Test and build the site (only when site/ or brand/ changed)
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          rc=0
+          git diff --quiet "$BASE" HEAD -- site brand || rc=$?
+          if [ "$rc" = 0 ]; then echo "No change in site/ or brand/: skipped."; exit 0; fi
+          cd site
+          npm ci --ignore-scripts
+          npm test
+          npm run build
+      # Workflow lint (syntax, expressions, action inputs); shellcheck findings are infos in ported scripts, so off here.
+      # Self-hosted ARM runner (Ubuntu 22.04, pip 22): the old pip finds no aarch64 wheel of actionlint-py, so pip is upgraded in the user site first;
+      # PIP_BREAK_SYSTEM_PACKAGES lets the same lines run on the GitHub-hosted image (PEP 668), the old pip ignores it.
+      - run: |
+          python3 -m pip install --quiet --user --upgrade pip
+          python3 -m pip install --quiet --user actionlint-py==1.7.12.25
+          echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
+        env:
+          PIP_BREAK_SYSTEM_PACKAGES: '1'
+      - run: actionlint -shellcheck= -color .github/workflows/*.yml
+      # T10b (#252): the template repository is built (both languages) and its workflows (callers, bootstrap) are linted the same way; the tests build and install it offline as well.
+      - run: |
+          for lang in en cs; do
+            out="$(mktemp -d)/$lang" # a folder of its own: a cancelled run may leave files in RUNNER_TEMP of an own runner
+            node bin/teamwain.mjs template build --out "$out" --lang "$lang"
+            (cd "$out" && actionlint -shellcheck= -color .github/workflows/*.yml)
+          done
+      # T21a (#409): slop guard - a document only with a reader (forbidden paths, doc : code ratio, ratchet of the documentation lines in teamwain.slop.json).
+      # The PR description reaches the script only through the environment (`slop-ok:` line), never through a command line.
+      - run: node core/gate/bin/slop-guard.mjs --config teamwain.slop.json --base origin/main
+        env:
+          SLOP_PR_BODY: ${{ github.event.pull_request.body }}
+      # T36 (#491): wiring guard - a new file in the code areas needs a caller or a mark with an open issue; notes about missing wiring need an issue number (teamwain.wiring.json).
+      - run: node core/gate/bin/wiring-guard.mjs --config teamwain.wiring.json --base origin/main
+      # T69j (#647): runner guard - a job on a GitHub-hosted runner that uses secrets must be in core/gate/runner-allow.json with a reason.
+      - run: node core/gate/runner-guard.mjs
+      # T9b (#236): the two gates over the copy of the upstream are gone with the copy (the coupling of the upstream is measured in the catch-up, docs/dorovnani.md).
+      - run: node scripts/coupling/coupling-check.mjs --root core --max-file docs/vazby.json --max-key core
+      - run: node scripts/coupling/coupling-check.mjs --root bin --max-file docs/vazby.json --max-key bin
+      # T7c: the message catalogs hold texts, not code, so the gate would not see an identity of the upstream project that moved there.
+      - run: node scripts/coupling/coupling-check.mjs --root locales --max-file docs/vazby.json --max-key locales
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/deploy-none --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/deploy-command --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/deploy-pages --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/approve-none --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/notify-console --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/notify-webhook --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/build-none --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/build-codemagic --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/build-eas --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/sessions-none --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/sessions-claude-routines --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/sessions-codex --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/sessions-agent-cli --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/sessions-github-copilot --max-file docs/vazby.json --max-key adapters
+      - run: node scripts/coupling/coupling-check.mjs --root scripts/workflows --exclude-tests --max-file docs/vazby.json --max-key core
+      # T2l5: the server templates (systemd units, install / update scripts) hold placeholders only - no project identity, no fixed server path.
+      - run: node scripts/coupling/coupling-check.mjs --root templates/server --max-file docs/vazby.json --max-key core
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/deploy-firebase --max-file docs/vazby.json --max-key adapters-firebase
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/notify-telegram --max-file docs/vazby.json --max-key adapters-telegram
+      - run: node scripts/coupling/coupling-check.mjs --root adapters/approve-telegram --max-file docs/vazby.json --max-key adapters-telegram
+      # T2g1: the security gates run over teamwain itself (core/security instead of the import mirror). The secret scan of the real tree is the test
+      # "real repo tree is clean" in npm test (a scan root needs a teamwain.config.json, which the repo root does not have).
+      - run: node core/security/bin/secret-scan.mjs --self-test
+      - run: node core/security/bin/deps-audit.mjs --self-test
+      # T88o (#1062): the checks new customer projects get (#824), over this repository: vulnerable libraries (teamwain.deps-audit.json) and the code rules (.semgrep/, teamwain.semgrep.json).
+      # Binding on main and in a PR that changes the libraries / the rules; a check that did not run is red. On the own runner Semgrep must be preinstalled (docs/vydani.md), until then it is a loud warning.
+      - run: node core/security/bin/deps-audit.mjs --fail-on-skip
+      - run: node core/security/bin/semgrep-run.mjs --fail-on-skip
+      # T24n (#816): a step output cannot be overwritten by a later step; a failure here never turns green tests red.
+      - name: Remove the job temp folder (own runner)
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        env:
+          JOB_TMP: ${{ steps.twtmp.outputs.dir }}
+        run: |
+          # The step shell has -e: a file of another user makes chmod fail and must not stop the removal of the rest.
+          if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ] && [ ! -L "$JOB_TMP" ]; then
+            chmod -R u+rwX -- "$JOB_TMP" 2>/dev/null || true
+            rm -rf -- "$JOB_TMP" || echo "::warning::Some temporary files of this job could not be removed."
+          fi

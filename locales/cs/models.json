@@ -1,0 +1,12 @@
+{
+  "line.soon": "Model {model} přestane fungovat {endsOn} (za {days} dní): změň model {model} na {replacement} v {where}.",
+  "line.soonNoRepl": "Model {model} přestane fungovat {endsOn} (za {days} dní): změň model {model} v {where} na novější.",
+  "line.expired": "Model {model} už nefunguje (konec {endsOn}): změň model {model} na {replacement} v {where}, jinak rutina přestane fungovat.",
+  "line.expiredNoRepl": "Model {model} už nefunguje (konec {endsOn}): změň model {model} v {where} na novější, jinak rutina přestane fungovat.",
+  "doctor.unreadable": "seznam končících modelů (models-eol.json) nejde přečíst, modely se nehlídají: {reason}",
+  "issue.title": "Končí model AI: změň ho",
+  "issue.intro": "Některý model AI, který Teamwain používá, brzy končí nebo už skončil. Rutina s ním tiše přestane fungovat, proto ho změň včas.",
+  "issue.source": "zdroj",
+  "issue.after": "Až změníš nastavení, úkol se při příštím týdenním běhu sám zavře.",
+  "issue.closed": "Žádný model v nastavení už nekončí, zavírám."
+}

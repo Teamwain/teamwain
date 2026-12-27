@@ -1,0 +1,35 @@
+name: Factory canary
+
+# Caller of the teamwain reusable workflow `teamwain-lib-canary.yml` (upstream canary.yml, HLIDAC-TOKU-3A). Owns the triggers and `concurrency` (group `canary`).
+# Twice a day (09:15 and 15:15 in the project time zone) a synthetic docs PR goes through the whole path of the factory. GitHub cron is UTC only: 7,8 / 13,14 UTC covers 09:15 and 15:15 in winter and summer
+# for Europe/Prague (upstream values; adjust for another time zone); the script lets through only the run that falls into hour 9 or 15 of the project time zone.
+# A scheduled run is LIVE, a manual run is a dry run (the plan in the log) until dry_run is false. Disable: Actions > Factory canary > Disable workflow.
+
+on:
+  schedule:
+    - cron: '15 7,8,13,14 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'true = only the plan in the log (nothing is created), default'
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
+jobs:
+  canary:
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-canary.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on-light: '__RUNS_ON_LIGHT__'
+      dry-run: ${{ format('{0}', github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false') }}

@@ -1,0 +1,41 @@
+# The administration of the company (T84b #811, T103a #1203): locked, administrators only. No secret here; `teamwain office setup` fills in every SET_... and puts in the secret OFFICE_SEAL. Until then it stays locked or does not deploy.
+name = "people-admin"
+main = "src/admin.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+[triggers]
+crons = ["17 3 * * *"] # once a day (UTC): deletes what is older than the periods in src/retention.mjs
+
+[vars]
+TEAM_DOMAIN = "SET_TEAM_DOMAIN" # <team>.cloudflareaccess.com
+ADMIN_AUD = "SET_ADMIN_AUD"     # the number of THIS app (64 characters); copy it only AFTER its rule is assigned
+FIRST_ADMIN_EMAIL = "SET_FIRST_ADMIN_EMAIL" # becomes the administrator on the first visit, only while there is none
+GITHUB_MEMBERS_URL = "SET_GITHUB_MEMBERS_URL" # optional: the page with the members of your GitHub organization; empty = text without a link
+APPS_URL = "SET_DESK_URL" # the desk: the page with the apps of the company, goes into the invitation
+ADMIN_URL = "SET_ADMIN_URL" # its own address, Microsoft sends an administrator back to it
+GATE_URL = "SET_GATE_URL"   # Microsoft reads the public key of the company there
+OFFICE_D1 = "SET_PEOPLE_DATABASE_ID" # so that nobody sets the list of people as the database of an app
+SERVER_ID = "SET_SERVER_ID" # the machine sign-in of the server of the company; empty = nobody but people gets in
+
+[[d1_databases]]
+binding = "DB"
+database_name = "people"
+database_id = "SET_PEOPLE_DATABASE_ID" # the same database as in wrangler.gate.toml
+migrations_dir = "migrations"
+
+[[services]]
+binding = "CORE"
+service = "company-core"
+entrypoint = "ForAdmin"
+
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "company-copies"
+jurisdiction = "eu"
+
+[assets]
+directory = "../../../brand" # the look; the lock runs before every file
+binding = "ASSETS"
+run_worker_first = true

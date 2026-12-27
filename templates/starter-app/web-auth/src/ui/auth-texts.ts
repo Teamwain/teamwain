@@ -1,0 +1,51 @@
+// UI texts of the sign-in and the shared lists (en, cs, de), on top of ./texts.ts. Only the UI layer uses them.
+import type { Lang } from './texts.ts';
+
+// `as const satisfies`: the keys stay known to the type checker (a typo in the UI is a compile error), and every language must hold only text.
+export const AUTH_TEXTS = {
+  en: {
+    demoTitle: 'Demo mode', demoHint: 'This app is not connected to its database yet, so nothing is shared and the list stays on this device. Sign-in appears as soon as the connection is set up.',
+    demoMissing: 'To connect it, copy `.env.example` to `.env`, fill in the project address and the public key of your Supabase project and start the app again (see README).',
+    demoBadUrl: 'The project address in `.env` does not look right. It is like https://abcdefgh.supabase.co.', demoBadKey: 'The key in `.env` does not look like a public key. Use the publishable key (sb_publishable_…).',
+    demoSecretKey: 'The key in `.env` is a SECRET key. It was not used and must never be in an app: create a new key in Supabase and put only the publishable key here.',
+    signInTitle: 'Sign in', signInHint: 'Enter your e-mail. We send you a link; opening it signs you in. No password.', email: 'Your e-mail', sendLink: 'Send the link', sending: 'Sending…',
+    checkInbox: 'Link sent. Open the e-mail on this device and tap the link (look in spam too).', signOut: 'Sign out', signedInAs: 'Signed in',
+    badEmail: 'That does not look like an e-mail address.', rateLimited: 'Too many tries. Wait a minute and try again.', invalidEmail: 'The service did not accept this e-mail address.', network: 'No connection. Check the internet and try again.', generic: 'Something went wrong. Try again in a moment.',
+    loading: 'Loading…', loadFailed: 'Could not load your data. Try again.', actionFailed: 'That did not work. Nothing was changed.', retry: 'Try again',
+    listsTitle: 'Your lists', newList: 'Name of a new list', createList: 'Create list', noLists: 'You have no list yet. Create the first one.', chooseList: 'List',
+    shareTitle: 'Share this list', membersTitle: 'On this list', invitedTitle: 'Invited, not signed in yet', you: 'this is you', roleOwner: 'owner', roleMember: 'member', removeMember: 'Remove', withdrawInvite: 'Withdraw',
+    inviteLabel: 'E-mail of the person to invite', inviteSend: 'Invite', inviteSaved: 'Invitation saved. The list appears for that person as soon as they sign in with this e-mail.',
+    inviteInvalid: 'That does not look like an e-mail address.', inviteSelf: 'That is your own e-mail.', inviteAlreadyMember: 'This person is already on the list.', inviteAlreadyInvited: 'This person is already invited.',
+    ownerOnly: 'Only the owner of the list can invite and remove people.', demoShareHint: 'Demo mode: invitations stay on this device and nothing is sent.',
+  },
+  cs: {
+    demoTitle: 'Ukázkový režim', demoHint: 'Appka zatím není připojená k databázi, takže se nic nesdílí a seznam zůstává jen v tomto zařízení. Přihlášení se objeví, jakmile bude připojení nastavené.',
+    demoMissing: 'Připojíš ji tak, že zkopíruješ `.env.example` do `.env`, doplníš adresu projektu a veřejný klíč svého projektu na Supabase a appku spustíš znovu (viz README).',
+    demoBadUrl: 'Adresa projektu v `.env` nevypadá správně. Má tvar https://abcdefgh.supabase.co.', demoBadKey: 'Klíč v `.env` nevypadá jako veřejný klíč. Použij publishable klíč (sb_publishable_…).',
+    demoSecretKey: 'Klíč v `.env` je TAJNÝ klíč. Nepoužil se a v appce nesmí nikdy být: vytvoř v Supabase nový klíč a sem dej jen publishable klíč.',
+    signInTitle: 'Přihlášení', signInHint: 'Zadej svůj e-mail. Pošleme ti odkaz; po jeho otevření jsi přihlášený. Žádné heslo.', email: 'Tvůj e-mail', sendLink: 'Poslat odkaz', sending: 'Posílám…',
+    checkInbox: 'Odkaz je odeslaný. Otevři e-mail v tomto zařízení a klepni na odkaz (mrkni i do spamu).', signOut: 'Odhlásit', signedInAs: 'Přihlášen',
+    badEmail: 'Tohle nevypadá jako e-mailová adresa.', rateLimited: 'Příliš mnoho pokusů. Počkej minutu a zkus to znovu.', invalidEmail: 'Služba tuhle e-mailovou adresu nepřijala.', network: 'Bez připojení. Zkontroluj internet a zkus to znovu.', generic: 'Něco se pokazilo. Zkus to za chvíli znovu.',
+    loading: 'Načítám…', loadFailed: 'Data se nepodařilo načíst. Zkus to znovu.', actionFailed: 'Nepovedlo se. Nic se nezměnilo.', retry: 'Zkusit znovu',
+    listsTitle: 'Tvoje seznamy', newList: 'Název nového seznamu', createList: 'Vytvořit seznam', noLists: 'Zatím nemáš žádný seznam. Vytvoř první.', chooseList: 'Seznam',
+    shareTitle: 'Sdílet tenhle seznam', membersTitle: 'Na seznamu jsou', invitedTitle: 'Pozvaní, zatím nepřihlášení', you: 'to jsi ty', roleOwner: 'vlastník', roleMember: 'člen', removeMember: 'Odebrat', withdrawInvite: 'Zrušit pozvání',
+    inviteLabel: 'E-mail pozvaného', inviteSend: 'Pozvat', inviteSaved: 'Pozvánka je uložená. Seznam se dotyčnému objeví, jakmile se přihlásí s tímhle e-mailem.',
+    inviteInvalid: 'Tohle nevypadá jako e-mailová adresa.', inviteSelf: 'To je tvůj vlastní e-mail.', inviteAlreadyMember: 'Tenhle člověk už na seznamu je.', inviteAlreadyInvited: 'Tenhle člověk už je pozvaný.',
+    ownerOnly: 'Lidi zve a odebírá jen vlastník seznamu.', demoShareHint: 'Ukázkový režim: pozvánky zůstávají jen v tomto zařízení a nic se neposílá.',
+  },
+  de: {
+    demoTitle: 'Demo-Modus', demoHint: 'Die App ist noch nicht mit ihrer Datenbank verbunden, deshalb wird nichts geteilt und die Liste bleibt nur auf diesem Gerät. Die Anmeldung erscheint, sobald die Verbindung eingerichtet ist.',
+    demoMissing: 'Zum Verbinden kopierst du `.env.example` nach `.env`, trägst die Projektadresse und den öffentlichen Schlüssel deines Supabase-Projekts ein und startest die App neu (siehe README).',
+    demoBadUrl: 'Die Projektadresse in `.env` sieht nicht richtig aus. Sie hat die Form https://abcdefgh.supabase.co.', demoBadKey: 'Der Schlüssel in `.env` sieht nicht wie ein öffentlicher Schlüssel aus. Nimm den Publishable-Key (sb_publishable_…).',
+    demoSecretKey: 'Der Schlüssel in `.env` ist ein GEHEIMER Schlüssel. Er wurde nicht verwendet und gehört nie in eine App: Erstelle in Supabase einen neuen Schlüssel und trage hier nur den Publishable-Key ein.',
+    signInTitle: 'Anmelden', signInHint: 'Gib deine E-Mail-Adresse ein. Wir schicken dir einen Link; wenn du ihn öffnest, bist du angemeldet. Kein Passwort.', email: 'Deine E-Mail', sendLink: 'Link senden', sending: 'Sende…',
+    checkInbox: 'Link gesendet. Öffne die E-Mail auf diesem Gerät und tippe auf den Link (schau auch im Spam-Ordner).', signOut: 'Abmelden', signedInAs: 'Angemeldet',
+    badEmail: 'Das sieht nicht nach einer E-Mail-Adresse aus.', rateLimited: 'Zu viele Versuche. Warte eine Minute und versuche es erneut.', invalidEmail: 'Der Dienst hat diese E-Mail-Adresse nicht akzeptiert.', network: 'Keine Verbindung. Prüfe das Internet und versuche es erneut.', generic: 'Etwas ist schiefgelaufen. Versuche es gleich noch einmal.',
+    loading: 'Lade…', loadFailed: 'Die Daten konnten nicht geladen werden. Versuche es erneut.', actionFailed: 'Das hat nicht geklappt. Nichts wurde geändert.', retry: 'Erneut versuchen',
+    listsTitle: 'Deine Listen', newList: 'Name einer neuen Liste', createList: 'Liste erstellen', noLists: 'Du hast noch keine Liste. Erstelle die erste.', chooseList: 'Liste',
+    shareTitle: 'Diese Liste teilen', membersTitle: 'Auf dieser Liste', invitedTitle: 'Eingeladen, noch nicht angemeldet', you: 'das bist du', roleOwner: 'Besitzer', roleMember: 'Mitglied', removeMember: 'Entfernen', withdrawInvite: 'Einladung zurückziehen',
+    inviteLabel: 'E-Mail der einzuladenden Person', inviteSend: 'Einladen', inviteSaved: 'Einladung gespeichert. Die Liste erscheint bei der Person, sobald sie sich mit dieser E-Mail anmeldet.',
+    inviteInvalid: 'Das sieht nicht nach einer E-Mail-Adresse aus.', inviteSelf: 'Das ist deine eigene E-Mail.', inviteAlreadyMember: 'Diese Person ist schon auf der Liste.', inviteAlreadyInvited: 'Diese Person ist schon eingeladen.',
+    ownerOnly: 'Nur der Besitzer der Liste kann Personen einladen und entfernen.', demoShareHint: 'Demo-Modus: Einladungen bleiben auf diesem Gerät, nichts wird gesendet.',
+  },
+} as const satisfies Record<Lang, Record<string, string>>;

@@ -1,0 +1,71 @@
+# Šablona: install.sh dosadí @PREFIX@, @STATE@, @CONFIG@, @TOOLS_PATH@. Žádné tajemství v jednotce (token čte jit.sh prepare pod rootem).
+# Runner @CTL_LABEL@ (WEB-007): řídicí joby release trainu (guard, plan, report, finish, run, after, smoke) — NIKDY kód z PR.
+# Jeden start = jeden JIT runner = jeden job; Restart=always pak připraví nový čistý runner.
+[Unit]
+Description=GitHub Actions runner @CTL_LABEL@ (JIT, řídicí joby release train, WEB-007)
+Wants=network-online.target
+After=network-online.target
+# JIT runner se restartuje po KAŽDÉM jobu (Restart=always), takže start ≠ chyba. 10 startů za 10 min zastavilo
+# vlak na 4 h (start-limit-hit); kapitán s 5+ PR jich potřebuje víc. 60 × (≈ 2 s start + RestartSec=5) se vejde do 10 min,
+# takže trvalá chyba (token, síť) jednotku dál zastaví (failed → OnFailure) a nebuší do API donekonečna.
+StartLimitIntervalSec=600
+StartLimitBurst=60
+# Po vyčerpání pokusů (stav failed) šablona serverového časovače (deploy/server/release-timer; text pro @CTL_LABEL@ v notify-failure.mjs).
+@ON_FAILURE@
+
+[Service]
+Type=simple
+User=@CTL_USER@
+Group=@CTL_USER@
+Environment=TEAMWAIN_CTL_STATE=@STATE@ TEAMWAIN_CTL_CONFIG=@CONFIG@ TEAMWAIN_CTL_REPO=@CTL_REPO@ TEAMWAIN_CTL_USER=@CTL_USER@
+Environment=PATH=@TOOLS_PATH@:/usr/local/bin:/usr/bin:/bin
+# „+“ = pod rootem a bez sandboxu níže: jen příprava/úklid adresáře a volání API s tokenem.
+ExecStartPre=+@PREFIX@/jit.sh prepare
+ExecStart=@PREFIX@/jit.sh run
+ExecStopPost=+@PREFIX@/jit.sh cleanup
+Restart=always
+# Krátká pauza: každý job = nový start (≈ 20–40 s režie na job včetně kopie runneru a registrace).
+RestartSec=5
+# Konec jobu = konec run.sh → systemd zabije VŠECHNY procesy jobu (i ty na pozadí); nic nepřežije do dalšího jobu.
+KillMode=control-group
+TimeoutStopSec=60
+
+# ── Izolace: na stejném stroji běží kód z PR (pevné runnery) a jiné služby ──
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+# /home, /root a /run/user nedostupné (uživatelé pevných runnerů, nasazení a přihlášený uživatel); HOME jobu je @STATE@/run/home.
+ProtectHome=yes
+ReadWritePaths=@STATE@
+InaccessiblePaths=-@CONFIG@@HIDDEN_PATHS@
+# Cizí procesy (pevné runnery, nasazení, jiné služby) neviditelné, /proc jen s procesy jednotky.
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+UMask=0077
+
+# ── Limity: řídicí joby jsou malé (node skripty, API, notifikační kanál); ostatní služby serveru mají přednost ──
+CPUQuota=50%
+CPUWeight=20
+IOWeight=20
+Nice=10
+MemoryMax=1536M
+MemorySwapMax=0
+TasksMax=512
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

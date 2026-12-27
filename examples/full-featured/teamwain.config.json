@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "repo": "acme/example-app",
+    "defaultBranch": "master",
+    "timezone": "Europe/Prague"
+  },
+  "trust": {
+    "actors": [
+      "FilHerCZ"
+    ]
+  },
+  "runners": {
+    "control": [
+      "self-hosted",
+      "example-ctl"
+    ],
+    "gate": [
+      "self-hosted",
+      "Linux",
+      "ARM64",
+      "example-arm64"
+    ],
+    "deploy": [
+      "self-hosted",
+      "Linux",
+      "ARM64",
+      "example-deploy"
+    ]
+  },
+  "adapters": {
+    "deploy": "firebase",
+    "approve": "telegram",
+    "notify": "telegram"
+  },
+  "files": {
+    "releaseTrain": "deploy/release-train.json",
+    "workQueue": "deploy/work-queue.json",
+    "risk": "deploy/risk.json",
+    "gateRisk": "deploy/gate-risk.json",
+    "prRepair": "deploy/pr-repair.json",
+    "approvalTiers": "deploy/approval-tiers.json",
+    "localChecks": "deploy/local-checks.json",
+    "ruleset": "deploy/ruleset.json",
+    "reviewModel": "deploy/review-model.json",
+    "functionsRegistry": "deploy/functions-registry.json",
+    "runtimeSa": "deploy/runtime-sa.json",
+    "publicEndpoints": "deploy/public-endpoints.json",
+    "buildMigrated": "deploy/build-sa-migrated.json",
+    "fingerprintsDir": "deploy/fingerprints",
+    "fingerprintLog": "deploy/fingerprint-baseline-log.json",
+    "depsAudit": "deploy/deps-audit.json",
+    "semgrep": "deploy/semgrep.json",
+    "selfCheck": "deploy/self-check.json"
+  },
+  "findings": {
+    "dir": "docs/ledgers/findings",
+    "legacyLedger": "docs/ledgers/CURRENT_BUG_STATUS.md",
+    "prefix": "WEB",
+    "siblings": {
+      "APP": "../example-mobile"
+    },
+    "allowlistFile": "scripts/findings/verify-allowlist.json"
+  },
+  "adapterOptions": {
+    "deploy-firebase": {
+      "projectId": "example-app",
+      "eventCanary": "onBlogCommentCreated",
+      "preflight": {
+        "deployTrees": [
+          { "dir": "web", "why": "predeploy: SSR bundle, hosting web" },
+          { "dir": "admin", "why": "hosting admin" }
+        ],
+        "pushTrees": [
+          { "dir": ".", "why": "pre-push: root checks" },
+          { "dir": "admin", "why": "pre-push: module check" },
+          { "dir": "functions", "why": "pre-push: functions checks" }
+        ]
+      },
+      "region": "europe-west1",
+      "accountPrefix": "example-fn-",
+      "codebaseRoots": [
+        "functions",
+        "modules-functions/*"
+      ],
+      "codebaseNames": {
+        "functions": "default"
+      },
+      "extraCodebases": [
+        "web-public",
+        "integrations"
+      ],
+      "allowedHosts": [
+        "example.com",
+        "europe-west1-example-app.cloudfunctions.net"
+      ],
+      "localPackages": {
+        "@example/platform-core": "packages/platform-core"
+      }
+    }
+  }
+}

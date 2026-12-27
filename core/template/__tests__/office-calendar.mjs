@@ -1,0 +1,94 @@
+// T116 (#1255): calendars. Google and Microsoft are made up here from their documentation (27. 12. 2026), names invented; the real ones are tried with an administrator.
+import assert from 'node:assert/strict';
+import { APP } from './internal-helpers.mjs';
+import { change, page } from './office-base.mjs';
+import { start, withGoogle } from './office-google.mjs';
+import { allow, connected, jobs } from './office-links.mjs';
+
+const ID = 'c_0123@group.calendar.google.com', ROOM = 'meeting.room@acme.example', ALL = ['Start', 'End', 'What', 'Where', 'Who', 'Status'], DAY = 86_400_000;
+const add = (w, kind, calendar, name = 'Bookings') => change(w, '/links', { action: `${kind}-calendar`, calendar, name }), next = async (w, minutes = 15) => { w.clock += minutes * 60_000; await jobs(w); };
+const read = async (w, title = 'Bookings') => { const r = await w.call(APP, 'read', title); return r.error ?? r.rows; };
+const linked = async (w, columns, set = 1) => { await change(w, '/links', { action: 'link-make', aud: APP, set }); await allow(w, columns, set); await jobs(w); };
+/** The administrator ticks these columns and sends what the page wrote. */
+const choose = async (w, columns, id = 1) => { const { text } = await page(w, `/source?id=${id}`), keys = [...text.matchAll(/name="key" value="([^"]*)"/g)].map((m) => m[1].replaceAll('&quot;', '"')); return { text, sent: await change(w, `/source?id=${id}`, [['action', 'source-names'], ['id', String(id)], ['top', '0'], ...columns.map((c) => ['column', c]), ...keys.map((k) => ['key', k])]) }; };
+
+/** `c.shared` = calendars the address may see, with what role. Two events on a page. */
+async function withCalendar(w) {
+  const g = await withGoogle(w), files = w.net['www.googleapis.com'], c = w.cal = { shared: new Map(), events: [], off: false, said: null, size: 2, asked: [] };
+  w.net['www.googleapis.com'] = async (url, init) => {
+    const u = new URL(String(url)), q = u.searchParams, id = /^\/calendar\/v3\/calendars\/([^/]+)\/events$/.exec(u.pathname)?.[1]; if (!id) return files(url, init);
+    assert.equal(init.headers.Authorization, 'Bearer office'); assert.equal(init.method ?? 'GET', 'GET'); c.asked.push(q); if (g.down) return Response.json({}, { status: g.down });
+    if (c.off) return Response.json({ error: { code: 403, errors: [{ reason: 'accessNotConfigured' }], details: [{ reason: 'SERVICE_DISABLED' }] } }, { status: 403 });
+    if (c.said) return Response.json({ error: { code: 403, errors: [{ reason: c.said }] } }, { status: 403 });
+    const accessRole = c.shared.get(decodeURIComponent(id)); if (!accessRole) return Response.json({ error: { code: 404, errors: [{ reason: 'notFound' }] } }, { status: 404 });
+    const from = Number(q.get('pageToken') ?? 0), size = Math.min(c.size, Number(q.get('maxResults'))); return Response.json({ summary: 'jana@acme.example', accessRole, items: c.events.slice(from, from + size), ...(from + size < c.events.length ? { nextPageToken: String(from + size) } : {}) });
+  };
+  return c;
+}
+const at = (w, days, time) => `${new Date(w.clock + days * DAY).toISOString().slice(0, 10)}${time ?? ''}`;
+
+export const CALENDAR_SCENARIOS = {
+  'calendar: Google: only what was shared with the address, whole; the page says what is missing': async (w) => {
+    const c = await withCalendar(w); assert.match((await add(w, 'google', ID)).text, /no calendar ID/, 'Google is not connected yet'); await start(w); const { text } = await page(w, '/links'); assert.match(text, /Connect a calendar[^]*choose &quot;See all event details&quot;[^]*name="calendar"/);
+    for (const bad of ['', 'x', 'https://evil.example/?src=a@b.example', 'https://calendar.google.com.evil.example/calendar/embed?src=a%40b.example', 'https://calendar.google.com/calendar/u/0/r', 'a@b.example/../x']) assert.match((await add(w, 'google', bad)).text, /no calendar ID/, bad); assert.equal(c.asked.length, 0);
+    assert.match((await add(w, 'google', ID)).text, /We cannot get to this calendar\. Share it in Google with company-office@/); c.shared.set(ID, 'freeBusyReader'); assert.match((await add(w, 'google', ID)).text, /shares with us only when it is free/); c.off = true; assert.match((await add(w, 'google', ID)).text, /presses Enable[^]*calendar-json\.googleapis\.com\?project=123456789012/); c.off = false; assert.equal(w.db.rows('SELECT * FROM sources').length, 0);
+    c.shared.set(ID, 'reader'); for (const bad of ['', ' ', 'x'.repeat(61)]) assert.equal((await add(w, 'google', ID, bad)).status, 400, 'a name is needed'); assert.equal((await add(w, 'google', `https://calendar.google.com/calendar/embed?src=${encodeURIComponent(ID)}&ctz=Europe%2FPrague`)).to, '/source?id=1'); assert.equal((await add(w, 'google', `https://calendar.google.com/calendar/u/0?cid=${btoa(ID).replace(/=+$/, '')}`)).to, '/source?id=1', 'the same one'); assert.deepEqual(w.db.rows('SELECT kind, what, name FROM sources'), [{ kind: 'google', what: 'list', name: 'Bookings' }]);
+    assert.ok(!(await page(w, '/links')).text.includes('jana@acme.example'), 'the name Google has for it is an address of a person'); const [q] = c.asked.slice(-1); assert.match(`${q.get('timeMin')} ${q.get('timeMax')}`, /^\S+T00:00:00\.000Z \S+T00:00:00\.000Z$/); assert.deepEqual([q.get('singleEvents'), q.get('timeZone'), q.getAll('eventTypes')], ['true', 'UTC', ['default', 'focusTime', 'fromGmail', 'outOfOffice']]); assert.doesNotMatch(q.get('fields').replace('attendees(self,responseStatus)', ''), /description|attendees|hangoutLink|conferenceData|attachments|email/); assert.equal(q.get('maxAttendees'), '1', 'of the invited only the calendar itself');
+  },
+  'calendar: Google: a table of what is on; a private event is only a time, a link into a meeting never comes in': async (w) => {
+    const c = await withCalendar(w); c.shared.set(ID, 'reader'); await start(w); const t = (days, time) => ({ dateTime: at(w, days, time) });
+    c.events = [
+      { status: 'confirmed', summary: 'Delivery  of steel', location: 'Hall 2', start: t(1, 'T09:00:00+01:00'), end: t(1, 'T10:30:00+01:00'), organizer: { displayName: 'Jana Nova' } },
+      { status: 'confirmed', summary: 'Doctor', location: 'Hospital', visibility: 'private', start: t(2, 'T09:00:00Z'), end: t(2, 'T10:00:00Z'), organizer: { displayName: 'Petr Maly' } },
+      { status: 'confirmed', summary: 'Fair', transparency: 'transparent', start: { date: at(w, 3) }, end: { date: at(w, 5) }, organizer: { displayName: 'petr@acme.example' } },
+      { status: 'tentative', summary: 'Call https://zoom.example/j/1?pwd=SECRET now', location: 'https://meet.example/abc-SECRET', start: t(4, 'T09:00:00Z'), end: t(4, 'T09:30:00Z') },
+      { status: 'confirmed', eventType: 'outOfOffice', start: t(5, 'T00:00:00Z'), end: t(6, 'T00:00:00Z') }, { status: 'cancelled', summary: 'Gone', start: t(6, 'T09:00:00Z'), end: t(6, 'T09:30:00Z') },
+    ];
+    await add(w, 'google', ID); const { text, sent } = await choose(w, ALL); assert.equal(sent.status, 303); assert.match(text, /value="What" checked/); assert.match(text, /value="Who">/, 'names of people are not offered by themselves'); assert.match(text, /such as &quot;doctor&quot;/); assert.ok(!/Hospital|Petr|SECRET/.test(text));
+    await linked(w, ALL); assert.deepEqual(await read(w), [
+      [at(w, 1, 'T08:00Z'), at(w, 1, 'T09:30Z'), 'Delivery of steel', 'Hall 2', 'Jana Nova', 'busy'], [at(w, 2, 'T09:00Z'), at(w, 2, 'T10:00Z'), '…', null, null, 'busy'], [at(w, 3), at(w, 4), 'Fair', null, null, 'free'],
+      [at(w, 4, 'T09:00Z'), at(w, 4, 'T09:30Z'), 'Call zoom.example now', 'meet.example', null, 'tentative'], [at(w, 5, 'T00:00Z'), at(w, 6, 'T00:00Z'), null, null, null, 'away'],
+    ]);
+    const mark = () => w.db.rows('SELECT mark FROM sources')[0].mark, before = mark(); await next(w); assert.equal(mark(), before, 'the same a quarter of an hour later'); await choose(w, ['Start', 'What']); await next(w); assert.deepEqual((await read(w))[0], [at(w, 1, 'T08:00Z'), 'Delivery of steel'], 'only what is confirmed');
+    c.shared.clear(); await next(w); assert.equal(await read(w), 'lost', 'no longer shared: the apps get nothing'); assert.equal(w.db.rows('SELECT * FROM set_rows').length, 0);
+  },
+  'calendar: Microsoft: only mailboxes in the group; the text for the administrator gives no right to the others': async (w) => {
+    const { back } = await connected(w); await back(); const graph = w.net['graph.microsoft.com'], m = { group: false, busy: false, asked: [], events: [], evil: false }; const { text } = await page(w, '/links'), script = /<pre class="all">(&amp; \{[^]*?)<\/pre>/.exec(text)[1].replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&amp;', '&');
+    assert.match(script, /-Role "Application Calendars\.Read" -CustomResourceScope "Company desk calendars"/); assert.match(script, /MemberOfGroup -eq/); assert.match(script, /^& \{[^]*if \(-not \$Id\) \{ throw[^]*if \(-not \$Group\) \{ throw[^]*"Done\.[^\n]*\n\} finally [^\n]*\n\}$/, 'one block: after a fault it does not go on and does not say it is done'); assert.match(script, /-Name "Company desk calendars \$App" -App \$App/, 'the right of a new app is its own'); assert.match(text, /a group in the group does not count/); assert.doesNotMatch(script, /ReadWrite|Mail\.|Contacts|admin-consent|permission add/);
+    w.net['graph.microsoft.com'] = async (url, init) => {
+      const u = new URL(String(url)); if (!u.pathname.includes('/calendar/')) return graph(url, init); assert.equal(init.method ?? 'GET', 'GET'); assert.equal(init.headers.Authorization, 'Bearer office'); assert.equal(init.headers.Prefer, 'outlook.timezone="UTC"'); m.asked.push(u);
+      if (m.busy) return Response.json({ error: { code: 'TooManyRequests' } }, { status: 429 });
+      if (!m.group || decodeURIComponent(u.pathname) !== `/v1.0/users/${ROOM}/calendar/calendarView`) return Response.json({ error: { code: 'ErrorAccessDenied' } }, { status: 403 });
+      const from = Number(u.searchParams.get('$skip') ?? 0), more = from + 2 < m.events.length; return Response.json({ value: m.events.slice(from, from + 2), ...(more ? { '@odata.nextLink': m.evil ? 'https://evil.example/v1.0/x' : `${u.origin}${u.pathname}?$skip=${from + 2}` } : {}) });
+    };
+    assert.match((await add(w, 'm365', 'not a mailbox')).text, /no calendar ID and no e-mail/); assert.match((await add(w, 'm365', ROOM)).text, /Is the mailbox in the group[^]*up to 2 hours/); m.group = true; assert.match((await add(w, 'm365', 'boss@acme.example')).text, /We cannot get to this calendar/); assert.equal((await add(w, 'm365', ` ${ROOM.toUpperCase()} `)).to, '/source?id=2');
+    const e = (days, from, to, more) => ({ subject: 'Meeting', start: { dateTime: at(w, days, `T${from}:00.0000000`), timeZone: 'UTC' }, end: { dateTime: at(w, days, `T${to}:00.0000000`), timeZone: 'UTC' }, isAllDay: false, sensitivity: 'normal', showAs: 'busy', organizer: { emailAddress: { name: 'Jana Nova', address: 'jana@acme.example' } }, location: { displayName: 'Room 1' }, ...more });
+    m.events = [e(1, '09:00', '10:00'), e(2, '09:00', '10:00', { sensitivity: 'personal' }), e(3, '00:00', '00:00', { isAllDay: true, end: { dateTime: at(w, 4, 'T00:00:00.0000000') }, showAs: 'oof' }), e(4, '09:00', '10:00', { isCancelled: true }), e(5, '09:00', '10:00', { showAs: 'workingElsewhere', organizer: null, location: { displayName: '' } })];
+    assert.equal((await choose(w, ALL, 2)).sent.status, 303); await linked(w, ALL); assert.deepEqual(await read(w), [
+      [at(w, 1, 'T09:00Z'), at(w, 1, 'T10:00Z'), 'Meeting', 'Room 1', 'Jana Nova', 'busy'], [at(w, 2, 'T09:00Z'), at(w, 2, 'T10:00Z'), '…', null, null, 'busy'], [at(w, 3), at(w, 3), 'Meeting', 'Room 1', 'Jana Nova', 'away'], [at(w, 5, 'T09:00Z'), at(w, 5, 'T10:00Z'), 'Meeting', null, null, 'elsewhere'],
+    ]); assert.doesNotMatch(m.asked.at(0).searchParams.get('$select'), /body|attendees|onlineMeeting|attachments/i);
+    m.evil = true; m.events.push(e(6, '09:00', '10:00')); await next(w); assert.equal((await read(w))[3]?.[2], 'Meeting', 'another address is not asked, the last data stay'); m.evil = false; m.busy = true; await next(w, 60); assert.equal((await read(w))[3]?.[2], 'Meeting', 'a limit is not a lost calendar'); m.busy = false; m.group = false; await next(w); assert.equal(await read(w), 'lost', 'taken out of the group');
+  },
+  'calendar: of a link into a meeting only the server stays, however it is written': async (w) => {
+    const c = await withCalendar(w), t = (time) => ({ dateTime: at(w, 1, time) }); c.shared.set(ID, 'reader'); await start(w);
+    const said = [['meet.example.com/abc-SECRET', 'meet.example.com'], ['us02.zoom.example/j/1?pwd=SECRET', 'us02.zoom.example'], ['(teams.example.com/l/19%3aSECRET)', '(teams.example.com'], ['zoommtg://zoom.example/join?pwd=SECRET', 'zoom.example'], ['HTTPS://ann:SECRET@ZOOM.example/j/1', 'ZOOM.example'], ['www.zoom.example/j/SECRET', 'www.zoom.example'], ['https://zoom.example/j/1\u200b?pwd=SECRET', 'zoom.example'], ['msteams:/l/meetup-join/SECRET', '…'], ['+420 123 456,,987654#', '+420 123 456'], ['Praha 1/2, hall 12.5/3', 'Praha 1/2, hall 12.5/3']];
+    c.events = said.map(([location]) => ({ summary: location, location, start: t('T09:00:00Z'), end: t('T10:00:00Z') })); await add(w, 'google', ID); assert.equal((await choose(w, ALL)).sent.status, 303); await linked(w, ALL);
+    assert.deepEqual((await read(w)).map((r) => [r[2], r[3]]), said.map(([, left]) => [left, left]));
+    await add(w, 'google', ID.toUpperCase(), 'Again'); assert.equal(w.db.rows('SELECT * FROM sources').length, 1, 'the same calendar, so its mark holds');
+  },
+  'calendar: how far we look, whose answer counts, and a confidential event is a time too': async (w) => {
+    const c = await withCalendar(w), t = (hour) => ({ dateTime: at(w, 1, `T${hour}:00:00Z`) }), e = (hour, more) => ({ summary: 'Board', location: 'Hall 1', start: t(hour), end: t(hour + 1), ...more }), me = (responseStatus, self = true) => ({ attendees: [{ self, responseStatus }] });
+    c.shared.set(ID, 'reader'); await start(w); c.events = [e(10, { visibility: 'confidential' }), e(11, me('declined')), e(12, me('tentative')), e(13, me('needsAction')), e(14, me('declined', false))]; await add(w, 'google', ID); await choose(w, ['What', 'Where', 'Status']); await linked(w, ['What', 'Where', 'Status']);
+    assert.deepEqual(await read(w), [['…', null, 'busy'], ['Board', 'Hall 1', 'free'], ['Board', 'Hall 1', 'tentative'], ['Board', 'Hall 1', 'busy'], ['Board', 'Hall 1', 'busy']]);
+    const q = c.asked.at(-1), today = Date.parse(at(w, 0)); assert.deepEqual([(today - Date.parse(q.get('timeMin'))) / DAY, (Date.parse(q.get('timeMax')) - today) / DAY], [30, 180]);
+  },
+  'calendar: a limit of Google is not a lost calendar, a missing right is said as one': async (w) => {
+    const c = await withCalendar(w); c.shared.set(ID, 'reader'); await start(w); c.events = [{ summary: 'Fair', start: { date: at(w, 1) }, end: { date: at(w, 2) } }]; await add(w, 'google', ID); await choose(w, ['What']); await linked(w, ['What']);
+    for (const said of ['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded', 'dailyLimitExceeded']) { c.said = said; await next(w, 60); assert.deepEqual(await read(w), [['Fair']], `${said}: the last data stay`); }
+    c.said = 'insufficientPermissions'; assert.match((await add(w, 'google', 'other@acme.example')).text, /Google did not let us in/); c.said = 'forbidden'; await next(w, 60); assert.equal(await read(w), 'lost');
+  },
+  'calendar: too much is said and names what it is': async (w) => {
+    const c = await withCalendar(w); c.shared.set(ID, 'reader'); await start(w); await add(w, 'google', ID); c.events = Array.from({ length: 70 }, (_, i) => ({ summary: `E${i}`, start: { date: at(w, 1) }, end: { date: at(w, 2) } })); assert.match((await page(w, '/source?id=1')).text, /too much in the calendar/);
+    c.size = 2500; c.events = Array.from({ length: 20_001 }, () => ({ start: { date: at(w, 1) }, end: { date: at(w, 2) } })); assert.match((await page(w, '/source?id=1')).text, /too much in the calendar/); c.events.pop(); assert.doesNotMatch((await page(w, '/source?id=1')).text, /too much in the calendar/);
+  },
+};

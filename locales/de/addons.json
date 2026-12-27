@@ -1,0 +1,20 @@
+{
+  "second-ai-review.title": "Prüfung durch eine zweite KI",
+  "second-ai-review.off": "Die ursprüngliche KI prüft wie bisher. Änderungen warten nicht.",
+  "multi-project-queue.title": "Gemeinsame Warteschlange für mehrere Projekte",
+  "multi-project-queue.off": "Jedes Projekt läuft für sich.",
+  "answer-quality.title": "Qualitätsprüfung der KI-Antworten",
+  "answer-quality.off": "Antworten werden nicht mehr gemessen. Veröffentlichungen werden nicht blockiert, die Fragen bleiben im Projekt.",
+  "subscription-usage.title": "Übersicht zur Abo-Nutzung",
+  "subscription-usage.off": "Die Übersicht wird nicht mehr aktualisiert.",
+  "app-links.title": "Verbindungen zwischen Apps",
+  "app-links.off": "Bestehende Verbindungen laufen weiter, neue lassen sich nicht hinzufügen. Trennen geht immer.",
+  "google-cloud-signin.title": "Google-Anmeldung über die Firmen-Cloud",
+  "google-cloud-signin.off": "Es gilt wieder die normale Google-Anmeldung.",
+  "github-enterprise.title": "GitHub Enterprise",
+  "github-enterprise.off": "Keine Updates und kein Support mehr für GitHub Enterprise. Die letzte Version bleibt.",
+  "store-publishing.title": "Automatische Veröffentlichung in App-Stores",
+  "store-publishing.off": "Veröffentlichte Apps laufen weiter. Ein neuer Build wird von Hand gestartet.",
+  "other-git.title": "Ein anderer Git-Dienst statt GitHub",
+  "other-git.off": "Keine Updates und kein Support mehr. Die letzte Version bleibt."
+}
