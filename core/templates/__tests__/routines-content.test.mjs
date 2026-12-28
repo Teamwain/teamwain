@@ -321,3 +321,10 @@ test('T177: a change goes back never for its style alone, and its review does no
     assert.ok(text('recenzent.md').includes(never), lang); assert.ok(fixable, lang); assert.doesNotMatch(fixable, style, lang); assert.ok(text('hodinova.md').includes(`**${free}:**`), lang);
   }
 });
+
+test('T177: where a person merges, the reviewer sets no label and does not wait for a status that never comes (cs / en / de)', () => {
+  for (const [lang, [person, no, yes]] of Object.entries({ cs: ['Změny tu slučuje člověk', 'Není', 'Je'], en: ['A person merges the changes here', 'No', 'Yes'], de: ['Hier merged ein Mensch', 'Nein', 'Ja'] })) {
+    const text = readFileSync(join(TEMPLATES, lang, 'routines', 'recenzent.md'), 'utf8'), at = [person, no, yes].map((x) => text.indexOf(`   - **${x}**`)), line = text.slice(at[0], at[1]);
+    assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], `${lang}: ${at}`); assert.match(line, /`ai\.mode` `"chat-task"`/, lang); assert.ok(line.includes('{{labels.ready}}') && line.includes('head.sha'), lang);
+  }
+});

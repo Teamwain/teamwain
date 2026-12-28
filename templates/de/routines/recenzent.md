@@ -289,6 +289,7 @@ Ein Fund gehört nur mit konkretem Beleg (`file:line`, Ausgabe, fehlender Pflich
 
 1. Ist der Check `release-train/review-sha` im Default-Branch?
    `git grep -q "release-train/review-sha" origin/{{defaultBranch}} -- .github/workflows`.
+   - **Hier merged ein Mensch** (`git show origin/{{defaultBranch}}:teamwain.config.json` hat `ai.mode` `"chat-task"` und kein gemergter PR trägt `{{labels.ready}}`; geht vor „Ja“) → kein Label setzen und nicht auf den Status warten, er käme nie. Lies `head.sha` des PR erneut: weicht er von der geprüften SHA ab → Kommentar „die SHA hat sich geändert“, beenden. Sonst der Kommentar von „Nein“ unten (bei B die Überschrift aus SCHRITT 3 mit derselben Endung) + Tabelle; beenden. Wer einen eigenen Zug eingeschaltet hat, gibt der ersten Änderung das Label selbst.
    - **Nein** → das Label gar nicht setzen; Kommentar `{{tokens.review.approved}} (risk A), no label` + Tabelle; beenden.
    - **Ja** → **direkt vor dem Label** die `head.sha` des PR erneut lesen<!-- ai:claude --> (MCP `pull_request_read`)<!-- ai:end -->. Weicht sie von der bewerteten SHA ab → das Label nicht setzen, Kommentar „SHA geändert“, beenden.
      Dieselbe → Punkt 2. Den Status `release-train/review-sha` vor dem Label **nicht** verlangen (ihn schreibt `review-record.yml` erst nach dem Label, `labeled`).

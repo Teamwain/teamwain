@@ -289,6 +289,7 @@ A finding goes into it only with concrete proof (`file:line`, output, a missing 
 
 1. Is the check `release-train/review-sha` on the default branch?
    `git grep -q "release-train/review-sha" origin/{{defaultBranch}} -- .github/workflows`.
+   - **A person merges the changes here** (`git show origin/{{defaultBranch}}:teamwain.config.json` has `ai.mode` `"chat-task"` and no merged PR carries `{{labels.ready}}`; goes before "Yes") → set no label and do not wait for the status, it would never come. Read `head.sha` of the PR again: if it differs from the reviewed SHA → the comment "the SHA has changed", finish. Otherwise the comment of "No" below (for B the heading of STEP 3 with the same ending) + the table; finish. Whoever has switched on a train of their own puts the label on the first change by hand.
    - **No** → do not add the label at all; comment `{{tokens.review.approved}} (risk A), no label` + table; finish.
    - **Yes** → **right before the label** read the PR's `head.sha` again<!-- ai:claude --> (MCP `pull_request_read`)<!-- ai:end -->. It differs from the reviewed SHA → do not add the label, comment "SHA changed", finish.
      The same → point 2. Do **not** require the status `release-train/review-sha` before the label (it is written by `review-record.yml` only after the label, `labeled`).
