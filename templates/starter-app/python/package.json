@@ -1,0 +1,10 @@
+{
+  "name": "python-tool",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node -e \"console.log('nothing to build: a Python tool')\"",
+    "check": "node scripts/run-tests.mjs",
+    "check:full": "node scripts/run-tests.mjs"
+  }
+}

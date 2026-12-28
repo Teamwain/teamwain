@@ -1,0 +1,16 @@
+[Unit]
+Description=Release train - captain on event at minutes @EVENT_MINUTES@ of every hour (not the hourly slot :@SLOT_MINUTE@) (@TIMEZONE@)
+
+[Timer]
+# SAMOCHOD-10 (#1161): `release-timer-cli.mjs captain-event` only reads (runs, PRs, labels, statuses) and starts the captain only when there is something to merge
+# (core/train/captain-event.mjs; cap of one event per windows.captainEvent.minGapMin). The hourly slot is left out: it is the backup.
+# Switch off: systemctl disable --now @UNIT_PREFIX@-release-captain-event.timer (or windows.captainEvent.enabled=false in the release-train data).
+OnCalendar=*-*-* *:@EVENT_MINUTES@:00 @TIMEZONE@
+# A missed event is NOT made up: the next one is minutes away and the hourly slot is the backup.
+Persistent=false
+AccuracySec=1s
+RandomizedDelaySec=0
+Unit=@UNIT_PREFIX@-release-captain-event.service
+
+[Install]
+WantedBy=timers.target

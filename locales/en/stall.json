@@ -1,0 +1,7 @@
+{
+  "text": "Claude has not started working yet. The most common reason: the plan limit is used up or the task is switched off.",
+  "pct": "Last seen at {pct}% of the week — the limit is probably used up.",
+  "try": "Try “Run now”: {url}; if that does not help, check the task there (is it on? does it have the repo connected?).",
+  "card": "The AI has been idle since {time}.",
+  "card.pct": "The AI has been idle since {time} (last seen at {pct}% of the week)."
+}
