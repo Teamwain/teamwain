@@ -49,34 +49,45 @@ describe('session-start.sh fetches the pin', () => {
   };
   const run = (project, base) => spawnSync('bash', ['fetch.sh'], { cwd: project, encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_REMOTE: 'true', CLAUDE_PROJECT_DIR: project, TEAMWAIN_GIT_BASE: base } });
 
-  test('clones the ref of the manifest from the repository named by the installed workflows; a present checkout is left alone; a missing ref only warns', () => {
-    const base = tmp();
-    const remote = join(base, 'acme', 'teamwain');
+  /** The repository with two versions and a project pinned to one of them; `fault` = a deliberate mistake in the hook: [what, by what]. */
+  function setting(fault) {
+    const base = tmp(), remote = join(base, 'acme', 'teamwain'), project = tmp(), target = join(tmp(), 'teamwain');
     mkdirSync(join(remote, 'bin'), { recursive: true });
     git(remote, 'init', '-q');
-    writeFileSync(join(remote, 'bin', 'teamwain.mjs'), '// pinned\n');
-    git(remote, 'add', '.');
-    git(remote, 'commit', '-q', '-m', 'x');
-    git(remote, 'tag', 'v1.2.3');
-    const project = tmp();
+    for (const v of ['v1.2.3', 'v1.3.0']) { writeFileSync(join(remote, 'bin', 'teamwain.mjs'), `// ${v}\n`); git(remote, 'add', '.'); git(remote, 'commit', '-q', '-m', v); git(remote, 'tag', v); }
     assert.equal(runInit({ ...BASE, dir: project }).code, 0);
     rmSync(join(project, '.github', 'workflows'), { recursive: true, force: true }); // the repository of the calls is the only thing the hook reads from them
     mkdirSync(join(project, '.github', 'workflows'), { recursive: true });
     writeFileSync(join(project, '.github', 'workflows', 'x.yml'), 'jobs:\n  a:\n    uses: acme/teamwain/.github/workflows/teamwain-lib-window.yml@v1.2.3\n');
-    const target = join(tmp(), 'teamwain');
     fetchPart(project, target);
-    const r = run(project, base);
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stderr, '');
-    assert.equal(readFileSync(join(target, 'bin', 'teamwain.mjs'), 'utf8'), '// pinned\n');
-    assert.match(r.stdout, /teamwain v1\.2\.3 from acme\/teamwain/);
-    const again = run(project, join(base, 'nowhere'));
-    assert.equal(again.status, 0);
-    assert.equal(again.stdout, '', 'present checkout: nothing fetched');
-    const missing = join(tmp(), 'teamwain');
-    fetchPart(project, missing);
-    const bad = run(project, join(base, 'nowhere'));
-    assert.equal(bad.status, 0, 'the session goes on');
-    assert.match(bad.stderr, /WARNING: teamwain \(acme\/teamwain @ v1\.2\.3\) could not be fetched/);
+    if (fault) { const f = join(project, 'fetch.sh'), text = readFileSync(f, 'utf8'); assert.ok(text.includes(fault[0]), fault[0]); writeFileSync(f, text.replace(fault[0], fault[1])); }
+    const pin = (ref) => { const f = join(project, '.teamwain', 'manifest.json'); writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, 'utf8')), ref })); };
+    pin('v1.2.3');
+    const there = () => { try { return readFileSync(join(target, 'bin', 'teamwain.mjs'), 'utf8').trim(); } catch { return null; } };
+    return { target, pin, there, start: (from = base) => { const r = run(project, from); assert.equal(r.status, 0, `the session goes on: ${r.stderr}`); return r; }, nowhere: join(base, 'nowhere') };
+  }
+
+  test('clones the ref of the manifest from the repository named by the installed workflows; a missing one only warns', () => {
+    const s = setting(), r = s.start();
+    assert.equal(r.stderr, ''); assert.equal(s.there(), '// v1.2.3'); assert.match(r.stdout, /teamwain v1\.2\.3 from acme\/teamwain/);
+    const bad = setting(); assert.match(bad.start(bad.nowhere).stderr, /WARNING: teamwain \(acme\/teamwain @ v1\.2\.3\) could not be fetched/); assert.equal(bad.there(), null);
+    bad.start(); assert.equal(bad.there(), '// v1.2.3', 'the next session tries again');
+  });
+
+  test('T176: the folder an earlier session left behind never runs instead of the pin', () => {
+    const check = (fault) => {
+      const s = setting(fault); s.start(); rmSync(join(s.target, '.git', 'teamwain-pin')); // made by the hook of 0.7.2: no note about the version
+      s.pin('v1.3.0'); s.start(); assert.equal(s.there(), '// v1.3.0', 'after an update');
+      writeFileSync(join(s.target, 'bin', 'teamwain.mjs'), '// changed\n'); s.start(); assert.equal(s.there(), '// v1.3.0', 'what somebody changed in it does not live on');
+      assert.doesNotMatch(s.start(s.nowhere).stderr, /WARNING/); assert.equal(s.there(), '// v1.3.0', 'no connection: the same version is good enough');
+      s.pin('v1.2.3'); assert.match(s.start(s.nowhere).stderr, /WARNING/); assert.equal(s.there(), null, 'no connection: another version is not');
+    };
+    check();
+    for (const fault of [['[ -d "$TEAMWAIN_DIR/.git" ] || ', ''], [' = "$TEAMWAIN_PIN" ]', ' != "" ]'], ['rm -rf "$TEAMWAIN_DIR" "$TEAMWAIN_NEW"', 'true']]) assert.throws(() => check(fault), assert.AssertionError, fault[0]);
+  });
+
+  test('T176: a folder somebody put there by hand (no repository of its own) stays', () => {
+    const s = setting(); mkdirSync(join(s.target, 'bin'), { recursive: true }); writeFileSync(join(s.target, 'bin', 'teamwain.mjs'), '// own\n');
+    const r = s.start(); assert.deepEqual([r.stdout, r.stderr, s.there()], ['', '', '// own']);
   });
 });
