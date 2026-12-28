@@ -1,0 +1,20 @@
+{
+  "prTitle": "Änderung #{number} rückgängig machen",
+  "prIntro": "Dieser Pull Request **macht Änderung #{number} rückgängig** ({link}). Nichts geht verloren: Die ursprüngliche Änderung bleibt im Verlauf erhalten, dieser Pull Request stellt nur den vorherigen Stand wieder her.",
+  "prWhat": "Wie die Änderung hieß: {title}",
+  "prNext": "Wie es weitergeht: Er durchläuft dieselben Prüfungen wie jede andere Änderung. Wenn er deine Freigabe braucht, wartet er darauf. Sobald er gemergt ist, ist das Projekt wieder im Zustand vor #{number}.",
+  "prChecks": "Die Prüfungen dieses Pull Requests werden vom automatischen Lauf direkt nach dem Erstellen gestartet; wenn sie nach ein paar Minuten nicht erscheinen, schließe diesen Pull Request und öffne ihn wieder, dann starten sie.",
+  "originalComment": "Für diese Änderung wurde ein Rückgängigmachen vorbereitet: #{undo}. Es passiert nichts, bis er freigegeben und gemergt ist.",
+  "created": "Fertig. Das Rückgängigmachen von Änderung #{number} liegt als Pull Request #{undo} bereit: {url}. Bisher wurde nichts geändert; es greift erst, wenn der Pull Request gemergt wird.",
+  "createdChecks": "Fertig. Das Rückgängigmachen von Änderung #{number} liegt als Pull Request #{undo} bereit: {url}, und seine Prüfungen wurden gestartet. Bisher wurde nichts geändert; es greift erst, wenn der Pull Request gemergt wird.",
+  "createdNoChecks": "Fertig. Das Rückgängigmachen von Änderung #{number} liegt als Pull Request #{undo} bereit: {url}. Die Prüfungen konnten nicht automatisch gestartet werden: Schließe den Pull Request und öffne ihn wieder, dann starten sie. Bisher wurde nichts geändert; es greift erst, wenn der Pull Request gemergt wird.",
+  "exists": "Das Rückgängigmachen von Änderung #{number} wartet schon als Pull Request #{undo}: {url}. Es wurde kein zweiter erstellt.",
+  "nothing": "Es gibt keine gemergte Änderung, die sich rückgängig machen ließe (in den Branch {branch} wurde noch nichts gemergt). Es wurde nichts geändert.",
+  "badInput": "Gib die Nummer der Änderung ein (zum Beispiel 42) oder lass das Feld leer, um die zuletzt gemergte Änderung rückgängig zu machen. Es wurde nichts geändert.",
+  "notFound": "Änderung #{number} gibt es in diesem Projekt nicht. Es wurde nichts geändert.",
+  "notMerged": "Änderung #{number} wurde nie in den Branch {branch} gemergt, also gibt es nichts rückgängig zu machen. Es wurde nichts geändert.",
+  "noCommit": "GitHub kennt den Merge von Änderung #{number} nicht (zu alt oder schon entfernt), deshalb lässt sie sich auf diesem Weg nicht rückgängig machen. Es wurde nichts geändert.",
+  "conflict": "Änderung #{number} lässt sich nicht automatisch rückgängig machen: Spätere Änderungen betreffen dieselben Stellen, die beiden würden also kollidieren. Es wurde nichts geändert. Mach zuerst die späteren Änderungen rückgängig oder hol dir Hilfe (die Schaltfläche „Hilfe“ im Dashboard).",
+  "refused": "GitHub hat dem automatischen Lauf das Vorbereiten des Rückgängigmachens nicht erlaubt ({why}). Es wurde nichts geändert. Prüfe: Settings -> Actions -> General -> \"Allow GitHub Actions to create and approve pull requests\" muss aktiviert sein.",
+  "summary": "Rückgängig machen: {status}"
+}

@@ -1,0 +1,18 @@
+{
+  "none": "No websites are checked in this project yet. The AI asks about websites, only a few documentations are allowed by Teamwain already.",
+  "how": "Add them to teamwain.config.json, trust.sites, for example \"docs.example.com\", then run `teamwain sync`.",
+  "list": "Checked websites: {count}",
+  "local": "On your computer Claude reads them without asking after `teamwain sync`.",
+  "claude": "Claude in the cloud, your own account: {url}, open your environment, Network access: Limited, and paste the list into Allowed domains. Leave “Allow package managers” ticked.",
+  "claudeTeam": "Claude in the cloud, for the whole company (Team or Enterprise): the owner makes one shared environment with the same list at {url}.",
+  "copilot": "Copilot: {url}, Copilot, Internet access, Custom allowlist. The owner of the organization can set it once for all projects. For Copilot a website always includes everything under it, so the list has no asterisks.",
+  "other": "This AI cannot be told by the project which websites it may read. It finds the list in its instructions (AGENTS.md); nothing else stops it.",
+  "again": "The service does not see a change here, so after each one paste the list again.",
+  "open": "Careful, anybody may write or upload there, also somebody who wants to tell the AI something: {sites}",
+  "state": "This is the website of a state: {sites}. Copilot reads a website with everything under it, here the websites of all its offices.",
+  "ok": "It can be added as {site}",
+  "why.shape": "This is not a website. Write it like docs.example.com, or *.example.com for everything under it.",
+  "why.inside": "This leads into a private network, not to a website.",
+  "why.wide": "This would allow half of the internet. Write the one website you mean.",
+  "limit": "It is a permission and an instruction, not a lock. The AI should only read there, but this does not stop what it sends to an allowed website."
+}

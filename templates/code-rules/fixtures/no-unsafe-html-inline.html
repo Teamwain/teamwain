@@ -1,0 +1,19 @@
+<!doctype html>
+<html><body>
+<!-- // ruleid: no-unsafe-html-inline -->
+<script>
+  document.body.innerHTML = location.hash;
+</script>
+<!-- // ok: no-unsafe-html-inline -->
+<script>
+  document.body.textContent = location.hash;
+</script>
+<!-- // ok: no-unsafe-html-inline -->
+<script>
+  document.body.innerHTML = ``;
+</script>
+<!-- // ruleid: no-unsafe-html-inline -->
+<script>
+  document.body.innerHTML = `<p>${location.hash}</p>`;
+</script>
+</body></html>

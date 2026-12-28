@@ -1,0 +1,11 @@
+{
+  "at": "✓ Přijato. Claude se do toho pustí nejpozději v {time}.",
+  "within": "✓ Přijato. Claude se do toho pustí nejpozději do hodiny.",
+  "morning": "✓ Přijato. Claude se do toho pustí v {time} ({zone}). Dřív nepracuje.",
+  "tomorrow": "✓ Přijato. Claude se do toho pustí zítra v {time} ({zone}). Dřív nepracuje.",
+  "zone.utc": "UTC",
+  "zone.yours": "tvůj čas",
+  "now": "Chceš hned? Otevři {url} a u úlohy dej „Run now“.",
+  "waits": "{who}**Čeká to na vás.** AI sem napsala, co od vás potřebuje: plán appky, nebo otázku. Odpovězte prosím novým komentářem. Dokud se neozvete, nic se tu nestaví.",
+  "notYours": "AI s tím sama nezačne. Práci tu zadává a potvrzuje jen {who}. Ať to sem napíše sám, nebo ať vás mezi takové lidi přidá (`trust.actors` v `teamwain.config.json`)."
+}

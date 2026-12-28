@@ -1,0 +1,15 @@
+{
+  "_popis": "T2r1: the `limits.day` / `meta` keys added by the PM queue changes (DISPECER-AUTO-1 #999, SAMOCHOD-5 #1127, TOVÁRNA #938, DLUH-123 #1181), with PM values. Merge into the project's work-queue.json (files.workQueue); not loaded by teamwain itself.",
+  "meta": {
+    "optional": ["depends", "deadline", "window", "shared", "modelReason", "removes"],
+    "listFields": ["depends", "touches", "shared", "removes"]
+  },
+  "limits": {
+    "day": {
+      "routineModels": { "haiku": ["haiku"], "sonnet": ["sonnet", "haiku"], "opus": ["opus"] },
+      "dispatchedRoutineModels": { "sonnet": ["sonnet", "haiku", "opus"], "opus": ["opus", "sonnet", "haiku"] },
+      "reviewByValidator": { "enabled": true, "label": "prompt:pripraveno", "labelActor": "<owner account>", "toleranceSec": 60 },
+      "opusOnlyTouches": ["scripts/iam/**", "deploy/runtime-sa.json", "deploy/approval-tiers.json", "firestore.rules", "storage.rules", "deploy/server/**", "infra/server/**", "scripts/security/**", "CLAUDE.md", ".claude/settings*"]
+    }
+  }
+}

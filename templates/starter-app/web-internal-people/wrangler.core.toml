@@ -1,0 +1,29 @@
+# The core of the company (T103a, #1203): no address on the internet. It watches the apps, makes copies of data and answers the apps of the company. Its secrets: WATCH_SECRET, CF_APPS, CF_DATA, OFFICE_SEAL.
+name = "company-core"
+main = "src/office/core.mjs"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["global_fetch_strictly_public"] # without it Cloudflare answers 404 (error 1042) when the watcher asks an app at *.workers.dev of the same account
+workers_dev = false
+preview_urls = false
+
+[triggers]
+crons = ["*/5 * * * *"] # one timer for everything; each job has its own pace
+
+[vars]
+CF_ACCOUNT = "SET_ACCOUNT_ID"
+OFFICE_D1 = "SET_PEOPLE_DATABASE_ID" # its own list of people and settings is copied too
+WATCH_ID = "SET_WATCH_ID"       # the machine sign-in of the watcher
+ADMIN_URL = "SET_ADMIN_URL"
+GATE_URL = "SET_GATE_URL"
+MAIL_FROM = "SET_MAIL_FROM"     # empty = no e-mails, the messages stay on the page
+
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "company-copies"
+jurisdiction = "eu"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "people"
+database_id = "SET_PEOPLE_DATABASE_ID" # the same database as in wrangler.gate.toml
+migrations_dir = "migrations"

@@ -1,0 +1,148 @@
+name: App · Schedule
+
+# Profile workflow (T17c, #419; design docs/rozhodnuti/2026-12-14-poradce-a-profily.md § 6): the Python script of the project runs by itself on a schedule (profile `python-data`: a tool, a bot, an automation).
+# Once a day by default (`app.schedule.cron` of teamwain.config.json, UTC, rendered into __APP_SCHEDULE_CRON__; an invalid cron is a config error) and by hand. It runs `python -m app.main --once`.
+# The job `profile` (the profile gate of T14d, the literal pattern `profileGateJob` of core/init/workflows.mjs) reads `app.profile` of the DEFAULT branch at run time.
+# Secrets live ONLY in the GitHub environment `app-schedule` (Settings -> Environments): APP_API_KEY and APP_BOT_TOKEN are passed to the one step that runs the script, as environment variables,
+# never as an argument and never echoed. Without the environment (or without a secret) the run still works: the script says in plain words which key is missing.
+# Output: the files of `out/` as the artifact `app-output`. With `app.schedule.reportIssue` (an issue number) the job `report` also posts ONE shortened comment per run (`out/report.md`) into that issue;
+# the job holds `issues: write` and nothing else, and it is left out of the rendered file when no issue is configured (the markers below).
+# The jobs run only on the default branch (a schedule always does; a manual run from another branch is skipped, so a branch of a pull request never meets the secrets).
+# Fork guard: the payload repository is this repository and not a fork. A schedule event carries `repository`; an event without it skips the job (fail closed).
+
+on:
+  schedule:
+    - cron: '__APP_SCHEDULE_CRON__'
+  workflow_dispatch:
+
+permissions: {}
+
+# One run at a time; a started run is never cancelled (a half-finished bot run must not be cut).
+concurrency:
+  group: app-schedule
+  cancel-in-progress: false
+
+jobs:
+  profile:
+    # profile gate (T14d): the jobs below run only for the profiles python-data; out of them the run is green and the jobs are skipped
+    if: ${{ vars.TEAMWAIN_PROFILE == '' || contains(fromJSON('["python-data"]'), vars.TEAMWAIN_PROFILE) }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      'on': ${{ steps.gate.outputs.on }}
+      'profile': ${{ steps.gate.outputs.profile }}
+    steps:
+      # actions/checkout v5.0.1 - only the config of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Profile gate
+        id: gate
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        with:
+          task: profile-gate
+          args: --for=python-data
+
+  run:
+    # T17c: runs the script once. Same Python rules as app-build (#382): no setup-python action (none is pinned here), the Python of the image is verified, the tools and libraries come from
+    # requirements.txt only with `--require-hashes --no-deps`.
+    needs: profile
+    if: ${{ needs.profile.outputs.on == 'true' && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref_name == github.event.repository.default_branch }}
+    # T69l2 (#712): the job holds the environment secrets, so it runs on the deploy runner of the user (`runners.deploy`; without one the placeholder is the hosted label = unchanged behaviour).
+    # It runs only on the default branch (never a pull request). The runner must carry Python 3.12: the step below checks it and fails in plain words.
+    runs-on: __RUNS_ON_DEPLOY__
+    timeout-minutes: 20
+    # the ONE environment of this workflow: it holds the secrets (and may restrict the branches); GitHub creates it empty on the first run, which is fine without secrets
+    environment: app-schedule
+    permissions:
+      contents: read
+    env:
+      CI: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      PYTHON_MINOR: '3.12'
+      PYTHONPATH: src
+    steps:
+      # actions/checkout v5.0.1 - no credentials kept in the workspace
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - name: Check the project and Python
+        shell: bash
+        run: |
+          # fail early and in plain words (a missing file or another Python is a setup problem, not a code problem)
+          test -f pyproject.toml || { echo "::error::No pyproject.toml in the repository root. The python-data profile expects the Python starter (templates/starter-app/python) at the root."; exit 1; }
+          test -f requirements.txt || { echo "::error::No requirements.txt: this workflow installs with --require-hashes. Compile it once on your computer (starter README) and commit it."; exit 1; }
+          actual="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+          test "$actual" = "$PYTHON_MINOR" || { echo "::error::The runner image has Python $actual, the project needs $PYTHON_MINOR. Nothing was run."; exit 1; }
+
+      - name: Install the packages (exact versions, hashes required)
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --no-deps -r requirements.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Run the script
+        shell: bash
+        # the only step that sees the secrets; the names are fixed (a script reads APP_API_KEY / APP_BOT_TOKEN, an empty value = not set)
+        env:
+          APP_API_KEY: ${{ secrets.APP_API_KEY }}
+          APP_BOT_TOKEN: ${{ secrets.APP_BOT_TOKEN }}
+        run: |
+          mkdir -p out
+          python -m app.main --once
+
+      # actions/upload-artifact v6.0.0 - the files of out/ (a run that wrote nothing is a warning, not a red run: a bot may only send a message)
+      - name: Keep the output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: app-output
+          path: out
+          if-no-files-found: warn
+          retention-days: 14
+
+  # REPORT-BEGIN (left out of the rendered file when `app.schedule.reportIssue` is not set)
+  report:
+    # T17c: ONE comment per run into the configured issue: the start of out/report.md, cut to 3000 characters. No secret and no environment here: the job only reads the artifact.
+    needs: [profile, run]
+    if: ${{ needs.profile.outputs.on == 'true' && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref_name == github.event.repository.default_branch }}
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      # actions/download-artifact v7.0.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: app-output
+          path: out
+
+      - name: Comment the report
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -eu
+          {
+            if [ -s out/report.md ]; then
+              LC_ALL=C head -c 3000 out/report.md | iconv -f UTF-8 -t UTF-8 -c
+              if [ "$(wc -c < out/report.md)" -gt 3000 ]; then printf '\n\n(shortened)\n'; fi
+            else
+              echo "The scheduled run finished. The script wrote no out/report.md."
+            fi
+            printf '\n[Run](%s)\n' "$RUN_URL"
+          } > comment.md
+          gh issue comment __APP_SCHEDULE_REPORT_ISSUE__ --body-file comment.md
+  # REPORT-END

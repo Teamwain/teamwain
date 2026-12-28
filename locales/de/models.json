@@ -1,0 +1,12 @@
+{
+  "line.soon": "Das Modell {model} funktioniert ab {endsOn} nicht mehr (in {days} Tagen): ändere das Modell {model} in {where} auf {replacement}.",
+  "line.soonNoRepl": "Das Modell {model} funktioniert ab {endsOn} nicht mehr (in {days} Tagen): ändere das Modell {model} in {where} auf ein neueres.",
+  "line.expired": "Das Modell {model} funktioniert nicht mehr (Ende {endsOn}): ändere das Modell {model} in {where} auf {replacement}, sonst hört die Routine auf zu arbeiten.",
+  "line.expiredNoRepl": "Das Modell {model} funktioniert nicht mehr (Ende {endsOn}): ändere das Modell {model} in {where} auf ein neueres, sonst hört die Routine auf zu arbeiten.",
+  "doctor.unreadable": "Die Liste der auslaufenden Modelle (models-eol.json) ist nicht lesbar, Modelle werden nicht überwacht: {reason}",
+  "issue.title": "Ein KI-Modell läuft aus: ändere es",
+  "issue.intro": "Ein KI-Modell, das die Fabrik nutzt, läuft bald aus oder ist schon ausgelaufen. Eine Routine darauf würde still aufhören zu arbeiten, ändere es also rechtzeitig.",
+  "issue.source": "Quelle",
+  "issue.after": "Sobald du die Einstellung geändert hast, schließt sich diese Aufgabe beim nächsten Wochenlauf von selbst.",
+  "issue.closed": "Kein eingestelltes Modell läuft mehr aus, ich schließe."
+}
