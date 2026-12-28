@@ -1,0 +1,31 @@
+# Template: rendered by `teamwain init` from `servers.pulse` (placeholders @…@); README.md substitutes @NODE@ when installing by hand.
+# HLIDAC-TOKU-2A (#1542): the dead man in SHADOW - it only reads (GitHub GET, systemctl show, the Dispatcher ledger) and writes only into /var/lib/@UNIT_PREFIX@-pulse.
+# No OnFailure: a shadow must not send messages (alarms come with a later step). A failure is visible in the journal and in report.json (its age).
+[Unit]
+Description=Factory - pulse probe of the automatons (dead man, shadow)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Environment=TEAMWAIN_PROJECT_ROOT=@PREFIX@
+WorkingDirectory=@PREFIX@
+ExecStart=@NODE@ @OPS_DIR@/pulse-probe.mjs
+# The ledger of the Dispatcher lives in its state directory, mounted into the snapshot root; here read only.
+BindReadOnlyPaths=@STATE_DIR@:@STATE_MOUNT@
+TimeoutStartSec=120
+Nice=10
+StateDirectory=@UNIT_PREFIX@-pulse
+StateDirectoryMode=0750
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+# Network: HTTPS to api.github.com (names cannot be filtered in systemd; do not forbid localhost because of the DNS of systemd-resolved) + AF_UNIX for `systemctl show` (D-Bus).
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

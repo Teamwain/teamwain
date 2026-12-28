@@ -1,0 +1,178 @@
+name: teamwain rules tests
+
+# Reusable workflow (workflow_call), port of the upstream rules tests workflow (T2g4b4 / #106): the Firestore / Storage rules tests in the emulator on Linux. Called from templates/workflows/rules-tests.yml, which owns the triggers
+# (pull_request and push of the default branch on the paths of the rules, the tests and the firebase config; a manual run), the path filters and `concurrency`.
+# It runs on PULL REQUESTS too, so it has NO secret, NO cloud identity and NO `id-token`: the whole job is `contents: read` (as upstream) and the tests only talk to the local emulator (a `demo-*` project id: the SDK refuses a real backend).
+# The command of the tests is an INPUT of the caller (`commands.rulesTest`, e.g. `npm run test:rules` = `firebase emulators:exec --only firestore "npm test"`), the paths of the rules and of the tests are the path filters of the caller (`rulesFiles`, `files.rulesTestDir`).
+# Not ported on purpose: `setup-java` and the emulator jar cache (unpinned third-party actions, speed only; the JDK 21 of the runner is used, see the step), the repository-variable switch of the runner (the caller passes `runs-on`).
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      runs-on:
+        description: 'JSON of the runner label(s) (runners.gate: this job runs the code of a pull request; the emulator needs JDK 21).'
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      install-command:
+        description: Install command (commands.install; no secrets, no lifecycle scripts).
+        type: string
+        required: true
+      rules-test-command:
+        description: Command of the rules tests in the emulator (commands.rulesTest), e.g. `npm run test:rules`.
+        type: string
+        required: true
+      node-version:
+        description: Node version of the rules tests (the project's own).
+        type: string
+        required: false
+        default: '22'
+      firebase-tools-version:
+        description: 'Exact version of firebase-tools installed for the tests (pinned on purpose).'
+        type: string
+        required: false
+        default: '15.4.0'
+
+# The job only reads the repository (as upstream). Nothing at the workflow level beyond it; no id-token anywhere.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GUARD_REPO: ${{ inputs.repo }}
+
+jobs:
+  rules-tests:
+    name: Rules tests (emulator, PR)
+    if: ${{ github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # T24n (#816): own server only - a per-job TMPDIR under RUNNER_TEMP (emptied by the runner at the start and the end of each job) and an early
+      # warning when the disk is nearly full. Same two steps in every job that runs project code (scripts/workflows/__tests__/job-tmp.test.mjs).
+      - name: Job temp folder and free disk space (own runner)
+        id: twtmp
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          # A runner with a TMPDIR of its own (the JIT pool removes it itself) keeps it; an empty one, the shared /tmp and ~/tmp of the install script (core/server/simple-runner.mjs, nobody empties it) are replaced.
+          use=${TMPDIR:-/tmp}
+          make=
+          if [ "${use%/}" = /tmp ] || [ "${use%/}" = "${HOME:-}/tmp" ]; then
+            # Unix socket paths are limited to about 107 characters; a long RUNNER_TEMP keeps the TMPDIR of the runner.
+            if [ $((${#RUNNER_TEMP} + 8)) -le 70 ]; then use=$RUNNER_TEMP; make=1
+            else echo "::warning::RUNNER_TEMP is too long for a per-job TMPDIR; temporary files of this job are not removed."; fi
+          fi
+          [ -d "$use" ] || use=$RUNNER_TEMP
+          free_mb=$(df -Pm "$use" | awk 'NR==2 {print $4}') || true # an unknown value never stops the job
+          inodes=$(df -Pi "$use" | awk 'NR==2 {print ($2+0 > 0) ? $4 : "unlimited"}') || true
+          low() { [ "$free_mb" -lt "$1" ] || { [ "$inodes" != unlimited ] && [ "$inodes" -lt "$2" ]; }; } 2>/dev/null
+          advice="Delete old files of the runner user on the server (Teamwain docs/servery.md)."
+          if low 200 5000; then
+            echo "::error::The disk of this runner is full (free: $free_mb MB, $inodes inodes; needed: 200 MB, 5000 inodes). $advice Then run the job again."
+            exit 1
+          fi
+          if low 2048 100000; then echo "::warning::The disk of this runner is almost full (free: $free_mb MB, $inodes inodes). $advice"; fi
+          if [ -n "$make" ]; then
+            dir=$(mktemp -d "$RUNNER_TEMP/tXXXXXX")
+            chmod 0711 "$dir" # tests that switch to another user (sudo -u) must be able to pass through, as in /tmp
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+          fi
+      - name: Guard (this repository only)
+        run: |
+          [ "$GITHUB_REPOSITORY" = "$GUARD_REPO" ] || { echo "::error::Only in $GUARD_REPO (running: $GITHUB_REPOSITORY)."; exit 1; }
+          [[ "$FIREBASE_TOOLS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid input: firebase-tools-version"; exit 1; }
+          [[ "$NODE_VERSION" =~ ^[0-9]{1,2}(\.[0-9x]{1,3}){0,2}$ ]] || { echo "::error::Invalid input: node-version"; exit 1; }
+        env:
+          FIREBASE_TOOLS_VERSION: ${{ inputs.firebase-tools-version }}
+          NODE_VERSION: ${{ inputs.node-version }}
+
+      # actions/checkout v5.0.1
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      # actions/setup-node v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      # The emulator is a Java program and firebase-tools 15 needs JDK 21+ (measured upstream: the first run on JDK 17 died on exactly this message). No third-party setup action: a runner with JDK 21 as `JAVA_HOME_21_X64`
+      # (GitHub-hosted images) is switched to it, any other runner must have JDK 21 itself.
+      - name: JDK 21 for the emulator
+        run: |
+          major() { java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\).*/\1/p'; }
+          cur=$(major || true)
+          if [ "${cur:-0}" -lt 21 ] && [ -n "${JAVA_HOME_21_X64:-}" ]; then
+            echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+            echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+            export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
+            cur=$(major || true)
+          fi
+          [ "${cur:-0}" -ge 21 ] || { echo "::error::The emulator needs JDK 21 or newer."; exit 1; }
+          java -version
+
+      # No lifecycle scripts (the lockfile is binding: the install command is `npm ci`, not `npm install`).
+      - name: Install dependencies (no lifecycle scripts)
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+        run: bash -ec "$INSTALL_COMMAND"
+
+      # Pinned on purpose: an unpinned tool can break the suite between two runs over the same code.
+      - name: Install firebase-tools (a pinned version)
+        env:
+          FIREBASE_TOOLS_VERSION: ${{ inputs.firebase-tools-version }}
+        run: |
+          [[ "$FIREBASE_TOOLS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid firebase-tools version."; exit 1; }
+          npm i -g "firebase-tools@$FIREBASE_TOOLS_VERSION"
+
+      # Separates "the emulator does not start" (the loopback of the JVM; measured upstream inside a sandbox) from "the tests fail".
+      - name: Selector.open() sanity check
+        run: |
+          cat > "$RUNNER_TEMP/SelTest.java" <<'JAVA'
+          import java.nio.channels.Selector;
+          public class SelTest {
+            public static void main(String[] a) throws Exception {
+              try (Selector s = Selector.open()) {
+                System.out.println("Selector.open() OK -> " + s.getClass().getName());
+              }
+            }
+          }
+          JAVA
+          java "$RUNNER_TEMP/SelTest.java"
+
+      - name: Run the rules tests
+        env:
+          RULES_TEST_COMMAND: ${{ inputs.rules-test-command }}
+        run: bash -ec "$RULES_TEST_COMMAND"
+
+      - name: Emulator log on failure
+        if: failure()
+        run: |
+          echo "--- firestore-debug.log ---"
+          cat firestore-debug.log 2>/dev/null || echo "(no log)"
+          echo "--- firebase-debug.log ---"
+          cat firebase-debug.log 2>/dev/null || echo "(no log)"
+      # T24n (#816): a step output cannot be overwritten by a later step; a failure here never turns green tests red.
+      - name: Remove the job temp folder (own runner)
+        if: always() && runner.environment == 'self-hosted'
+        continue-on-error: true
+        env:
+          JOB_TMP: ${{ steps.twtmp.outputs.dir }}
+        run: |
+          # The step shell has -e: a file of another user makes chmod fail and must not stop the removal of the rest.
+          if [ -n "$JOB_TMP" ] && [ -d "$JOB_TMP" ] && [ ! -L "$JOB_TMP" ]; then
+            chmod -R u+rwX -- "$JOB_TMP" 2>/dev/null || true
+            rm -rf -- "$JOB_TMP" || echo "::warning::Some temporary files of this job could not be removed."
+          fi

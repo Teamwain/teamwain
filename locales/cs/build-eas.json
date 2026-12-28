@@ -1,0 +1,10 @@
+{
+  "diagnose.options": "{k} chybí – build adaptér nemá ID projektu ani profil",
+  "diagnose.projectId": "{k}.projectId je prázdné, pořád je to zástupná hodnota z `teamwain init`, nebo to není platné ID projektu",
+  "diagnose.profileMissing": "{k}.profile chybí (nebo vyjmenuj profily z eas.json v {k}.profiles)",
+  "diagnose.profile": "{k}.profile je prázdné, pořád je to zástupná hodnota z `teamwain init`, nebo to není platné jméno profilu z eas.json",
+  "diagnose.profilesEntry": "{k}.profiles.{name} není platná dvojice jméno -> profil z eas.json (zástupná hodnota nebo neplatné jméno)",
+  "diagnose.platform": "{k}.platform musí být jedno z: {platforms}",
+  "diagnose.tokenEnv": "{k}.tokenEnv není JMÉNO proměnné prostředí (A-Z, 0-9, _) – token se nikdy nepíše do konfigurace",
+  "diagnose.tokenMissing": "proměnná {name} není v tomto prostředí nastavená – `teamwain build` selže, dokud nebude"
+}

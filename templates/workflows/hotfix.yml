@@ -1,0 +1,56 @@
+name: Hotfix deploy (by hand, any time)
+
+# Caller of the teamwain reusable workflow `teamwain-lib-hotfix.yml` (upstream hotfix-deploy.yml). Only a hand-started run (workflow_dispatch), only the listed functions. It does not obey RELEASE_TRAIN_ENABLED (always a conscious manual step),
+# the default is a dry run. Owns the trigger, the inputs and `concurrency` (group `hotfix-deploy`: a hotfix waits neither for the window nor for the captain; the serialisation of deployments is held by the group of the deploy workflow).
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Functions to deploy (comma separated, at most 10) - required'
+        type: string
+        required: true
+      reason:
+        description: 'Why the hotfix (production broken / security) - required, goes to the notification'
+        type: string
+        required: true
+      dry_run:
+        description: 'true = only a plan and a check of the permissions (default), false = a real deployment'
+        type: boolean
+        default: true
+      include_critical:
+        description: 'true = allow critical functions too (in batch mode each ALONE with a smoke test)'
+        type: boolean
+        default: false
+      mode:
+        description: 'batch = batches of 10, critical one by one (default, the most careful); fast = groups of accounts <= 10 functions'
+        type: choice
+        options: [batch, fast]
+        default: batch
+
+permissions: {}
+
+concurrency:
+  group: hotfix-deploy
+  cancel-in-progress: false
+
+jobs:
+  hotfix:
+    permissions:
+      contents: read
+      actions: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-hotfix.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      only: ${{ inputs.only }}
+      reason: ${{ inputs.reason }}
+      dry-run: ${{ format('{0}', inputs.dry_run) }}
+      include-critical: ${{ format('{0}', inputs.include_critical) }}
+      mode: ${{ inputs.mode }}
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}

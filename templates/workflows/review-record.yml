@@ -1,0 +1,27 @@
+name: Review record (reviewed SHA)
+
+# Caller of the teamwain reusable workflow `teamwain-lib-review-record.yml` (upstream review-record.yml): on the label `ready-to-ship` it writes the commit status `release-train/review-sha` on the exact
+# head SHA of the event. 🔴 `pull_request_target` runs with the rights and the secrets of the BASE branch: this file and the reusable workflow NEVER check out, read or run PR code
+# (the checkout is the default branch, the scripts come from the pinned teamwain action). Do NOT add `actions/checkout` with `ref` of the PR head, a `run:` step or a value of the event
+# into a command here - ship.test.mjs fails for it. The caller only passes values; the job has the status right only.
+on:
+  pull_request_target:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  record:
+    # a called workflow may not ask for more than this job grants
+    permissions:
+      contents: read
+      statuses: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-review-record.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-light: '__RUNS_ON_LIGHT__'
+      default-branch: __DEFAULT_BRANCH__
+      workflows-environment: '__WORKFLOWS_ENVIRONMENT__'
+      ready-label: '__READY_LABEL__'
+    secrets:
+      APPROVAL_HMAC_KEY: ${{ secrets.__APPROVAL_HMAC_SECRET__ }}

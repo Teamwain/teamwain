@@ -1,0 +1,92 @@
+// ui/js/strings-connections.js — the texts of the card "This is how it belongs together" (T100g, #1121), English, Czech and German. The person is addressed as site/content/LANGUAGES.md says (cs vy, de Sie).
+// A classic script (browser: window.TeamwainStringsConnections, loaded BEFORE strings.js, which merges it into its catalogs) and a CommonJS module (tests).
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.TeamwainStringsConnections = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  var en = {
+    'files.title': 'This is how it belongs together. Does it fit?',
+    'files.lead': 'Files the AI went through: {n}. Before it starts building, confirm that it understood.',
+    'files.to': 'goes to',
+    'files.unclear': 'One thing is not clear to me',
+    'files.unclear.many': 'A few things are not clear to me',
+    'files.example': 'For example {text}',
+    'files.yes': 'It fits, build it',
+    'files.no': 'It is different',
+    'files.how': 'What is different? One sentence is enough.',
+    'files.send': 'Send what is different',
+    'files.github': 'The idea opens on GitHub and your answer is copied. Paste it there as a comment and send it. Nothing is built until then.',
+    'files.copied': 'Your answer is copied. Paste it on GitHub as a comment.',
+    'files.failed': 'The answer could not be copied. Copy the text below and paste it on GitHub as a comment.',
+    'files.empty': 'First write what is different.',
+    'files.text': 'Your answer',
+    'plan.title': 'This is what we will build',
+    'plan.who': 'Who will see it',
+    'plan.data': 'Which data it will hold',
+    'plan.undo': 'When something gets deleted',
+    'plan.check': 'Before you open it to people',
+    'plan.steps': 'Steps, you will see something after each one',
+    'plan.not': 'What the first version will not do',
+    'plan.unclear': 'I proposed this for you. Change only what does not fit.',
+    'plan.example': 'Proposal: {text}',
+    'plan.yes': 'Yes, build it',
+    'plan.no': 'I want it different'
+  };
+  var cs = {
+    'files.title': 'Takhle to patří k sobě. Sedí to?',
+    'files.lead': 'Souborů, které AI prošla: {n}. Než začne stavět, potvrďte jí, že to pochopila.',
+    'files.to': 'jde do',
+    'files.unclear': 'Jedna věc mi není jasná',
+    'files.unclear.many': 'Pár věcí mi není jasných',
+    'files.example': 'Třeba {text}',
+    'files.yes': 'Sedí, postav to',
+    'files.no': 'Je to jinak',
+    'files.how': 'Co je jinak? Stačí jedna věta.',
+    'files.send': 'Poslat, co je jinak',
+    'files.github': 'Nápad se otevře na GitHubu a vaše odpověď se zkopíruje. Vložte ji tam jako komentář a odešlete. Do té doby se nic nestaví.',
+    'files.copied': 'Odpověď je zkopírovaná. Vložte ji na GitHubu jako komentář.',
+    'files.failed': 'Odpověď se nepodařilo zkopírovat. Zkopírujte text níž a vložte ho na GitHubu jako komentář.',
+    'files.empty': 'Nejdřív napište, co je jinak.',
+    'files.text': 'Vaše odpověď',
+    'plan.title': 'Tohle postavíme',
+    'plan.who': 'Kdo ji uvidí',
+    'plan.data': 'Jaké údaje v ní budou',
+    'plan.undo': 'Když se něco smaže',
+    'plan.check': 'Než ji pustíte lidem',
+    'plan.steps': 'Kroky, po každém něco uvidíte',
+    'plan.not': 'Co v první verzi nebude',
+    'plan.unclear': 'Tohle jsem navrhl za vás. Měňte jen to, co nesedí.',
+    'plan.example': 'Návrh: {text}',
+    'plan.yes': 'Ano, postavit',
+    'plan.no': 'Chci to jinak'
+  };
+  var de = {
+    'files.title': 'So gehört es zusammen. Passt das?',
+    'files.lead': 'Dateien, die die KI durchgesehen hat: {n}. Bestätigen Sie ihr bitte, dass sie es verstanden hat, bevor sie zu bauen beginnt.',
+    'files.to': 'geht an',
+    'files.unclear': 'Eine Sache ist mir nicht klar',
+    'files.unclear.many': 'Ein paar Dinge sind mir nicht klar',
+    'files.example': 'Zum Beispiel {text}',
+    'files.yes': 'Passt, bau es',
+    'files.no': 'Es ist anders',
+    'files.how': 'Was ist anders? Ein Satz genügt.',
+    'files.send': 'Senden, was anders ist',
+    'files.github': 'Die Idee öffnet sich auf GitHub und Ihre Antwort wird kopiert. Fügen Sie sie dort als Kommentar ein und senden Sie sie ab. Bis dahin wird nichts gebaut.',
+    'files.copied': 'Ihre Antwort ist kopiert. Fügen Sie sie auf GitHub als Kommentar ein.',
+    'files.failed': 'Die Antwort konnte nicht kopiert werden. Kopieren Sie den Text unten und fügen Sie ihn auf GitHub als Kommentar ein.',
+    'files.empty': 'Schreiben Sie zuerst, was anders ist.',
+    'files.text': 'Ihre Antwort',
+    'plan.title': 'Das bauen wir',
+    'plan.who': 'Wer sie sieht',
+    'plan.data': 'Welche Daten darin liegen',
+    'plan.undo': 'Wenn etwas gelöscht wird',
+    'plan.check': 'Bevor Sie sie freigeben',
+    'plan.steps': 'Schritte, nach jedem sehen Sie etwas',
+    'plan.not': 'Was die erste Version nicht kann',
+    'plan.unclear': 'Das habe ich für Sie vorgeschlagen. Ändern Sie nur, was nicht passt.',
+    'plan.example': 'Vorschlag: {text}',
+    'plan.yes': 'Ja, bauen',
+    'plan.no': 'Ich möchte es anders'
+  };
+  return { en: en, cs: cs, de: de };
+});

@@ -1,0 +1,20 @@
+{
+  "title": "Plán vydání Teamwain {tag} na commitu {sha}",
+  "check.semver": "verze \"{version}\" není ve tvaru X.Y.Z",
+  "check.shaMissing": "není zadaný commit a `origin/main` nejde přečíst — spusť `git fetch origin main` nebo zadej --sha",
+  "check.refMismatch": "{file}: odkaz @{ref} není @{major}, který snímek vydání přepisuje na přesný tag",
+  "check.defaultRef": "verze v package.json {version} dává výchozí ref vykreslených workflow {tag}, ale vydává se {want}",
+  "check.noRefs": "v .github/workflows není žádný odkaz `<owner>/teamwain/...@vN` — kontrola nemá co potvrdit",
+  "check.mainRed": "commit {sha} není zelený: {detail}",
+  "check.mainUnknown": "nejde ověřit, že main je zelený ({detail}) — před tagem zkontroluj CI commitu {sha} ručně",
+  "check.tagExists": "tag {tag} v repozitáři už existuje ({detail}) — vydaná verze se nepřesouvá",
+  "check.notesMissing": "chybí text vydání — předej --notes <soubor> s textem GitHub Release",
+  "check.notesNoUserSection": "text vydání nemá sekci `## Pro uživatele` (nebo `## For users`) — týdenní workflow update v projektech posílá uživatelům právě tuto sekci",
+  "ok.refs": "{n} odkazů @{major} v .github/workflows přepíše snímek na přesný tag vydání",
+  "ok.defaultRef": "výchozí ref vykreslených workflow = {tag}",
+  "ok.main": "main (commit {sha}) je zelený",
+  "ok.notes": "text vydání má sekci „Pro uživatele“",
+  "commands": "Příkazy (spustí je člověk po schválení vlastníkem; skript sám nic nepushuje):",
+  "after": "Po pushi: `teamwain doctor --online` v projektu, který pinuje {tag}, už nesmí hlásit online-pin.",
+  "blocked": "Není připraveno: nejdřív oprav problémy výše (nic ke spuštění se nevypíše)."
+}

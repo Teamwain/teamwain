@@ -1,0 +1,32 @@
+name: Watcher - AI did not start (chat task)
+
+# Caller of the teamwain reusable workflow `teamwain-lib-ai-stall.yml` (T53, #548), installed with `ai.mode: chat-task` in teamwain.config.json (like ack.yml: the template repository carries it for every mode; outside chat-task the task ends at its first step).
+# No AI: it checks whether the start promised by the ack comment ("Claude starts by HH:MM") is more than 20 minutes behind while the work still waits, and then writes ONE comment under the oldest waiting item.
+# Cost: ONE short job. The schedule is UTC, rendered by `teamwain sync` / `init` from `ai.window` + `project.timezone`: every 2 hours, only in the hours of the window (~240 min/month with the day window); the template of `teamwain-start` has none
+# (a `--ci` installation cannot write workflows; a private repository would pay for runs nobody needs), `workflow_dispatch` = run it by hand. So the watcher speaks at the latest ~2 hours after the promise + 20 minutes.
+# `routines-api` projects: the Dispatcher watches the start (start-watch); this file does nothing there. Permissions: `issues: write` + `pull-requests: read` + `contents: read`, no secret.
+
+on:
+  # STALL-CRON-BEGIN (T53: dropped from the template of teamwain-start; `teamwain sync` puts it back from `ai.window` + `project.timezone`)
+  schedule:
+    - cron: '__STALL_CRON__'
+  # STALL-CRON-END
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: teamwain-ai-stall
+  cancel-in-progress: false
+
+jobs:
+  stall:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-ai-stall.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__

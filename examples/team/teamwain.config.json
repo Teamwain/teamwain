@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "project": { "repo": "acme/demo", "defaultBranch": "main", "timezone": "Europe/Prague" },
+  "trust": { "actors": ["anna-acme", "petr-acme", "acme-admin"] },
+  "names": { "owner": "Acme tým" },
+  "runners": { "control": "ubuntu-24.04", "gate": "ubuntu-24.04", "deploy": "ubuntu-24.04" },
+  "adapters": { "deploy": "none", "approve": "none", "notify": "webhook" },
+  "adapterOptions": {
+    "notify-webhook": {
+      "targets": [
+        { "urlEnv": "NOTIFY_WEBHOOK_URL", "format": "slack", "minLevel": "info", "mention": "none" },
+        { "urlEnv": "NOTIFY_WEBHOOK_URL_ALERTS", "format": "slack", "minLevel": "error", "mention": "here" }
+      ]
+    }
+  }
+}

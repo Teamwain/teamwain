@@ -1,0 +1,12 @@
+[Unit]
+Description=Factory - bot command channel every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:20
+Persistent=false
+AccuracySec=5s
+RandomizedDelaySec=0
+Unit=@UNIT_PREFIX@-dispatch-bot.service
+
+[Install]
+WantedBy=timers.target
