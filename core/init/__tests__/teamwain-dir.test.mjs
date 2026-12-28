@@ -120,15 +120,31 @@ describe('session-start.sh fetches the pin', () => {
     const s = setting(fault); s.start(); stale(s, 'exit 0\n'); s.start(); assert.equal(s.there(), '// acme v1.3.0');
   }, [['git fetch -q origin "+refs/heads/main', 'git rev-parse -q --verify "$TEAMWAIN_BASE^{commit}" > /dev/null || git fetch -q origin "+refs/heads/main']]));
 
-  test('T216: the hook in that old copy is old too, so the hourly task brings the scripts itself, by the very command of its prompt, before anything is run from them', () => {
+  /** The very command of the prompt of the hourly task, for the branch `main`. */
+  const commandOf = (lang) => {
+    const text = readFileSync(join(TEAMWAIN_ROOT, 'templates', lang, 'routines', 'hodinova.md'), 'utf8'), line = text.split('\n').find((l) => l.startsWith('1. `git fetch origin {{defaultBranch}}`.'));
+    assert.ok(text.indexOf(line) < text.indexOf('{{teamwainDir}}'), `${lang}: before anything is run from the scripts`); assert.match(line, /`teamwain ready`.*`git fetch`/);
+    return /`(S=[^`]*esac)`/.exec(line)[1].replaceAll('{{defaultBranch}}', 'main');
+  };
+  const hourly = (s, command, { remote = 'true', from = dirname(s.nowhere) } = {}) => { const { CLAUDE_CODE_REMOTE, ...env } = process.env; return spawnSync('bash', ['-c', `git fetch -q origin main; ${command}`], { cwd: s.project, encoding: 'utf8', env: { ...env, ...(remote && { CLAUDE_CODE_REMOTE: remote }), TEAMWAIN_GIT_BASE: from } }); };
+  const OLD_HOOK = '#!/bin/bash\n# the hook of 0.7.2: whatever lies there is good enough\n';
+
+  test('T216: the hook in that old copy is old too, so the hourly task brings the scripts itself, by the very command of its prompt', () => {
     for (const lang of ['cs', 'en', 'de']) {
-      const text = readFileSync(join(TEAMWAIN_ROOT, 'templates', lang, 'routines', 'hodinova.md'), 'utf8'), line = text.split('\n').find((l) => l.startsWith('1. `git fetch origin {{defaultBranch}}`.')), command = /`([^`]*session-start\.sh\))`/.exec(line)[1].replaceAll('{{defaultBranch}}', 'main');
-      assert.ok(text.indexOf(line) < text.indexOf('{{teamwainDir}}'), lang); assert.match(line, /`WARNING`/);
-      const s = setting(); s.start(); stale(s, '#!/bin/bash\n# the hook of 0.7.2: whatever lies there is good enough\n'); assert.equal(spawnSync('bash', [join(s.project, '.claude/hooks/session-start.sh')], { cwd: s.project }).status, 0); assert.equal(s.there(), '// acme v1.2.3');
-      const r = spawnSync('bash', ['-c', `git fetch -q origin main; ${command}; echo "code $?"`], { cwd: s.project, encoding: 'utf8', env: { ...process.env, TEAMWAIN_GIT_BASE: dirname(s.nowhere) } });
-      assert.equal(s.there(), '// acme v1.3.0', `${lang}: ${r.stderr}`); assert.match(r.stdout, /teamwain v1\.3\.0 from acme\/teamwain is in/); assert.match(r.stdout, /code 0/);
+      const s = setting(); s.start(); stale(s, OLD_HOOK); assert.equal(spawnSync('bash', [join(s.project, '.claude/hooks/session-start.sh')], { cwd: s.project }).status, 0); assert.equal(s.there(), '// acme v1.2.3');
+      const r = hourly(s, commandOf(lang)); assert.equal(s.there(), '// acme v1.3.0', `${lang}: ${r.stderr}`); assert.match(r.stdout, /^teamwain ready: v1\.3\.0$/m); assert.equal(r.status, 0);
     }
-    const hook = read(setting().project, '.claude/hooks/session-start.sh'); assert.ok(hook.indexOf('if [ "${TEAMWAIN_ONLY:-}" = "1" ]; then exit 0; fi') > hook.indexOf('WARNING: teamwain') && hook.indexOf('TEAMWAIN_ONLY:-') < hook.indexOf('echo "Installing dependencies'), 'the scripts only: the project is not installed and built again');
+    const hook = read(setting().project, '.claude/hooks/session-start.sh'); assert.ok(hook.lastIndexOf('TEAMWAIN_ONLY:-') < hook.indexOf('echo "Installing dependencies'), 'the scripts only: the project is not installed and built again');
+  });
+
+  test('T216: "ready" is said only when the scripts are the right ones, and a clone of a person outside the cloud is never touched', () => {
+    const command = commandOf('cs'), s = setting(); s.start(); stale(s, OLD_HOOK);
+    writeFileSync(join(s.target, 'bin', 'teamwain.mjs'), '// my unsaved work\n'); const own = hourly(s, command, { remote: '' }); assert.equal(s.there(), '// my unsaved work'); assert.match(own.stdout, /^teamwain ready: not a cloud session/);
+    const none = hourly(s, command, { from: s.nowhere }); assert.doesNotMatch(none.stdout, /ready/); assert.match(none.stderr, /WARNING/); assert.notEqual(none.status, 0);
+    assert.match(hourly(s, command).stdout, /ready: v1\.3\.0/); assert.match(hourly(s, command, { from: s.nowhere }).stdout, /ready: v1\.3\.0/, 'no connection, but the same version is there');
+    git(s.project, 'rm', '-q', '.claude/hooks/session-start.sh'); git(s.project, 'commit', '-q', '-m', 'x'); git(s.project, 'push', '-q', '-f', 'origin', 'HEAD:refs/heads/main'); assert.doesNotMatch(hourly(s, command).stdout, /ready/, 'no start script in the default branch');
+    const changed = setting(); changed.start(); stale(changed, OLD_HOOK); writeFileSync(join(changed.project, '.claude/hooks/session-start.sh'), 'touch installed-again\n'); git(changed.project, 'commit', '-qam', 'own'); git(changed.project, 'push', '-q', '-f', 'origin', 'HEAD:refs/heads/main');
+    assert.match(hourly(changed, command).stdout, /^teamwain ready: own start script$/m); assert.ok(!readdirSync(changed.project).includes('installed-again'), 'a start script somebody has changed is not run once more');
   });
 
   test('T177: the folder cannot be replaced: the session goes on and is told, also when nothing can be written beside it', () => {

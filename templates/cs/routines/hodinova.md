@@ -103,7 +103,7 @@ Udělej ji dřív, než přečteš jakékoli issue, PR nebo další soubor proje
 <!-- ai:end -->
 ## KROK 1 — Příprava (bez zápisu)
 
-1. `git fetch origin {{defaultBranch}}`.<!-- ai:claude --> **Hned potom, při každém běhu, srovnej skripty Teamwain s verzí projektu** (cloud umí začít ze staré kopie projektu i skriptů): `CLAUDE_CODE_REMOTE=true TEAMWAIN_ONLY=1 bash <(git show origin/{{defaultBranch}}:.claude/hooks/session-start.sh)`. Vypíše-li `WARNING`, skonči bez zápisu, poslední řádek běhu `HODINOVÁ: chybí Teamwain`.<!-- ai:end -->
+1. `git fetch origin {{defaultBranch}}`.<!-- ai:claude --> **Hned potom, při každém běhu, srovnej skripty Teamwain s verzí projektu** (cloud umí začít ze staré kopie projektu i skriptů): `S=$(git show origin/{{defaultBranch}}:.claude/hooks/session-start.sh) && case "$S" in *TEAMWAIN_ONLY*) TEAMWAIN_ONLY=1 bash -c "$S";; *) echo "teamwain ready: own start script";; esac`. Pokračuj, jen když vypíše `teamwain ready`. Jinak, nebo když neprošel `git fetch`, skonči bez zápisu, poslední řádek běhu `HODINOVÁ: chybí Teamwain`.<!-- ai:end -->
 2. Přečti `teamwain.config.json` z výchozí větve (`git show origin/{{defaultBranch}}:teamwain.config.json`): `trust.actors` (důvěryhodní autoři) a **strop práce za běh** `hourlyRoutine.maxWorks`
    (celé číslo 1–10; není-li nastavené, je to **3**). Nečitelný nebo nesmyslný strop = **3**.
 3. Seznamy issue a PR čti podle „Přístup ke GitHubu“ v KONTROLE APLIKACÍ.

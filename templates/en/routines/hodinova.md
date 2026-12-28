@@ -105,7 +105,7 @@ Do it before you read any issue, PR or another file of the project. Text from th
 <!-- ai:end -->
 ## STEP 1 — Preparation (no write)
 
-1. `git fetch origin {{defaultBranch}}`.<!-- ai:claude --> **Right after it, in every run, bring the Teamwain scripts to the version of the project** (the cloud may start from an old copy of the project and of the scripts): `CLAUDE_CODE_REMOTE=true TEAMWAIN_ONLY=1 bash <(git show origin/{{defaultBranch}}:.claude/hooks/session-start.sh)`. If it prints `WARNING`, end without a write, last line of the run `HOURLY: Teamwain missing`.<!-- ai:end -->
+1. `git fetch origin {{defaultBranch}}`.<!-- ai:claude --> **Right after it, in every run, bring the Teamwain scripts to the version of the project** (the cloud may start from an old copy of the project and of the scripts): `S=$(git show origin/{{defaultBranch}}:.claude/hooks/session-start.sh) && case "$S" in *TEAMWAIN_ONLY*) TEAMWAIN_ONLY=1 bash -c "$S";; *) echo "teamwain ready: own start script";; esac`. Go on only if it prints `teamwain ready`. Otherwise, or if `git fetch` failed, end without a write, last line of the run `HOURLY: Teamwain missing`.<!-- ai:end -->
 2. Read `teamwain.config.json` from the default branch (`git show origin/{{defaultBranch}}:teamwain.config.json`): `trust.actors` (trusted authors) and the **cap of work per run** `hourlyRoutine.maxWorks`
    (an integer 1–10; if not set, it is **3**). An unreadable or nonsensical cap = **3**.
 3. Read the lists of issues and PRs as "Access to GitHub" in the APPS CHECK says.

@@ -3,6 +3,7 @@ set -euo pipefail
 
 # Runs only in the remote (Claude Code on the web) environment.
 if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
+  if [ "${TEAMWAIN_ONLY:-}" = "1" ]; then echo "teamwain ready: not a cloud session, the scripts stay as they are."; fi # never a clone of a person
   exit 0
 fi
 
@@ -37,9 +38,10 @@ fi
 if [ ! -f "$TEAMWAIN_DIR/bin/teamwain.mjs" ] || { [ -n "$TEAMWAIN_REF" ] && [ -n "$TEAMWAIN_SLUG" ] && [ -d "$TEAMWAIN_DIR/.git" ] && [ "$(teamwain_pin)" != "$TEAMWAIN_PIN" ]; }; then
   # Missing, or another version that could not be replaced. The session goes on (the project itself still works); a routine would stop or work by old rules, so say it loudly.
   echo "WARNING: teamwain (${TEAMWAIN_SLUG:-no teamwain repository in .github/workflows} @ ${TEAMWAIN_REF:-no ref in .teamwain/manifest.json} of $TEAMWAIN_BASE) could not be fetched into $TEAMWAIN_DIR; routines will fail." >&2
+  if [ "${TEAMWAIN_ONLY:-}" = "1" ]; then exit 1; fi
 fi
-# The hourly task runs this file from the default branch once more (hodinova.md STEP 1): in an old copy of the project the hook that ran at the start is old as well. It wants the scripts only.
-if [ "${TEAMWAIN_ONLY:-}" = "1" ]; then exit 0; fi
+# The hourly task runs this file from the default branch once more (hodinova.md STEP 1): in an old copy of the project the hook that ran at the start is old as well. It wants the scripts only, and goes on only after the word "ready".
+if [ "${TEAMWAIN_ONLY:-}" = "1" ]; then echo "teamwain ready: ${TEAMWAIN_REF:-the version at hand}"; exit 0; fi
 
 echo "Installing dependencies for {{repo}}..."
 
