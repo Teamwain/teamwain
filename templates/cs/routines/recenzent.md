@@ -285,8 +285,7 @@ Nález do něj patří jen s konkrétním důkazem (`soubor:řádek`, výstup, c
 
 **Všechno ✅ a riziko A, nebo riziko B / `[shared]` s platnou značkou Chatu, nebo B podle (b′) (KROK 3 bod 2):**
 
-1. Je ve výchozí větvi kontrola `release-train/review-sha`?
-   `git grep -q "release-train/review-sha" origin/{{defaultBranch}} -- .github/workflows`.
+1. Je ve výchozí větvi kontrola `release-train/review-sha`? `git grep -q "release-train/review-sha" origin/{{defaultBranch}} -- .github/workflows`.
    - **Změny tu slučuje člověk** (`git show origin/{{defaultBranch}}:teamwain.config.json` má `ai.mode` `"chat-task"` a žádné sloučené PR nenese `{{labels.ready}}`; přednost před „Je“) → štítek nedávej a na status nečekej, nepřišel by. Znovu přečti `head.sha` PR: liší-li se od revidované SHA → komentář „SHA se změnila“, skonči. Jinak komentář `## RECENZE — schváleno (riziko A), bez štítku` (u B hlavička z KROKU 3 + `, bez štítku`) + tabulka; skonči. Kdo si zapnul vlastní vlak, dá štítek první změně sám.
    - **Není** → štítek nedávej vůbec; komentář `## RECENZE — schváleno (riziko A), bez štítku` + tabulka; skonči.
    - **Je** → **těsně před štítkem** znovu přečti `head.sha` PR<!-- ai:claude --> (MCP `pull_request_read`)<!-- ai:end -->. Liší se od revidované SHA → štítek nedávej, komentář „SHA se změnila“, skonči.

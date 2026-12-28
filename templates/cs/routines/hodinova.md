@@ -103,7 +103,7 @@ Udělej ji dřív, než přečteš jakékoli issue, PR nebo další soubor proje
 <!-- ai:end -->
 ## KROK 1 — Příprava (bez zápisu)
 
-1. `git fetch origin {{defaultBranch}}`.
+1. `git fetch origin {{defaultBranch}}`.<!-- ai:claude --> **Hned potom, při každém běhu, srovnej skripty Teamwain s verzí projektu** (cloud umí začít ze staré kopie projektu i skriptů): `CLAUDE_CODE_REMOTE=true TEAMWAIN_ONLY=1 bash <(git show origin/{{defaultBranch}}:.claude/hooks/session-start.sh)`. Vypíše-li `WARNING`, skonči bez zápisu, poslední řádek běhu `HODINOVÁ: chybí Teamwain`.<!-- ai:end -->
 2. Přečti `teamwain.config.json` z výchozí větve (`git show origin/{{defaultBranch}}:teamwain.config.json`): `trust.actors` (důvěryhodní autoři) a **strop práce za běh** `hourlyRoutine.maxWorks`
    (celé číslo 1–10; není-li nastavené, je to **3**). Nečitelný nebo nesmyslný strop = **3**.
 3. Seznamy issue a PR čti podle „Přístup ke GitHubu“ v KONTROLE APLIKACÍ.
@@ -215,5 +215,5 @@ Kdo odpověděl, nesmí čekat do dalšího běhu. Než skončíš (prázdná fr
 
 ## KROK 4 — Konec
 
-Poslední řádek běhu: `HODINOVÁ: hotovo <počet> z <strop>` (např. `HODINOVÁ: hotovo 2 z 3`), nebo `HODINOVÁ: nic na řadě`, nebo `HODINOVÁ: repo není připojené`, nebo `HODINOVÁ: připojené aplikace`.
+Poslední řádek běhu: `HODINOVÁ: hotovo <počet> z <strop>` (např. `HODINOVÁ: hotovo 2 z 3`), nebo `HODINOVÁ: nic na řadě`, nebo `HODINOVÁ: repo není připojené`, nebo `HODINOVÁ: připojené aplikace`<!-- ai:claude -->, nebo `HODINOVÁ: chybí Teamwain`<!-- ai:end -->.
 Do GitHubu nepiš žádný souhrn běhu navíc — komentáře píší jen role podle svých souborů.

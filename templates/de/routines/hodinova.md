@@ -105,7 +105,7 @@ Mach sie, bevor du irgendein Issue, einen PR oder eine weitere Datei des Projekt
 <!-- ai:end -->
 ## SCHRITT 1 — Vorbereitung (ohne Schreibzugriff)
 
-1. `git fetch origin {{defaultBranch}}`.
+1. `git fetch origin {{defaultBranch}}`.<!-- ai:claude --> **Gleich danach, bei jedem Lauf, die Teamwain-Skripte auf die Version des Projekts bringen** (die Cloud kann mit einer alten Kopie des Projekts und der Skripte beginnen): `CLAUDE_CODE_REMOTE=true TEAMWAIN_ONLY=1 bash <(git show origin/{{defaultBranch}}:.claude/hooks/session-start.sh)`. Steht in der Ausgabe `WARNING`, beende ohne Schreibzugriff, letzte Zeile des Laufs `STÜNDLICH: Teamwain fehlt`.<!-- ai:end -->
 2. Lies `teamwain.config.json` vom Standard-Branch (`git show origin/{{defaultBranch}}:teamwain.config.json`): `trust.actors` (vertrauenswürdige Autoren) und die **Obergrenze der Arbeit pro Lauf** `hourlyRoutine.maxWorks`
    (ganze Zahl 1–10; ist sie nicht gesetzt, gilt **3**). Eine unlesbare oder unsinnige Obergrenze = **3**.
 3. Lies die Listen von Issues und PRs nach „Zugriff auf GitHub“ in der PRÜFUNG DER APPS.
@@ -217,5 +217,5 @@ Wer geantwortet hat, darf nicht auf den nächsten Lauf warten. Bevor du beendest
 
 ## SCHRITT 4 — Ende
 
-Letzte Zeile des Laufs: `STÜNDLICH: erledigt <Anzahl> von <Obergrenze>` (z. B. `STÜNDLICH: erledigt 2 von 3`), oder `STÜNDLICH: nichts zu tun`, oder `STÜNDLICH: Repo nicht verbunden`, oder `STÜNDLICH: verbundene Apps`.
+Letzte Zeile des Laufs: `STÜNDLICH: erledigt <Anzahl> von <Obergrenze>` (z. B. `STÜNDLICH: erledigt 2 von 3`), oder `STÜNDLICH: nichts zu tun`, oder `STÜNDLICH: Repo nicht verbunden`, oder `STÜNDLICH: verbundene Apps`<!-- ai:claude -->, oder `STÜNDLICH: Teamwain fehlt`<!-- ai:end -->.
 Schreibe keine zusätzliche Zusammenfassung des Laufs auf GitHub — nur die Rollen schreiben Kommentare, jede nach ihrer Datei.
