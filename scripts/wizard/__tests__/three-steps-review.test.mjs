@@ -32,7 +32,7 @@ async function tab(b, { session = null, cut, hash = '', visible = true, demo = f
   const root = Object.assign(node(), { addEventListener: (type, fn) => { on[type] = fn; } });
   const ask = (v) => { if (v instanceof Error) throw v; return v; };
   const api = {
-    demo, hasSession: () => true, loginUrl: () => '/api/login', startUrl: () => '/start', resume() {}, byHand: () => false, me: async () => { ask(b.server.me); return { login: b.server.login }; },
+    demo, hasSession: () => true, closing: () => false, loginUrl: () => '/api/login', startUrl: () => '/start', resume() {}, byHand: () => false, me: async () => { ask(b.server.me); return { login: b.server.login }; },
     lookup: async (name) => { b.looked.push(name); return ask(typeof b.server.look === 'function' ? b.server.look(name) : b.server.look); }, progress: async () => ask(b.server.progress), createProject: async (name) => { b.starts += 1; return b.server.start(name); },
   };
   const doc = { getElementById: (id) => (id === 'app' ? root : node()), querySelectorAll: () => [], addEventListener: (type, fn) => { on[type] = fn; }, documentElement: {}, activeElement: null, visibilityState: visible ? 'visible' : 'hidden' };

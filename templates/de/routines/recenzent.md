@@ -258,7 +258,7 @@ Einen großen Diff (> 40 Dateien) **nicht überspringen**: alle Code-Dateien und
 4. **Pflichtabschnitte des PR:** die PR-Beschreibung hat die Abschnitte `{{prSections}}` (eine leere Liste = Punkt überspringen). Ein PR ohne den Abschnitt `## Verdrahtung` geht zurück.
 5. **Tests:** kein gelöschter oder abgeschwächter Test (`skip`, `only`, `--passWithNoTests`, gesenkte Schwellwerte, gelockerte Assertions).
 6. **Secrets:** kein neues `process.env`, Secret, PAT oder Key.
-7. **Stil:** englischer Code und Kommentare; keine Datei über 350 Zeilen (`wc -l` auf den geänderten Dateien). Ein neues Dokument ohne Leser und Verweis, ein Pfad aus `slop.forbiddenPaths` oder Überschreiten von `budgets.docLinesTotal` = ⚠️ Anmerkung (keine Blockade).
+7. **Stil** (englischer Code und Kommentare; keine Datei über 350 Zeilen, `wc -l` auf den geänderten Dateien) = ⚠️ Anmerkung: er **schickt eine Änderung nie allein zurück**, eine Runde Behebung kostet den Menschen Zeit und Verbrauch, und in der App sähe er keinen Unterschied. Geht die Änderung wegen etwas anderem zurück, nimm ihn in die Liste auf. Ein neues Dokument ohne Leser und Verweis, ein Pfad aus `slop.forbiddenPaths` oder Überschreiten von `budgets.docLinesTotal` = ⚠️ Anmerkung (keine Blockade).
 8. **Gate:** der Check Run Docs Verify auf dem PR-Head ist grün<!-- ai:claude --> (MCP `pull_request_read` → Check Runs)<!-- ai:end -->. Das volle Gate `brana/check-full` läuft auf einem Draft-PR nicht (Captain, Fixer);
    sein Fehlen ist KEIN ❌. **Abgeleiteter Head** (SCHRITT 1a, H ≠ X): X hat Docs Verify grün und H hat **überhaupt keinen** Docs-Verify-Check-Run
    (ein Commit mit dem Token des Captains startet den Workflow nicht) → ✅ „abgeleiteter Head“ (eine Zeile mit X und der Anzahl der Schritte), nicht auf den Check warten.
@@ -300,7 +300,7 @@ Ein Fund gehört nur mit konkretem Beleg (`file:line`, Ausgabe, fehlender Pflich
    nur auf den Status prüfen** (Ausnahme von SCHRITT 1 Punkt 2): der Status mit derselben SHA → wieder das Label (Punkte 1–3 unverändert).
    Ein weiterer Push auf einen Draft-PR startet das Review erneut (auch nachdem das Label entfernt wurde).
 
-**Behebbares ❌** (Pflichtabschnitte des PR, fehlender Nachweis, Test, Stil, rotes Gate; bei Risiko B **nicht der Scope**, das ist ❌ Scope unten): keinen Menschen rufen, den Fixer rufen:
+**Behebbares ❌** (Pflichtabschnitte des PR, fehlender Nachweis, Test, rotes Gate; bei Risiko B **nicht der Scope**, das ist ❌ Scope unten): keinen Menschen rufen, den Fixer rufen:
 
 1. Der PR hat `{{labels.opravar2}}` (Limit von 2 Versuchen ausgeschöpft) → Label `{{labels.needsHuman}}` und Kommentar `{{tokens.review.needsChat}}` mit der Liste der ❌; beenden.
 2. Sonst Kommentar `{{tokens.review.fix}}` (+ `<!-- recenzent:<head.sha> -->`): eine nummerierte Liste der ❌, zu jedem, was genau wo zu beheben ist (`file:line`).

@@ -605,6 +605,7 @@
   "building.plan.send": "Wyślij",
   "building.plan.look": "Zobacz plan",
   "building.plan.tap": "Plan nie pojawi się tu sam. Gdy dostaniesz wiadomość z GitHuba, kliknij „Zobacz plan”.",
+  "building.plan.soon": "Plan pojawi się tu sam, gdy tylko będzie gotowy. Możesz też zamknąć okno, dostaniesz wiadomość z GitHuba.",
   "building.plan.loading": "Wczytujemy plan…",
   "building.plan.visit": "Plan Twojej aplikacji",
   "building.plan.visit.text": "Zaloguj się przez GitHub, a zobaczysz go tu w całości. Odpowiesz jednym dotknięciem.",

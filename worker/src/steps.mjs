@@ -15,7 +15,7 @@ const FAILS = Object.freeze({ make: 'project', projects: 'project', handover: 'i
 /** The wizard looks the project up first, which reaches `project`; whoever then cannot start it waits for the installation. */
 const WAITS_FOR = Object.freeze({ project: 'install' });
 /** Not a trouble of the person: a sign-in that ended, too many requests, a project that has already started. */
-const NO_TROUBLE = Object.freeze(['unauthorized', 'rate-limited', 'already-started', 'session-kind', 'make-busy', 'make-changed']);
+const NO_TROUBLE = Object.freeze(['unauthorized', 'rate-limited', 'already-started', 'session-kind', 'session-closing', 'make-busy', 'make-changed']);
 const PROJECT_TTL_S = 90 * 24 * 3600; // as long as the other operational records (site/content/en/privacy.md)
 export const projectKey = (id) => `steps:project:${id}`;
 

@@ -605,6 +605,7 @@
   "building.plan.send": "Lähetä",
   "building.plan.look": "Katso suunnitelma",
   "building.plan.tap": "Suunnitelma ei ilmesty tähän itsestään. Kun saat viestin GitHubista, paina ”Katso suunnitelma”.",
+  "building.plan.soon": "Suunnitelma ilmestyy tähän itsestään heti, kun se on valmis. Voit myös sulkea ikkunan, saat viestin GitHubista.",
   "building.plan.loading": "Ladataan suunnitelmaa…",
   "building.plan.visit": "Sovelluksesi suunnitelma",
   "building.plan.visit.text": "Kirjaudu GitHubilla, niin näet sen tässä kokonaan. Vastaat yhdellä napautuksella.",

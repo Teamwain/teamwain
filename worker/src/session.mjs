@@ -15,13 +15,21 @@ const OTHER_ACCOUNT = 'other';
 export const STATE_TTL_SEC = 600;
 /** A user token of a GitHub App expires after 8 hours; the session never outlives it (no refresh token is kept). */
 export const SESSION_MAX_SEC = 8 * 3600;
+/** T157 (#1357): how long the sign-in may still serve the last page of the wizard once Claude is connected (`leaveOpen`): the plan comes a few minutes later. */
+export const CLOSING_MAX_SEC = 3600;
+/** The only routes such a session may use, and only for its one project (app.mjs): a new route is closed until somebody adds it here. */
+export const CLOSING_ROUTES = Object.freeze(['progress', 'handover', 'handover-end', 'logout']);
 /** Life of the one-time code of the redirect (60 s is also the shortest TTL Cloudflare KV accepts). */
 export const CODE_TTL_SEC = 60;
 /** How long the "this code was taken" marker lives: longer than the code and than the time KV needs to spread a delete (about 60 s). */
 export const TAKEN_TTL_SEC = 600;
 const CODE_RE = /^[A-Za-z0-9_-]{40,64}$/;
 const ID_RE = /^[1-9][0-9]{0,15}$/;
-const kvKey = (sid) => `sess:${sid}`;
+export const kvKey = (sid) => `sess:${sid}`;
+/** Which sessions end by themselves and when (seconds): what session-cron.mjs goes through. No token and no name is in it. */
+export const CLOSING_PREFIX = 'closing:';
+/** The KV life of a record written again: to `till`, the end of the original sign-in, never longer. null = under a minute is left, which KV cannot keep (the token is over by then as well). */
+export const keepUntil = (till, nowSec) => (till - nowSec >= 60 ? { expirationTtl: till - nowSec } : null);
 const codeKey = async (code) => `once:${await sha256(code)}`;
 /** T86b4: which session took over from this one (`narrowSession`), so that ending the first ends the second too. */
 const movedKey = (sid) => `moved:${sid}`;
@@ -111,18 +119,40 @@ export async function callback({ request, env, keys, kv, fetch, now, log }) {
 /**
  * Ends a session for good (T24c, #567): revokes the GitHub user token at GitHub (best effort, a failure is logged by its code only) and deletes the KV record.
  * Idempotent: an unknown or already ended session is fine. `reason` is a fixed word for the log.
+ * T157 (#1357): a session that only waits for the plan (`only`) ends like this every day, so its token is not lost when GitHub refuses: the record stays, over at once (`exp: 0`, `loadSession` refuses it),
+ * and the next regular run (session-cron.mjs) revokes the token. It is revoked BEFORE the record changes, so each key is written once (KV takes one write a second); a request cut off meanwhile is finished by that run too.
  */
-export async function endSession({ env, keys, kv, fetch, log }, sid, reason) {
+export async function endSession({ env, keys, kv, fetch, now, log }, sid, reason) {
   const record = await kv.get(kvKey(sid));
   const s = record ? await decryptJson(keys, record, kvKey(sid)) : null;
-  await kv.delete(kvKey(sid));
+  if (!s?.only) await kv.delete(kvKey(sid));
+  let refused = false;
   if (typeof s?.token === 'string') {
-    try { await revokeUserToken(fetch, { clientId: env.GH_APP_CLIENT_ID, clientSecret: env.GH_APP_CLIENT_SECRET, token: s.token }); } catch (err) { log('token-revoke-failed', { code: err instanceof GitHubError ? err.code : 'internal', status: err?.status }); }
+    try { await revokeUserToken(fetch, { clientId: env.GH_APP_CLIENT_ID, clientSecret: env.GH_APP_CLIENT_SECRET, token: s.token }); } catch (err) { refused = true; log('token-revoke-failed', { code: err instanceof GitHubError ? err.code : 'internal', status: err?.status }); }
+  }
+  if (s?.only) {
+    const keep = refused ? keepUntil(s.till, Math.floor(now() / 1000)) : null;
+    if (keep) { await kv.put(kvKey(sid), await encryptJson(keys, { ...s, exp: 0 }, kvKey(sid)), keep); await kv.put(CLOSING_PREFIX + sid, '0', keep); } else { await kv.delete(kvKey(sid)); await kv.delete(CLOSING_PREFIX + sid); }
   }
   log('session-ended', { code: reason });
   const moved = await kv.get(movedKey(sid));
   const next = moved ? (await decryptJson(keys, moved, movedKey(sid)))?.sid : null;
-  if (typeof next === 'string') { await kv.delete(movedKey(sid)); await endSession({ env, keys, kv, fetch, log }, next, reason); }
+  if (typeof next === 'string') { await kv.delete(movedKey(sid)); await endSession({ env, keys, kv, fetch, now, log }, next, reason); }
+}
+
+/**
+ * T157 (#1357): the installation with Claude is done and the page still waits for the plan. The session goes on for at most CLOSING_MAX_SEC (never past its own end), bound to `project` = { owner, name, id }.
+ * -> the seconds left; asked again it never gets longer. The record stays in KV until the end it had BEFORE, because the Cron Trigger needs the token to revoke it at GitHub with no page open
+ * (session-cron.mjs); `loadSession` refuses it from its new end on. KV may serve the old record elsewhere for about a minute: to the same person, who had these rights a moment ago.
+ */
+export async function leaveOpen({ keys, kv, now, session, log }, project) {
+  const nowSec = Math.floor(now() / 1000);
+  if (session.only) return session.exp - nowSec;
+  const exp = Math.min(session.exp, nowSec + CLOSING_MAX_SEC), keep = { expirationTtl: Math.max(60, session.exp - nowSec) };
+  await kv.put(CLOSING_PREFIX + session.sid, String(exp), keep); // first: a session without it would not be ended by itself
+  await kv.put(kvKey(session.sid), await encryptJson(keys, { login: session.login, uid: session.uid, token: session.token, exp, till: session.exp, only: project }, kvKey(session.sid)), keep);
+  log('session-closing', { status: 200 });
+  return exp - nowSec;
 }
 
 /** The person renamed their account after the sign-in: the project is still theirs (the number of an account never changes), only the name we keep is old, so everything would end with `repo-moved`. The same when somebody else has taken the old name meanwhile: the project under it is theirs, and the name of our sign-in is over. A new sign-in knows the new name (T101h). */
@@ -150,7 +180,7 @@ export async function openSession({ body, env, keys, kv, fetch, now, log }) {
   const ck = await codeKey(code);
   const tk = takenKey(ck);
   const refuse = () => { log('code-refused', { status: 401 }); return json(401, { error: 'unauthorized' }); };
-  const replay = async (sid) => { log('code-replayed', { status: 401 }); if (typeof sid === 'string') await endSession({ env, keys, kv, fetch, log }, sid, 'replay'); return json(401, { error: 'unauthorized' }); };
+  const replay = async (sid) => { log('code-replayed', { status: 401 }); if (typeof sid === 'string') await endSession({ env, keys, kv, fetch, now, log }, sid, 'replay'); return json(401, { error: 'unauthorized' }); };
   const record = await kv.get(ck);
   if (!record) {
     const taken = await kv.get(tk);
@@ -194,7 +224,7 @@ export async function narrowSession(ctx, { token, project }) {
   return { token: await sign(keys, sid), expiresIn: left };
 }
 
-/** `{ sid, login, uid, token, exp }` (and `desk` = a session of the overview: `{}` before a project is chosen, then `{ owner, name, id }`) of a valid Bearer session, or null (no header, bad signature, unknown / expired / unreadable record). */
+/** `{ sid, login, uid, token, exp }` (and `desk` = a session of the overview: `{}` before a project is chosen, then `{ owner, name, id }`; `only` = the one project of a session that is about to end, `leaveOpen`) of a valid Bearer session, or null (no header, bad signature, unknown / expired / unreadable record). */
 export async function loadSession({ request, keys, kv, now }) {
   const sid = await unsign(keys, bearerOf(request));
   if (!sid) return null;
@@ -202,5 +232,5 @@ export async function loadSession({ request, keys, kv, now }) {
   if (!record) return null;
   const s = await decryptJson(keys, record, kvKey(sid));
   if (!s || typeof s.token !== 'string' || typeof s.login !== 'string' || !(s.exp > Math.floor(now() / 1000))) return null;
-  return { sid, login: s.login, uid: s.uid, token: s.token, exp: s.exp, ...(s.desk ? { desk: s.desk } : {}) };
+  return { sid, login: s.login, uid: s.uid, token: s.token, exp: s.exp, ...(s.desk ? { desk: s.desk } : {}), ...(s.only ? { only: s.only } : {}) };
 }

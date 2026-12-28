@@ -197,7 +197,7 @@ The queue is computed again on every pass. A work you already finished in this r
    and go back to the default branch (`git checkout --detach origin/{{defaultBranch}}`); its "the run is over" applies only to that PR, not to this queue. The rules of the role take precedence over this file; a role that ends without a write counts as a work only if it wrote something.
 2. After finishing a work, **walk the queue again (STEP 2)** and take the next work, **as long as there is one and the number of finished works is below the cap** from STEP 1.
    Reason: the run happens only once an hour, so one work per run would mean an hour of waiting between steps (idea → task → PR → review).
-3. The cap is **at most as many works per run** as `hourlyRoutine.maxWorks` says (default 3). When the cap is reached, go to STEP 3b; the rest of the queue is taken over by the next hourly run.
+3. The cap is **at most as many works per run** as `hourlyRoutine.maxWorks` says (default 3). **The review of a change this run has built or fixed does not count:** take it even when the cap is reached, or the person would wait an hour for one check (there is no endless round, `opravar-2` limits the fixes). Then go to STEP 3b; the rest of the queue is taken over by the next hourly run.
 4. If a role fails (an error, an unclear situation, a STOP of the role), **do not start the same work again**; go to the next item of the queue, otherwise end.
 <!-- ai:claude -->
 5. **A question of the Task Giver:** if the Task Giver role asks a question (label `teamwain:ceka-na-info`, a comment with the mark `<!-- teamwain-idea v1 ask -->`), add **as the last two lines of that comment**

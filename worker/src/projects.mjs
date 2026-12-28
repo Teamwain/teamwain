@@ -4,7 +4,7 @@
 //        installed (only while HANDOVER is on, T73f #844) = the installation has succeeded: the wizard offers "add a file" to a person who came back; `progress` cannot tell, it ends the sign-in of a finished project
 //        aiConnected (with `installed`) = the AI is known to be connected; the wizard promises a start only then
 //   POST /api/projects {repo, answers} -> {url}                                           (does NOT create a repository: opens the installation issue, once: `openOnce`)
-//   GET  /api/projects/:repo/progress -> {steps:[{id,state}], pulpitUrl, [watch]}   (watch = true: we check that the app answers, only while SOLO_WATCH is on, T135; the Claude path, answers.aiMode = chat-task, has the step `ai` instead of `secret`)
+//   GET  /api/projects/:repo/progress -> {steps:[{id,state}], pulpitUrl, [watch], [expiresIn]}   (watch = true: we check that the app answers, only while SOLO_WATCH is on, T135; the Claude path, answers.aiMode = chat-task, has the step `ai` instead of `secret`; expiresIn = everything is done and the sign-in serves this one project for so many seconds more, T157)
 //   POST /api/projects/:repo/handover {[privateOnly]} -> {token}   DELETE the same {token} -> 204       (T73h, #843: the person's own access narrowed to the issues of that ONE project; the browser sends the idea itself, its text never comes here)
 // Least privilege: the app is installed on that ONE repository; every app call uses an installation token limited to that repository and to the permissions of the step.
 // No starting code of a task in the person's Claude account goes through this server (T78a): the person who wants the API path stores it on GitHub themselves.
@@ -14,7 +14,7 @@ import { AI_CONNECTED_MARK, chatTaskOfBody, checkAnswers, DISPATCH_SECRET, ISSUE
 import { empty, json } from './http.mjs';
 import { makeState } from './make.mjs';
 import { companyOf, CI_ASSOCIATIONS, heldBy, orgOn, orgProblem, pastHold, peopleOf, rememberedFor } from './org.mjs';
-import { endSession, renamed } from './session.mjs';
+import { endSession, leaveOpen, renamed } from './session.mjs';
 import { offerWatch } from './solo-watch.mjs';
 
 export { CI_ASSOCIATIONS };
@@ -53,6 +53,7 @@ export async function administered(ctx) {
   if (!r) return { denied: json(404, { error: 'repo' }) };
   const problem = orgProblem(ctx.target, r, ctx.session.uid);
   if (problem) return { denied: await renamed(ctx, r) ?? json(409, { error: problem }) };
+  if (ctx.session.only && r.id !== ctx.session.only.id) return { denied: json(401, { error: 'session-closing' }) }; // T157: another project under the same name
   return r.permissions?.admin === true ? { repo: r } : { denied: json(403, { error: 'not-admin' }) };
 }
 
@@ -261,10 +262,12 @@ export async function progress(ctx) {
     chatTask ? { id: 'ai', state: connected ? 'done' : 'pending' } : { id: 'secret', state: secret ? 'done' : 'pending' },
   ];
   // T24c (#567): the person's GitHub token has done its job once every step is done: revoke it at GitHub and drop the session (the wizard stops polling then; a reload signs in again)
+  // T157 (#1357): on the Claude path the page still waits for the plan and reads it with the lent access, so there the session goes on, narrowed and for an hour at most
   const done = steps.every((x) => x.state === 'done');
-  if (done) await endSession(ctx, ctx.session.sid, 'complete');
+  const expiresIn = done && chatTask && handoverOn(ctx.env) ? await leaveOpen(ctx, { owner, name, id: g.repo.id }) : 0;
+  if (done && !expiresIn) await endSession(ctx, ctx.session.sid, 'complete');
   const watch = done && await offerWatch(ctx, { repo: g.repo, body: start?.body, readToken: st.token, mintWrite: async (limited) => (await stepToken({ ...ctx, fetch: limited }, 'watch')).token }); // T135: after the sign-out, which must not wait for it; false without a single call while SOLO_WATCH is off
-  return json(200, { steps, pulpitUrl: pulpitUrl(owner, name), ...(watch ? { watch } : {}) });
+  return json(200, { steps, pulpitUrl: pulpitUrl(owner, name), ...(watch ? { watch } : {}), ...(expiresIn ? { expiresIn } : {}) });
 }
 
 /** T73h (#843): what the lent access may do. GitHub adds `metadata: read` to every token by itself. */

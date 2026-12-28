@@ -189,12 +189,12 @@ async function tickRepo(ctx, jwt, inst, repo, mode, owner, name, state) {
   return { reason, dispatched: true };
 }
 
-/** One Cron run. Never throws. Returns `{ mode, checked, dispatched, skipped, nextCursor }`. */
-export async function runTickCron({ fetch, kv, env, now, sink }) {
+/** One Cron run; `spent` = calls that the job before it in the same invocation took (session-cron.mjs). Never throws. Returns `{ mode, checked, dispatched, skipped, nextCursor }`. */
+export async function runTickCron({ fetch, kv, env, now, sink, spent = 0 }) {
   const mode = modeOf(env);
   const summary = { mode, checked: 0, dispatched: 0, skipped: 0, nextCursor: showCursor(START) };
   if (!env?.GH_APP_ID || !env?.GH_APP_PRIVATE_KEY || String(env.GH_APP_ID).startsWith('SET_')) { sink.log('tick-cron: GH_APP_ID / GH_APP_PRIVATE_KEY missing, nothing to do'); return summary; }
-  let used = 0;
+  let used = spent;
   const counted = (...a) => { if (++used > SUBREQUEST_BUDGET) throw new Error('subrequest-budget'); return fetch(...a); }; // hard stop below Cloudflare's 50
   const left = () => SUBREQUEST_BUDGET - used;
   const ctx = { fetch: counted, kv, now, sink, left };
@@ -207,7 +207,7 @@ export async function runTickCron({ fetch, kv, env, now, sink }) {
     const full = known.size >= KNOWN_MAX; // somebody may not fit: no priority and no shares, every project is walked by the cursor alone
     const seen = new Set(full ? [] : known.keys()); // the known parts serve these; discovery passes them without a call
     const done = new Set();
-    const knownCtx = { ...ctx, left: () => Math.min(left(), KNOWN_BUDGET - used) }; // the known part runs first, so `used` is its own spending
+    const knownCtx = { ...ctx, left: () => Math.min(left(), KNOWN_BUDGET + spent - used) }; // the known part runs first, so the rest of `used` is its own spending
     let repoBudget = MAX_REPOS_PER_RUN;
 
     const visit = async (runCtx, inst, repo) => { // false = deferred, nothing counted

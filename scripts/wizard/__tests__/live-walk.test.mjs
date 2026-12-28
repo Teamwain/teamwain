@@ -141,7 +141,7 @@ describe('6, 7 and 8: the last page tells the truth about the plan', () => {
   const honest = (render) => { for (const l of LANGS) { assert.ok(asked({ sessionOver: true }, render, l), l); assert.ok(cat[l]['building.plan.tap'].includes(cat[l]['building.plan.look']), `${l}: it names the button`); } assert.ok(asked({ login: null }, render)); assert.ok(!asked({}, render), 'who is signed in: the page looks by itself'); };
   test('7: the installation has ended the sign-in: the page says that the plan needs a press, and the button is above the steps', () => honest(R));
   test('7: mutations: nothing is said, it is said to everybody, the button is under the steps', () => {
-    for (const [from, to] of [["? 'building.plan.tap' : ''", "? '' : ''"], ['(!state.login || state.sessionOver) ?', 'true ?']]) assert.throws(() => honest(using(mutant('plan', from, to))), assert.AssertionError, from);
+    for (const [from, to] of [["? 'building.plan.tap' : (!s.at", "? '' : (!s.at"], ['(!state.login || state.sessionOver) ?', 'true ?']]) assert.throws(() => honest(using(mutant('plan', from, to))), assert.AssertionError, from);
     assert.throws(() => honest(renderWith({ finish: mutant('finish', "PL.card(state, o) + '<ol class=\"progress plan\">' + plan + '</ol>')", "'<ol class=\"progress plan\">' + plan + '</ol>' + PL.card(state, o))") })), assert.AssertionError);
   });
   const loading = (render) => { for (const l of LANGS) for (const o of [{}, { visit: true }]) { const out = html(last({ busy: true }, o), l, render); assert.ok(out.includes(R.esc(cat[l]['building.plan.loading'])) && /data-action="plan-look" disabled/.test(out), l); } };

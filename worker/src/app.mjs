@@ -15,7 +15,7 @@ import { regOn, registrationToken } from './runner-reg.mjs';
 import { approve, change, choose, deskOn, giveBack, overview, sendIdea } from './desk.mjs';
 import { makeProject } from './make.mjs';
 import { createProject, endHandover, handover, handoverOn, lookup, progress } from './projects.mjs';
-import { callback, install, loadSession, login, logout, openSession } from './session.mjs';
+import { callback, CLOSING_ROUTES, install, loadSession, login, logout, openSession } from './session.mjs';
 import { measure } from './steps.mjs';
 import { buildInfo } from './version.mjs';
 
@@ -118,6 +118,9 @@ export function createApp(deps) {
       const session = await loadSession(ctx);
       if (!session) return withCors(json(401, { error: 'unauthorized' }), cors);
       if (!(await deps.limits.general(`s:${session.sid}`))) { log('rate-limited', { status: 429 }); return withCors(json(429, { error: 'rate-limited' }), cors); }
+      // T157 (#1357): the installation is over and the session only waits for the plan of its one project; whoever wants more signs in again, as after any other end of the sign-in
+      const closed = () => { log('session-closing', { status: 401 }); return withCors(json(401, { error: 'session-closing' }), cors); };
+      if (session.only && !CLOSING_ROUTES.includes(route.id)) return closed();
       let invited = true; // T92n: with INVITES off nothing is asked
       if (invitesOn(env)) {
         try { invited = await isInvited(env, session); } catch { log('invites-unavailable', { status: 503 }); return withCors(json(503, { error: 'invites-unavailable' }), cors); }
@@ -149,6 +152,7 @@ export function createApp(deps) {
       if (route.id === 'projects') return withCors(await createProject({ ...ctx, session, body }), cors);
       const target = repoOfPath(route.repo, session.login, { company: orgOn(env) || route.id === 'handover-end' }); // what was lent can be given back also after ORG_PROJECTS was switched off
       if (!target) return withCors(json(400, { error: 'repo' }), cors);
+      if (session.only && `${target.owner}/${target.name}`.toLowerCase() !== `${session.only.owner}/${session.only.name}`.toLowerCase()) return closed();
       seen.target = target;
       if (route.id === 'handover') return withCors(await handover({ ...ctx, session, target, body }), cors);
       if (route.id === 'handover-end') return withCors(await endHandover({ ...ctx, session, body }), cors);

@@ -32,8 +32,11 @@ export function rig() {
     const path = url.pathname, ref = decodeURIComponent(path.split('/')[3] ?? '').split('/'), name = ref.at(-1), firm = ref.length > 1 ? ref[0] : ''; // T101c: `firm/name` = a project of a company
     if (path === '/api/login') { back.logins += 1; if (back.refuse) return to(`/#signin=${back.refuse}`); back.signedIn = true; return to('/#code=one-time'); }
     if (path === '/api/install') { if (back.cancel) return to('/'); back.account = true; if (back.made) back.installed = true; back.signedIn = true; return to('/#code=one-time'); }
+    if (path === '/api/session') back.closing = false;
     if (path === '/api/session') return say(200, { token: 'signed-session' });
     if (!back.signedIn) return say(401, { error: 'unauthorized' });
+    if (back.closing && path === '/api/logout') { back.outs += 1; back.signedIn = false; return res.writeHead(204).end(); }
+    if (back.closing && !/\/(?:progress|handover)$/.test(path)) { back.refusals.push(path); return say(401, { error: 'session-closing' }); } // T157: as worker/src/app.mjs does
     if (path === '/api/me') return back.meFails ? say(502, { error: 'github' }) : say(200, { login: back.login });
     if (path === '/api/make') { // T125: the name is free or gets a number; asked twice about the same click it is the same project, as worker/src/make.mjs
       const asked = JSON.parse(body).repo, repo = asked.split('/').at(-1), free = [repo, ...[2, 3, 4].map((n) => `${repo}-${n}`)].find((n) => !back.hidden.includes(n)); back.makes.push(asked);
@@ -53,7 +56,9 @@ export function rig() {
       if (back.gone) return say(404, { error: 'repo' });
       if (firm && back.refused) return say(...back.refused);
       const steps = [['repo', 'done'], ['issue', back.issue ? 'done' : 'pending'], ['install', back.issue ? back.install : 'pending'], ['ai', back.ai]].map(([id, state]) => ({ id, state }));
-      if (steps.every((s) => s.state === 'done')) back.signedIn = false; // as worker/src/projects.mjs does
+      const done = steps.every((s) => s.state === 'done'); // as worker/src/projects.mjs does; `hour` (T157) = the sign-in still waits for the plan
+      if (done && back.hour) { back.closing = true; return say(200, { steps, pulpitUrl: 'https://jana.github.io/x/teamwain/', expiresIn: 3600 }); }
+      if (done) back.signedIn = false;
       return say(200, { steps, pulpitUrl: 'https://jana.github.io/x/teamwain/' });
     }
     back.lookups.push(ref.join('/'));
@@ -84,7 +89,7 @@ export function rig() {
   after(async () => { await browser?.close(); server?.close(); if (dir) rmSync(dir, { recursive: true, force: true }); });
 
   async function open(o = {}, path = '', context = {}) {
-    back = { login: 'jana', logins: 0, gone: false, meFails: false, startMs: 0, signedIn: false, taken: [], hidden: [], made: false, installed: false, account: false, refuseMake: null, makeMs: 0, makes: [], install: 'running', ai: 'pending', starts: 0, said: [], issues: 0, issue: false, isPrivate: true, lent: 0, given: 0, asked: 0, bodies: [], github: [], ideas: [], posts: 0, hours: false, companies: false, firm: 'pekarna-novak', owner: '', lookups: [], slow: null, steps: null, puts: [], putFails: 0, ...o };
+    back = { login: 'jana', logins: 0, gone: false, meFails: false, startMs: 0, signedIn: false, taken: [], hidden: [], made: false, installed: false, account: false, refuseMake: null, makeMs: 0, makes: [], install: 'running', ai: 'pending', starts: 0, said: [], issues: 0, issue: false, isPrivate: true, lent: 0, given: 0, asked: 0, bodies: [], github: [], ideas: [], posts: 0, hours: false, companies: false, firm: 'pekarna-novak', owner: '', lookups: [], slow: null, steps: null, puts: [], putFails: 0, hour: false, closing: false, outs: 0, refusals: [], ...o };
     const ctx = await browser.newContext({ locale: 'cs-CZ', timezoneId: 'Europe/Prague', reducedMotion: 'reduce', viewport: { width: 1280, height: 900 }, ...context });
     ctx.setDefaultTimeout(8000);
     const left = [], errors = [];

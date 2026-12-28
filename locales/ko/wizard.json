@@ -605,6 +605,7 @@
   "building.plan.send": "보내기",
   "building.plan.look": "계획 보기",
   "building.plan.tap": "계획은 여기에 저절로 나타나지 않습니다. GitHub에서 알림이 오면 “계획 보기”를 누르세요.",
+  "building.plan.soon": "계획이 준비되면 여기에 저절로 나타납니다. 창을 닫아도 됩니다. GitHub에서 알림이 옵니다.",
   "building.plan.loading": "계획을 불러오는 중입니다…",
   "building.plan.visit": "앱 계획",
   "building.plan.visit.text": "GitHub으로 로그인하시면 여기서 전체를 보실 수 있습니다. 한 번 눌러 답하시면 됩니다.",

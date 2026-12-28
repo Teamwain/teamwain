@@ -256,7 +256,7 @@ Velký diff (> 40 souborů) **nepřeskakuj**: všechny kódové soubory a vzorek
 4. **Povinné sekce PR:** popis PR má sekce `{{prSections}}` (prázdný seznam = bod vynech). PR bez sekce `## Zapojení` vrať.
 5. **Testy:** žádný smazaný ani oslabený test (`skip`, `only`, `--passWithNoTests`, snížené prahy, uvolněné aserce).
 6. **Tajemství:** žádné nové `process.env`, secret, PAT ani klíč.
-7. **Styl:** anglický kód a komentáře; žádný soubor nad 350 řádků (`wc -l` na změněných souborech). Nový dokument bez čtenáře a odkazu, cesta z `slop.forbiddenPaths` nebo překročení `budgets.docLinesTotal` = ⚠️ připomínka (ne blokace).
+7. **Styl** (anglický kód a komentáře; žádný soubor nad 350 řádků, `wc -l` na změněných souborech) = ⚠️ připomínka: **sám změnu nikdy nevrací**, kolo oprav stojí člověka čas i spotřebu a na appce by nic nepoznal. Vrací-li se změna kvůli něčemu jinému, přidej ho do seznamu. Nový dokument bez čtenáře a odkazu, cesta z `slop.forbiddenPaths` nebo překročení `budgets.docLinesTotal` = ⚠️ připomínka (ne blokace).
 8. **Brána:** check run Docs Verify na hlavě PR je zelený<!-- ai:claude --> (MCP `pull_request_read` → check runs)<!-- ai:end -->. Plná brána `brana/check-full` na draft PR neběží (kapitán, Opravář);
    její absence ❌ NENÍ. **Odvozená hlava** (KROK 1a, H ≠ X): X má Docs Verify zelený a H check run Docs Verify
    **nemá vůbec** (commit tokenem kapitána workflow nespustí) → ✅ „odvozená hlava“ (řádek s X a počtem kroků), na check se nečeká.
@@ -298,7 +298,7 @@ Nález do něj patří jen s konkrétním důkazem (`soubor:řádek`, výstup, c
    zkontroluj jen na status** (výjimka KROKU 1 bod 2): status se stejnou SHA → štítek znovu (body 1–3 beze změny).
    Další push na draft PR spustí recenzi znovu (i po sundání štítku).
 
-**Opravitelné ❌** (povinné sekce PR, chybějící důkaz, test, styl, červená brána; u rizika B **rozsah ne**, ten je ❌ Rozsah níže): nevolej člověka, volej Opraváře:
+**Opravitelné ❌** (povinné sekce PR, chybějící důkaz, test, červená brána; u rizika B **rozsah ne**, ten je ❌ Rozsah níže): nevolej člověka, volej Opraváře:
 
 1. PR má `{{labels.opravar2}}` (limit 2 pokusů vyčerpán) → štítek `{{labels.needsHuman}}` a komentář `## RECENZE — potřebuje Chat` se seznamem ❌; konec.
 2. Jinak komentář `## RECENZE — oprav` (+ `<!-- recenzent:<head.sha> -->`): číslovaný seznam ❌, u každého co přesně opravit a kde (`soubor:řádek`).

@@ -258,7 +258,7 @@ Do **not skip** a large diff (> 40 files): all code files and a sample of data/i
 4. **Mandatory PR sections:** the PR description has the sections `{{prSections}}` (an empty list = skip the point). A PR without the section `## Wiring` goes back.
 5. **Tests:** no deleted or weakened test (`skip`, `only`, `--passWithNoTests`, lowered thresholds, loosened assertions).
 6. **Secrets:** no new `process.env`, secret, PAT or key.
-7. **Style:** English code and comments; no file over 350 lines (`wc -l` on the changed files). A new document without a reader and a link, a path from `slop.forbiddenPaths` or exceeding `budgets.docLinesTotal` = ⚠️ remark (not a block).
+7. **Style** (English code and comments; no file over 350 lines, `wc -l` on the changed files) = ⚠️ remark: it **never returns a change by itself**, a round of fixes costs the person time and usage and they would see no difference in the app. When the change goes back for something else, add it to the list. A new document without a reader and a link, a path from `slop.forbiddenPaths` or exceeding `budgets.docLinesTotal` = ⚠️ remark (not a block).
 8. **Gate:** the check run Docs Verify on the PR head is green<!-- ai:claude --> (MCP `pull_request_read` → check runs)<!-- ai:end -->. The full gate `brana/check-full` does not run on a draft PR (captain, Fixer);
    its absence is NOT ❌. **Derived head** (STEP 1a, H ≠ X): X has Docs Verify green and H has **no** Docs Verify check run
    **at all** (a commit by the captain's token does not start the workflow) → ✅ "derived head" (a line with X and the number of steps), do not wait for the check.
@@ -300,7 +300,7 @@ A finding goes into it only with concrete proof (`file:line`, output, a missing 
    the same head only for the status** (exception of STEP 1 point 2): the status with the same SHA → the label again (points 1–3 unchanged).
    Another push to a draft PR starts the review again (also after the label was removed).
 
-**Fixable ❌** (mandatory PR sections, missing evidence, test, style, red gate; for risk B **not the scope**, that is ❌ Scope below): do not call a human, call the Fixer:
+**Fixable ❌** (mandatory PR sections, missing evidence, test, red gate; for risk B **not the scope**, that is ❌ Scope below): do not call a human, call the Fixer:
 
 1. The PR has `{{labels.opravar2}}` (limit of 2 attempts exhausted) → label `{{labels.needsHuman}}` and comment `{{tokens.review.needsChat}}` with the list of ❌; end.
 2. Otherwise comment `{{tokens.review.fix}}` (+ `<!-- recenzent:<head.sha> -->`): a numbered list of ❌, for each what exactly to fix and where (`file:line`).

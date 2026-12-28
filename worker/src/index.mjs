@@ -4,6 +4,7 @@ import { createApp, isStopped } from './app.mjs';
 import { FLEET_CRON, runFleetCron } from './fleet.mjs';
 import { makeLog } from './log.mjs';
 import { countInstalls, ownerView } from './owner-view.mjs';
+import { endClosing } from './session-cron.mjs';
 import { runSoloCron, SOLO_CRON } from './solo-watch.mjs';
 import { runStepsCron } from './steps-cron.mjs';
 import { runTickCron } from './tick-cron.mjs';
@@ -38,6 +39,6 @@ export default {
     const job = { fetch: (...a) => fetch(...a), kv: env.SESSIONS, env, now: Date.now(), sink: console };
     if (controller?.cron === FLEET_CRON) { ctx.waitUntil(runFleetCron(job)); return; } // T35l (#1170): its own invocation, so its own 50 calls
     if (controller?.cron === SOLO_CRON) { ctx.waitUntil(runSoloCron(job)); return; } // T135 (#1291): the same reason
-    ctx.waitUntil(runTickCron(job).then(() => runStepsCron(job)).then(() => countInstalls(job))); // T92q (#1048), T98g (#1090): together they fit in the calls of one invocation
+    ctx.waitUntil(endClosing(job).then((spent) => runTickCron({ ...job, spent })).then(() => runStepsCron(job)).then(() => countInstalls(job))); // T157 (#1357) first, T92q (#1048), T98g (#1090): together they fit in the calls of one invocation
   },
 };

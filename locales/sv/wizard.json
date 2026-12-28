@@ -605,6 +605,7 @@
   "building.plan.send": "Skicka",
   "building.plan.look": "Titta på planen",
   "building.plan.tap": "Planen visas inte här av sig själv. Tryck på ”Titta på planen” när du får meddelandet från GitHub.",
+  "building.plan.soon": "Planen visas här av sig själv så snart den är klar. Du kan också stänga fönstret, så får du ett meddelande från GitHub.",
   "building.plan.loading": "Hämtar planen…",
   "building.plan.visit": "Planen för din app",
   "building.plan.visit.text": "Logga in med GitHub så ser du hela planen här. Du svarar med ett tryck.",

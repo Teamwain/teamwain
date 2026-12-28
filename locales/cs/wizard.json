@@ -605,6 +605,7 @@
   "building.plan.send": "Poslat",
   "building.plan.look": "Podívat se na plán",
   "building.plan.tap": "Plán se tu sám neukáže. Až vám přijde zpráva z GitHubu, klepněte na „Podívat se na plán“.",
+  "building.plan.soon": "Plán se tu ukáže sám, jakmile bude hotový. Okno můžete i zavřít, přijde vám zpráva z GitHubu.",
   "building.plan.loading": "Načítáme plán…",
   "building.plan.visit": "Plán vaší appky",
   "building.plan.visit.text": "Přihlaste se přes GitHub a uvidíte ho tu celý. Odpovíte jedním klepnutím.",

@@ -195,7 +195,7 @@ Fronta se při každém průchodu počítá znovu. Práce z tohoto běhu, kterou
    a vrať se na výchozí větev (`git checkout --detach origin/{{defaultBranch}}`); jeho „běh je skončený“ platí jen pro ten PR, ne pro tuto frontu. Pravidla role mají přednost před tímto souborem; role, která skončí bez zápisu, se počítá jako práce jen tehdy, když něco zapsala.
 2. Po dokončení práce **znovu projdi frontu (KROK 2)** a vezmi další práci, **dokud něco je a počet dokončených prací je menší než strop** z KROKU 1.
    Důvod: běh je jen jednou za hodinu, jedna práce na běh by znamenala hodinu čekání mezi kroky (nápad → zadání → PR → recenze).
-3. Strop je **nejvýš tolik prací za běh**, kolik říká `hourlyRoutine.maxWorks` (výchozí 3). Po dosažení stropu přejdi na KROK 3b; zbytek fronty převezme další hodinový běh.
+3. Strop je **nejvýš tolik prací za běh**, kolik říká `hourlyRoutine.maxWorks` (výchozí 3). **Recenze změny, kterou postavil nebo opravil tento běh, se do stropu nepočítá:** vezmi ji i po jeho dosažení, jinak by člověk čekal hodinu na jednu kontrolu (nekonečné kolo nevznikne, opravy hlídá `opravar-2`). Pak přejdi na KROK 3b; zbytek fronty převezme další hodinový běh.
 4. Selže-li role (chyba, nejasná situace, STOP role), **nezačínej stejnou práci znovu**; jdi na další položku fronty, jinak skonči.
 <!-- ai:claude -->
 5. **Otázka zadavatele:** položí-li role Zadavatel otázku (štítek `teamwain:ceka-na-info`, komentář se značkou `<!-- teamwain-idea v1 ask -->`), přidej **jako poslední dva řádky tohoto komentáře**

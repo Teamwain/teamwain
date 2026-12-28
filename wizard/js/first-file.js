@@ -197,7 +197,7 @@
     /** After an answer about the progress. */
     function after(steps) { return steps.some(function (s) { return s.id === 'install' && s.state === 'done'; }) ? deliver() : Promise.resolve(false); }
 
-    return { after: after, without: without, ready: ready, attach: attach, around: around, leave: leave, tell: tell, moved: moved, replaced: replaced, stops: stops, remove: remove, signedIn: signedIn, deliver: deliver, first: first, busy: function () { return !!running; }, stuck: function () { return pending(state) && (!!f.now || !!state.aiExpired) && !running; }, picking: function () { return f.picked || f.reading; } };
+    return { after: after, without: without, ready: ready, attach: attach, around: around, leave: leave, tell: tell, moved: moved, replaced: replaced, stops: stops, remove: remove, signedIn: signedIn, deliver: deliver, first: first, busy: function () { return !!running; }, idle: function () { return !running && !pending(state); }, stuck: function () { return pending(state) && (!!f.now || !!state.aiExpired) && !running; }, picking: function () { return f.picked || f.reading; } };
   }
 
   return { KEY: KEY, drop: drop, sameSentences: sameSentences, loadTopics: loadTopics, read: read, pending: pending, step: step, warning: warning, send: send, create: create };

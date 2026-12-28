@@ -9,8 +9,9 @@ import { accepts } from '#core/protocol/tokens.mjs';
 import { touchesCollide } from '#core/risk/risk.mjs';
 import worker from '../../../worker/src/index.mjs';
 import { NOW, HOUR, at, body, task, names, json, fleet, waiting } from './worker-fleet-harness.mjs';
-import { FLEET_CRON, fleetMode, parseGroup, PICK_UP_MS, runFleetCron, STUCK_MS } from '../../../worker/src/fleet.mjs';
+import { FLEET_CRON, fleetMode, GROUP_PREFIX, parseGroup, PICK_UP_MS, runFleetCron, STUCK_MS } from '../../../worker/src/fleet.mjs';
 import { collide, headerOf, LABELS, stateOf, swapped } from '../../../worker/src/fleet-task.mjs';
+import { CLOSING_PREFIX } from '../../../worker/src/session.mjs';
 import { fakeKv, makeEnv } from './worker-harness.mjs';
 
 describe('the switch', () => {
@@ -37,10 +38,10 @@ describe('the switch', () => {
 
   test('its own Cron Trigger runs only the queue, the other one never does; the emergency stop stops it', async () => {
     for (const [cron, stop, runs] of [[FLEET_CRON, undefined, true], ['*/15 * * * *', undefined, false], [FLEET_CRON, 'on', false]]) {
-      const reads = [], real = globalThis.fetch, kv = { ...fakeKv(), list: async () => { reads.push('list'); return { keys: [] }; } }, work = [], log = console.log;
+      const reads = [], real = globalThis.fetch, kv = { ...fakeKv(), list: async ({ prefix }) => { reads.push(prefix); return { keys: [] }; } }, work = [], log = console.log;
       console.log = () => {}; globalThis.fetch = async () => json(404, {});
       try { await worker.scheduled({ cron }, { ...makeEnv({ FLEET_MODE: 'live', EMERGENCY_STOP: stop }), SESSIONS: kv }, { waitUntil: (p) => work.push(p) }); await Promise.all(work); } finally { console.log = log; globalThis.fetch = real; }
-      assert.equal(reads.length, runs ? 1 : 0, `${cron} ${stop}`);
+      assert.deepEqual(reads.filter((prefix) => prefix !== CLOSING_PREFIX), runs ? [GROUP_PREFIX] : [], `${cron} ${stop}`); // the other one reads which sign-ins are to end (T157)
     }
   });
 });

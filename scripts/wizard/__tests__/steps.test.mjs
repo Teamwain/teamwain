@@ -217,7 +217,7 @@ describe('looking and pressing', () => {
   });
   test('the page is seen again after a long while: it looks at once, not when it was just asked', async () => {
     const check = async (from) => { const g = glue([DONE(STEPS('running')), DONE(STEPS('review'))], { everyMs: 60, from }); await g.p.look(); g.p.stop(); g.doc.on.visibilitychange?.(); await sleep(5); assert.equal(g.seen.asked, 1); await sleep(70); g.doc.on.visibilitychange?.(); await sleep(5); assert.deepEqual([g.seen.asked, g.state.plan.steps.at], [2, 'review']); };
-    await check(PL); await noticed(check, 'plan', ' && Date.now() - last >= (o.everyMs || EVERY_MS)) look();', ') look();'); await noticed(check, 'plan', "addEventListener('visibilitychange', wake)", "addEventListener('x', wake)");
+    await check(PL); await noticed(check, 'plan', ' && Date.now() - last >= (o.wakeMs || Math.min(o.everyMs || EVERY_MS, WAKE_MS))) look();', ') look();'); await noticed(check, 'plan', "addEventListener('visibilitychange', wake)", "addEventListener('x', wake)");
   });
   test('a failure keeps the steps and can be tried again; an ended sign-in leads to it; a strange answer is "we cannot tell"', async () => {
     const err = (status, code = '') => Object.assign(new Error(code), { status, code }), go = async (e) => { const g = glue([DONE(STEPS('waiting'))], { release: async () => { throw e; } }); await g.p.look(); await g.p.release(); return g; };

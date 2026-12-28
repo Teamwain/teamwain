@@ -311,3 +311,13 @@ describe('implementator.md: REPORT section for the owner (cs / en / de)', () => 
     });
   }
 });
+
+test('T177: a change goes back never for its style alone, and its review does not wait for the next hour (cs / en / de)', () => {
+  const cases = { cs: ['sám změnu nikdy nevrací', /\*\*Opravitelné ❌\*\* \(([^;]*);/, /styl/i, 'Recenze změny, kterou postavil nebo opravil tento běh, se do stropu nepočítá'],
+    en: ['never returns a change by itself', /\*\*Fixable ❌\*\* \(([^;]*);/, /style/i, 'The review of a change this run has built or fixed does not count'],
+    de: ['schickt eine Änderung nie allein zurück', /\*\*Behebbares ❌\*\* \(([^;]*);/, /stil/i, 'Das Review einer Änderung, die dieser Lauf gebaut oder behoben hat, zählt nicht mit'] };
+  for (const [lang, [never, list, style, free]] of Object.entries(cases)) {
+    const text = (f) => readFileSync(join(TEMPLATES, lang, 'routines', f), 'utf8'), fixable = list.exec(text('recenzent.md'))?.[1];
+    assert.ok(text('recenzent.md').includes(never), lang); assert.ok(fixable, lang); assert.doesNotMatch(fixable, style, lang); assert.ok(text('hodinova.md').includes(`**${free}:**`), lang);
+  }
+});

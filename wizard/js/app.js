@@ -102,7 +102,7 @@
   }
   /** Every question about the progress goes through here: the answer about a finished project ends the sign-in, so an approved text of a file goes first. `held` = it is still here, the page says why. */
   function askProgress(name) { return (first ? first.first() : Promise.resolve(true)).then(function (on) { return on ? api.progress(M.refOf(state, name)) : { held: true, steps: [] }; }); }
-  function took(r) { state.progress = r; if (r && r.steps.length && !api.demo && r.steps.every(function (s) { return s.state === 'done'; })) state.sessionOver = true; } // T24c: this answer ended the sign-in on the server
+  function took(r) { state.progress = r; if (r && r.steps.length && !api.demo && !(r.expiresIn > 0) && r.steps.every(function (s) { return s.state === 'done'; })) state.sessionOver = true; } // T24c: this answer ended the sign-in on the server; T157: with `expiresIn` it waits for the plan
   function pollProgress() { // never a silent wait: MISS_LIMIT questions in a row without an answer (an error or nothing at all) are said on the page, and the asking goes on
     if (first && first.busy()) { misses = 0; return; } // the approved text is on its way
     misses += 1; if (misses > MISS_LIMIT && state.checkHelp !== 'check') { state.checkHelp = 'check'; paint(); }
@@ -123,7 +123,7 @@
   /** The approved text once more, or on without it. A finished project is not asked about any more. */
   function sendAgain() { if (D.isFinished(state)) first.deliver(); else if (M.isStarted(state)) startPolling(pollProgress); else startInstall(); }
 
-  function toProject() { go(M.canEnter(state, 'project') ? 'project' : 'build'); } function leaveVisit() { D.endVisit(window); window.location.reload(); } function startOver(all) { stopPolling(); plan.stop(); if (all) window.WizardFirstFile.drop(window, api.demo); D.leave(window, api.demo, all); window.location.reload(); } // T102d: from a visit to something of their own: what the person had begun in this browser comes back
+  function toProject() { go(M.canEnter(state, 'project') ? 'project' : 'build'); } function leaveVisit() { D.endVisit(window); window.location.reload(); } function startOver(all) { stopPolling(); plan.stop(); unbound(function () { if (all) window.WizardFirstFile.drop(window, api.demo); D.leave(window, api.demo, all); window.location.reload(); }); } /* T157: a sign-in that only waits for the plan of one project is no use to another one: it ends first */ function unbound(then) { if (api.closing()) api.signOut().then(function () { D.signedIn(state, null); then(); }); else then(); } // T102d: from a visit to something of their own: what the person had begun in this browser comes back
   /** Deleted, renamed, or our app was taken out: back to the project step, which says so and leads on. The idea and the name stay. */
   function gone() { D.unstart(state); toProject(); state.problem = 'add.gone'; paint(); }
 
@@ -189,8 +189,8 @@
 
   /** T83a: the way out of `err.otherAi`: back to the project with a new name; what the person wrote about the idea stays. T100b: also out of a failed installation and of one nobody can find out about. */
   function newProject() {
-    D.unstart(state); plan.stop(); Object.assign(state.project, { name: '', suggested: '' }); state.returning = false;
-    toProject();
+    plan.stop();
+    unbound(function () { D.unstart(state); Object.assign(state.project, { name: '', suggested: '' }); state.returning = false; toProject(); });
   }
 
   /** A pasted advisor block in the text field: read by the parser; a late answer for a text that changed meanwhile is dropped. */
@@ -285,7 +285,7 @@
     saveDraft();
     if (repaint && (name === 'repoName' || name === 'company' || ev.type === 'change') || first && !ev.isComposing && first.moved()) paint(); // moved: another idea, the approved text of a file does not hold for it
   }
-  plan = PL.create({ state: state, api: function () { return PD && PD.createDesk({ api: function () { return api; }, repo: function () { return M.ownerOf(state) + '/' + state.project.name; }, login: function () { return state.login; } }); }, ref: function () { return M.refOf(state, state.project.name); }, paint: paint, signedIn: function () { return state.handover && !!state.login && !state.sessionOver; }, signedOut: function () { state.sessionOver = true; }, login: function () { saveDraft(); window.location.assign(cfg.loginUrl); }, visible: function () { return document.visibilityState !== 'hidden'; }, learn: function () { var name = state.project.name; return api.lookup(M.refOf(state, name)).then(function (l) { if (state.visit && state.project.name === name && l.exists) { state.project.lookup = l; paint(); } return l.exists === true; }, function () { return false; }); } }); plan.attach(root);
+  plan = PL.create({ state: state, api: function () { return PD && PD.createDesk({ api: function () { return api; }, repo: function () { return M.ownerOf(state) + '/' + state.project.name; }, login: function () { return state.login; } }); }, ref: function () { return M.refOf(state, state.project.name); }, paint: paint, signedIn: function () { return state.handover && !!state.login && !state.sessionOver; }, signedOut: function () { state.sessionOver = true; state.hourOver = api.closing(); }, over: function () { if (!api.closing() || state.sessionOver || (first && !first.idle()) || state.office.open) return; state.sessionOver = true; api.signOut(); paint(); }, login: function () { saveDraft(); window.location.assign(cfg.loginUrl); }, visible: function () { return document.visibilityState !== 'hidden'; }, learn: function () { var name = state.project.name; return api.lookup(M.refOf(state, name)).then(function (l) { if (state.visit && state.project.name === name && l.exists) { state.project.lookup = l; paint(); } return l.exists === true; }, function () { return false; }); } }); plan.attach(root);
   office = OF.create({ state: state, desk: OF.createDesk({ api: function () { return api; }, repo: function () { return M.ownerOf(state) + '/' + state.project.name; }, login: function () { return state.login; }, words: function () { return OF.WORDS[L.projectLang(state.lang)]; }, alone: function (work) { return D.alone(window, navigator, work, 'office'); } }), store: function (v) { return D.store(window, 'sessionStorage', 'teamwain.wizard.office', v); }, ref: function () { return M.refOf(state, state.project.name); }, paint: paint, signedIn: function () { return state.handover && !!state.login && !state.sessionOver; }, signedOut: function () { state.sessionOver = true; }, login: function () { saveDraft(); window.location.assign(cfg.loginUrl); }, visible: function () { return document.visibilityState !== 'hidden'; }, ideaSent: function () { plan.look(); }, copy: function (text) { return navigator.clipboard.writeText(text); } }); office.attach(root); root.addEventListener('input', function (ev) { if (ev.target.type !== 'radio') onField(ev); }); // T102b
   root.addEventListener('change', onField);
   window.addEventListener('focus', checkPages); document.addEventListener('visibilitychange', checkPages);

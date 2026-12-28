@@ -317,7 +317,7 @@
       project: { name: '', suggested: '', checking: false, made: '', born: '', ask: 0, askBy: '', making: false, byHand: false, started: '', startedAi: '', startedBy: '', startedUid: 0, unstarted: '', startSent: '', startSentAt: 0, startWindow: '', finished: '', lookup: null, waiting: false, failures: 0, reason: '', expired: false, refused: '' }, claudeOpened: '',
       build: { name: '', kind: RECOMMENDED_KIND, description: '', firstWin: '', audience: '', devices: 'both', data: '' }, advisorResult: null, advisorError: null, advisorOk: false,
       ai: { choice: 'claude', window: 'always' }, tz: 'UTC',
-      handover: false, hours: false, hasFile: false, fileSent: '', returning: false, sessionOver: false, addView: '', ideaFor: '',
+      handover: false, hours: false, hasFile: false, fileSent: '', returning: false, sessionOver: false, hourOver: false, addView: '', ideaFor: '',
       known: false, unseen: 0, errors: {}, progress: null, gate: '', gateLogin: '', itOpen: false, helpOpen: false, refineOpen: false, fileLook: false, offline: false, accountOpen: false,
     };
   }

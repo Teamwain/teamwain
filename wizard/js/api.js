@@ -12,7 +12,7 @@
 //   POST /api/copilot/authorize {repo} -> {url}               (T71f: one-use link of the Copilot relay; 404 = relay off; the page opens `url` in a tab)
 //   POST /api/runner/registration-token {repo} -> {token, expiresAt}   (T69b2b: short-lived (about 1 h) registration token of a self-hosted runner; 404 = off, 409 = App lacks the permission, 403 = not an admin; the page never stores it)
 //   GET  /api/copilot/status?repo=owner/name -> {authorized}   (T71g: does the relay hold a record for the repository; 404 = relay off, 403 = not yours)
-//   GET  /api/projects/:repo/progress -> {steps:[{id,state}], pulpitUrl}   ids: repo, issue, install, secret (the Claude path: `ai` instead of `secret`); states: pending | running | done | failed
+//   GET  /api/projects/:repo/progress -> {steps:[{id,state}], pulpitUrl, [expiresIn]}   (expiresIn, T157: all is done and the sign-in only waits for the plan: `progress`, `handover` and `logout` of that project, anything else = 401 `session-closing`)   ids: repo, issue, install, secret (the Claude path: `ai` instead of `secret`); states: pending | running | done | failed
 //   POST /api/projects/:repo/handover {[privateOnly]} -> {token}         (T73h: access to the issues of that ONE project, for predat.js only; it is never stored; 404 = off on the server, 409 app-not-installed)
 //   DELETE /api/projects/:repo/handover {token} -> 204        (T73h: takes that access back; the session goes on)
 // `:repo` is the repository NAME (the owner is the login of the session; the backend also takes `owner/name` of that same login). No call carries a starting code of a routine (T78a).
@@ -23,6 +23,8 @@
   'use strict';
 
   var SESSION_KEY = 'teamwain.wizard.session';
+  /** T157: who is signed in, kept next to the sign-in only while it waits for the plan: a page loaded again then cannot ask the server (`me`). */
+  var WHO_KEY = 'teamwain.wizard.who';
   var STEP_IDS = ['repo', 'issue', 'install', 'secret'];
 
   /** The longest wait for one answer: a silent server is an error the page can say, and its questions do not pile up. */
@@ -38,7 +40,7 @@
     var base = String((o && o.base) || '').replace(/\/+$/, '');
     var doFetch = (o && o.fetch) || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
     var storage = o && o.storage;
-    var token = null;
+    var token = null, closing = false, who = null;
     try { token = storage ? storage.getItem(SESSION_KEY) : null; } catch (e) { token = null; }
 
     function call(method, path, body, extra, limit) {
@@ -60,6 +62,12 @@
       answer.then(ended, ended);
       return answer;
     }
+    function put(key, value) { try { if (storage) { if (value === null) storage.removeItem(key); else storage.setItem(key, value); } } catch (e) { /* kept in memory only */ } }
+    function forget() { token = who = null; closing = false; put(SESSION_KEY, null); put(WHO_KEY, null); }
+    /** Who it was when the sign-in began to wait for the plan, or null. */
+    function known() { try { var w = JSON.parse(storage.getItem(WHO_KEY)); return w && typeof w.login === 'string' && w.login ? { login: w.login, uid: w.uid } : null; } catch (e) { return null; } }
+    /** Ends the sign-in on the server and here; a server that does not answer keeps nobody. */
+    function signOut() { return call('POST', '/api/logout', {}, null, LOGOUT_LIMIT_MS).then(forget, forget); } // a write without a body is refused (415)
     var repoPath = function (repo) { return '/api/projects/' + encodeURIComponent(repo); };
 
     return {
@@ -71,30 +79,32 @@
       exchangeCode: function (code) {
         return call('POST', '/api/session', { code: code }).then(function (r) {
           if (!r || typeof r.token !== 'string' || !r.token) throw ApiError(502, 'no token');
-          token = r.token;
-          try { if (storage) storage.setItem(SESSION_KEY, token); } catch (e) { /* kept in memory only */ }
+          forget(); token = r.token; put(SESSION_KEY, token);
           return true;
         });
       },
       me: function () {
-        return call('GET', '/api/me').then(function (r) { return r && r.login ? r : null; }, function (e) {
-          if (e && e.status === 401) { token = null; try { if (storage) storage.removeItem(SESSION_KEY); } catch (x) { /* nothing to remove */ } return null; }
+        return call('GET', '/api/me').then(function (r) { who = r && r.login ? r : null; return who; }, function (e) {
+          if (e && e.code === 'session-closing' && known()) { closing = true; return known(); }
+          if (e && e.status === 401) { forget(); return null; }
           throw e;
         });
       },
       invite: function (code) { return call('POST', '/api/invite', { code: code }); },
       /** T92v (#1079): ends the sign-in here and on the server and gives the address where GitHub asks for another account. A server that does not answer keeps nobody here. */
       otherAccount: function () {
-        var there = function () { token = null; try { if (storage) storage.removeItem(SESSION_KEY); } catch (e) { /* nothing to remove */ } return base + '/api/login?account=other'; };
-        return call('POST', '/api/logout', {}, null, LOGOUT_LIMIT_MS).then(there, there); // a write without a body is refused (415)
+        return signOut().then(function () { return base + '/api/login?account=other'; });
       },
+      signOut: signOut,
+      /** T157: does the sign-in only wait for the plan? */
+      closing: function () { return closing; },
       lookup: function (repo, signal) { return call('GET', repoPath(repo) + '/lookup', undefined, signal && { signal: signal }); },
       makeProject: function (repo) { return call('POST', '/api/make', { repo: repo }); },
       createProject: function (repo, answers) { return call('POST', '/api/projects', { repo: repo, answers: answers }, { keepalive: true }); }, // keepalive: a page loaded again in this moment does not cancel it (draft.js sentBefore then finds the installation)
       copilotAuthorize: function (repo, path) { return call('POST', path || '/api/copilot/authorize', { repo: repo }); }, // `path` = the plan's relay path (notoken.js)
       runnerToken: function (repo) { return call('POST', '/api/runner/registration-token', { repo: repo }); },
       copilotStatus: function (repo) { return call('GET', '/api/copilot/status?repo=' + encodeURIComponent(repo)); },
-      progress: function (repo) { return call('GET', repoPath(repo) + '/progress'); },
+      progress: function (repo) { return call('GET', repoPath(repo) + '/progress').then(function (r) { if (r && r.expiresIn > 0) { closing = true; if (who) put(WHO_KEY, JSON.stringify({ login: who.login, uid: who.uid })); } return r; }); },
       handover: function (repo, signal, privateOnly) { return call('POST', repoPath(repo) + '/handover', privateOnly ? { privateOnly: true } : {}, { signal: signal }); }, // `privateOnly`: 409 `project-public` unless nobody else can read the project
       endHandover: function (repo, given, signal) { return call('DELETE', repoPath(repo) + '/handover', { token: given }, { keepalive: true, signal: signal }); }, // keepalive: it gets there even when the page is being closed
     };
@@ -125,7 +135,7 @@
     // `?demo=1` (T100b, #1118): the walk waits for the hands of the person: a project exists after its button, our app is in it after the second one, and Claude answers a moment after it was opened
     var byHand = !!(o && o.byHand), hands = {}, AI_POLLS = 6;
     var api = {
-      demo: true,
+      demo: true, closing: function () { return false; },
       calls: [],
       loginUrl: function () { return '#demo-login'; }, startUrl: function () { return '#demo-login'; },
       hasSession: function () { return true; },

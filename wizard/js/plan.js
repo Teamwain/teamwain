@@ -7,7 +7,7 @@
 })(typeof self !== 'undefined' ? self : this, function (M, ST) {
   'use strict';
 
-  var EVERY_MS = 120000, MAX_LOOKS = 180, MAX_ANSWER = 300, MAX_NOTE = 500; // a page left open looks by itself for six hours, twice the time after which it says that nobody takes the steps (steps.js LATE_MS), and only while somebody sees it
+  var EVERY_MS = 120000, WAKE_MS = 30000, MAX_LOOKS = 180, MAX_ANSWER = 300, MAX_NOTE = 500; // a page left open looks by itself for six hours, twice the time after which it says that nobody takes the steps (steps.js LATE_MS), and only while somebody sees it
   /** `at`: '' = nobody has looked yet | none | question | waiting | answered | done | unsure (it cannot be told from here) | off (it cannot be read here). `busy` = asking or sending, `said` = the key of a sentence about the last press (or about a sign-in that ended), `blind` = nobody could tell whether everybody can read the project, `agreed` = the answer was a "yes" to the plan (T149), `ref` = whose plan it is: of another project nothing is shown, `steps` = how far the steps made from an agreed plan are (steps.js, T153). */
   function fresh(ref) { return { ref: ref || '', at: '', busy: false, said: '', number: 0, url: '', plan: null, answers: [], note: '', noteOpen: false, folds: [], blind: false, agreed: false, steps: null }; }
   /** Sentences of other places that say it already. */
@@ -74,7 +74,7 @@
   function again(o) { return '<button type="button" class="primary" data-action="plan-look">' + o.esc(o.tr('project.expired.button')) + '</button>'; }
   /** `o`: esc, tr, link (finish.js). '' = there is nothing to say (another AI, a plan that cannot be read here, an answer already given). */
   function card(state, o) {
-    var s = of(state), esc = o.esc, p = s.plan, url = github(s.url) || o.projectUrl, told = s.said ? sentence(s.said) : s.at === 'waiting' ? '' : s.busy ? 'building.plan.loading' : !s.at && !state.visit && (!state.login || state.sessionOver) ? 'building.plan.tap' : '', said = '<p class="hint" role="status">' + (told ? esc(o.tr(told)) : '') + '</p>'; // T149: the page cannot look by itself once the installation has ended the sign-in, and it says so
+    var s = of(state), esc = o.esc, p = s.plan, url = github(s.url) || o.projectUrl, told = s.said === 'signin' && state.hourOver && (!s.at || s.at === 'none') ? 'building.plan.tap' : s.said ? sentence(s.said) : s.at === 'waiting' ? '' : s.busy ? 'building.plan.loading' : !s.at && !state.visit && (!state.login || state.sessionOver) ? 'building.plan.tap' : (!s.at || s.at === 'none') && !state.visit ? 'building.plan.soon' : '', said = '<p class="hint" role="status">' + (told ? esc(o.tr(told)) : '') + '</p>'; // T149, T157: once the sign-in is over the page cannot look by itself any more, and it says so; until then it does
     if (state.ai.choice !== 'claude' || state.handover !== true) return '';
     if (s.at === 'done' && !asks(state)) return s.said ? said + (s.said === 'signin' ? '<div class="row">' + again(o) + '</div>' : '') : ''; // T153: what the page says is not renewed any more, so it is said
     if (s.at === 'done') return ST.card(stepsOf(state), { esc: esc, tr: o.tr, link: o.link, github: github, projectUrl: o.projectUrl, overview: o.overview || '', busy: s.busy, failed: s.said === 'failed', said: s.said ? o.tr(sentence(s.said)) : '', again: s.said === 'signin' ? again(o) : '' });
@@ -92,17 +92,17 @@
         + '<div class="row">' + button(o, 'ghost', 'plan-send', 'send', s.busy || out) + '</div></details>' : '');
   }
 
-  /** `o`: state, api() -> { plan(ref), answerPlan(ref, body) } (plan-desk.js), ref() = the project, paint, signedIn(), signedOut(), login() = to the sign-in and back here, learn() = is the project public (a visit through the link does not know) -> Promise, false = it cannot be found out, visible(), everyMs. */
+  /** `o`: state, api() -> { plan(ref), answerPlan(ref, body) } (plan-desk.js), ref() = the project, paint, signedIn(), signedOut(), over() = the plan is agreed and nothing is waited for here (T157), login() = to the sign-in and back here, learn() = is the project public (a visit through the link does not know) -> Promise, false = it cannot be found out, visible(), everyMs. */
   function create(o) {
     var state = o.state, timer = null, looks = 0, turn = 0, last = 0;
     state.plan = fresh();
     function set(more) { Object.assign(state.plan, more); o.paint(); }
     function stop() { if (timer) clearInterval(timer); timer = null; }
-    function watch() { if (timer) return; looks = 0; timer = setInterval(function () { looks += 1; if (looks > MAX_LOOKS) stop(); else if (o.visible()) look(); }, o.everyMs || EVERY_MS); if (timer.unref) timer.unref(); }
+    function watch() { if (timer) return; looks = 0; timer = setInterval(function () { looks += 1; if (looks > MAX_LOOKS) { stop(); if (state.plan.at === 'none' && !state.plan.said) set({ said: 'none' }); } else if (o.visible()) look(); }, o.everyMs || EVERY_MS); if (timer.unref) timer.unref(); }
     /** What was said about the last press stays while the same steps wait. */
     function noted(was, now) { return was && was.note && now.at === 'waiting' && ST.sameSteps(ST.waiting(was), ST.waiting(now)) ? Object.assign({}, now, { note: was.note, done: was.done, all: was.all }) : now; }
-    /** The page is seen again after a while: what it says may be old by now. */
-    function wake() { if (o.visible() && ['', 'off'].indexOf(state.plan.at) < 0 && !(state.plan.steps && state.plan.steps.at === 'done') && Date.now() - last >= (o.everyMs || EVERY_MS)) look(); }
+    /** The person is back at the page (from Claude, or the phone was asleep): what it says may be old, so it looks now, not at the next tick (T157). */
+    function wake() { if (o.visible() && o.signedIn() && ['', 'off'].indexOf(state.plan.at) < 0 && !(state.plan.steps && state.plan.steps.at === 'done') && Date.now() - last >= (o.wakeMs || Math.min(o.everyMs || EVERY_MS, WAKE_MS))) look(); }
     /** What the project says. What the person has written stays while the question is the same one, and nothing is repainted when there is nothing new. */
     function take(r, byHand) {
       var was = state.plan, p = valid(r && r.plan) ? r.plan : null, number = (r && r.number) || 0, at = (r && r.state) || 'none', same = !!p && !!was.plan && was.plan.print === p.print && was.number === number, kept = was.said === 'gone' || was.said === 'failed' || (p && was.said === was.at) ? '' : was.said; // the project has just answered: a trouble before that is over
@@ -111,6 +111,7 @@
       if (JSON.stringify(next) !== JSON.stringify(was)) { state.plan = next; o.paint(); }
       if (state.visit && !knows(state) && o.learn) Promise.resolve(o.learn()).then(function (known) { if (known === false && state.plan.ref === was.ref && !state.plan.blind) set({ blind: true }); }); // a public project says so before anybody writes an answer into it
       if (at === 'done' && state.plan.steps.at === 'done') stop(); else watch(); // after an answer too: the AI may come back with a corrected plan, and the steps go on (T153)
+      if (at === 'done' && ['running', 'done'].indexOf(state.plan.steps.at) >= 0 && o.over) o.over();
     }
     /** The sign-in is over while the plan is hidden (after a no, or it is not there): what is written is shown once more, to be copied; the next press signs in. */
     function rescue() {

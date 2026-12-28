@@ -605,6 +605,7 @@
   "building.plan.send": "送出",
   "building.plan.look": "看看計畫",
   "building.plan.tap": "計畫不會自動顯示在這裡。收到 GitHub 的通知後，請按「看看計畫」。",
+  "building.plan.soon": "計畫準備好後會自動顯示在這裡。您也可以關閉視窗，GitHub 會通知您。",
   "building.plan.loading": "正在載入計畫…",
   "building.plan.visit": "您的應用程式計畫",
   "building.plan.visit.text": "用 GitHub 登入後，就能在這裡看到完整內容。點一下即可回覆。",
