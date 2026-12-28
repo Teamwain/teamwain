@@ -1,0 +1,23 @@
+# Template: rendered by `teamwain init` from `servers.releaseTimer` (placeholders @…@); install.sh substitutes only @NODE@. No secret in the unit: the token is read from a file (release-timer-cli.mjs).
+[Unit]
+Description=Release train - deploy window (workflow_dispatch source=timer)
+Wants=network-online.target
+After=network-online.target
+# A failure (token, network, HTTP ≠ 204) sends a message through the notify adapter; the template @UNIT_PREFIX@-release-notify@.service gets the name of this unit.
+OnFailure=@UNIT_PREFIX@-release-notify@%n.service
+
+[Service]
+Type=oneshot
+User=@USER@
+Environment=TEAMWAIN_PROJECT_ROOT=@PREFIX@
+EnvironmentFile=-@NOTIFY_ENV@
+WorkingDirectory=@PREFIX@
+ExecStart=@NODE@ @OPS_DIR@/release-timer-cli.mjs window
+TimeoutStartSec=120
+# Shared server: the unit must not touch anything but reading the configuration and the network.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectControlGroups=yes

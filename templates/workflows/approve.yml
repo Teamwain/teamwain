@@ -1,0 +1,29 @@
+name: Approval from the overview
+
+# Caller of the teamwain reusable workflow `teamwain-lib-approve.yml` (T86b3, #976). Installed only with `trust.approvalAppId` in teamwain.config.json (the number of the GitHub App of the overview).
+# A person taps "Approve and publish" in the overview, the app writes a comment under the change, and THIS project checks it, merges exactly that version by the token of the run and starts the publishing.
+# An `issue_comment` run always takes this file and the code from the default branch, so a change cannot rewrite its own check. Any other comment starts nothing. No secret. Owns the trigger.
+# No `concurrency` here: a comment of anybody must never cancel an approval (the group is at the job that merges, which a stranger never reaches).
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  approve:
+    # a called workflow may not ask for more than this job grants: the union of its jobs (every right to write belongs to the job `apply` alone; the job that reads a comment may only read)
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+      checks: read
+      statuses: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-approve.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-light: '__RUNS_ON_LIGHT__'
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__

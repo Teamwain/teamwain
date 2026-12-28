@@ -1,0 +1,20 @@
+{
+  "prTitle": "Vrátit změnu #{number}",
+  "prIntro": "Tento pull request **vrací změnu #{number}** ({link}). Nic se neztratí: původní změna zůstane v historii a tahle jen vrátí předchozí stav.",
+  "prWhat": "Jak se změna jmenovala: {title}",
+  "prNext": "Co bude dál: projde stejnou kontrolou jako každá jiná změna. Když potřebuje tvoje schválení, počká na něj. Až se sloučí, projekt je zpátky ve stavu před #{number}.",
+  "prChecks": "Kontroly tohoto pull requestu spustí automatický běh hned po jeho vytvoření; kdyby se do pár minut neobjevily, pull request zavři a znovu otevři, tím se spustí.",
+  "originalComment": "K této změně je připravené vrácení: #{undo}. Nestane se nic, dokud ho někdo neschválí a nesloučí.",
+  "created": "Hotovo. Vrácení změny #{number} je připravené jako pull request #{undo}: {url}. Zatím se nic nezměnilo; projeví se, až se pull request sloučí.",
+  "createdChecks": "Hotovo. Vrácení změny #{number} je připravené jako pull request #{undo}: {url} a jeho kontroly se spustily. Zatím se nic nezměnilo; projeví se až po sloučení pull requestu.",
+  "createdNoChecks": "Hotovo. Vrácení změny #{number} je připravené jako pull request #{undo}: {url}. Kontroly se nepodařilo spustit automaticky: pull request zavři a znovu otevři, tím se spustí. Zatím se nic nezměnilo; projeví se až po sloučení pull requestu.",
+  "exists": "Vrácení změny #{number} už čeká jako pull request #{undo}: {url}. Druhé jsem nedělal.",
+  "nothing": "Není žádná sloučená změna, kterou by šlo vrátit (do větve {branch} se zatím nic nesloučilo). Nic se nezměnilo.",
+  "badInput": "Napiš číslo změny (třeba 42), nebo nech pole prázdné a vrátí se poslední sloučená změna. Nic se nezměnilo.",
+  "notFound": "Změna #{number} v tomhle projektu neexistuje. Nic se nezměnilo.",
+  "notMerged": "Změna #{number} se nikdy nesloučila do větve {branch}, takže není co vracet. Nic se nezměnilo.",
+  "noCommit": "GitHub už nezná sloučení změny #{number} (je moc stará nebo odstraněná), tímto způsobem ji vrátit nejde. Nic se nezměnilo.",
+  "conflict": "Změnu #{number} nejde vrátit automaticky: pozdější změny sahají na stejná místa, takže by se oba zásahy střetly. Nic se nezměnilo. Vrať nejdřív pozdější změny, nebo si řekni o pomoc (tlačítko Pomoc na pulpitu).",
+  "refused": "GitHub automatickému běhu nedovolil vrácení připravit ({why}). Nic se nezměnilo. Zkontroluj: Settings -> Actions -> General -> „Allow GitHub Actions to create and approve pull requests“ musí být zapnuto.",
+  "summary": "Vrácení změny: {status}"
+}

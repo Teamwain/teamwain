@@ -1,0 +1,20 @@
+{
+  "none": "In diesem Projekt sind noch keine Websites geprüft. Die KI fragt bei Websites nach, nur einige Dokumentationen sind schon von Teamwain erlaubt.",
+  "how": "Fügen Sie sie in teamwain.config.json unter trust.sites hinzu, zum Beispiel \"docs.example.com\", und starten Sie `teamwain sync`.",
+  "list": "Geprüfte Websites: {count}",
+  "local": "Auf Ihrem Computer liest Claude sie nach `teamwain sync` ohne Rückfrage.",
+  "claude": "Claude in der Cloud, Ihr eigenes Konto: {url}, Ihre Umgebung öffnen, Network access: Limited, und die Liste in Allowed domains einfügen. „Allow package managers“ angehakt lassen.",
+  "claudeTeam": "Claude in der Cloud für die ganze Firma (Team oder Enterprise): Der Inhaber legt eine gemeinsame Umgebung mit derselben Liste an: {url}.",
+  "copilot": "Copilot: {url}, Copilot, Internet access, Custom allowlist. Der Inhaber der Organisation kann es einmal für alle Projekte einstellen. Bei Copilot gilt jede Website samt allem darunter, deshalb hat die Liste keine Sternchen.",
+  "codex": "Codex auf Ihrem eigenen Server lässt seine Befehle nur auf diese Websites. Wo das auf dem Rechner nicht geht, und auf den Rechnern von GitHub immer, haben sie gar kein Netz.",
+  "gemini": "Die Gemini CLI, die Teamwain startet, liest mit ihrem Werkzeug für Websites nur diese. Die Websuche und die Befehle, die sie selbst ausführt, begrenzt das nicht.",
+  "other": "Dieser KI kann das Projekt nicht vorgeben, welche Websites sie lesen darf. Die Liste steht in ihren Anweisungen (AGENTS.md), sonst hält sie nichts auf.",
+  "again": "Der Dienst sieht eine Änderung hier nicht, fügen Sie die Liste nach jeder neu ein.",
+  "open": "Achtung, dort kann jeder schreiben oder hochladen, auch wer der KI etwas unterschieben will: {sites}",
+  "state": "Das ist die Website eines Staates: {sites}. Copilot liest eine Website mit allem darunter, hier also die Websites aller Behörden.",
+  "ok": "Kann als {site} hinzugefügt werden",
+  "why.shape": "Das ist keine Website. Schreiben Sie sie wie docs.example.com oder *.example.com für alles darunter.",
+  "why.inside": "Das führt in ein internes Netz, nicht zu einer Website.",
+  "why.wide": "Damit wäre das halbe Internet erlaubt. Schreiben Sie die eine Website, die Sie meinen.",
+  "limit": "Es ist eine Erlaubnis und eine Anweisung, keine Sperre. Die KI soll dort nur lesen, aber was sie an eine erlaubte Website sendet, hält das nicht auf."
+}

@@ -1,0 +1,41 @@
+name: Night shift - morning summary
+
+# Caller of the teamwain reusable workflow `teamwain-lib-night-summary.yml` (upstream night-summary.yml). Owns the triggers and `concurrency` (group `night-summary`).
+# TWO CRONS: GitHub cron is UTC only and the time zone changes time: 04:45 UTC = 06:45 in summer, 05:45 UTC = 06:45 in winter for Europe/Prague (upstream values; adjust for another time zone).
+# The script lets through only the run that fell into the window `nightShift.summary` of the work-queue data in the project time zone; the second cron ends without work. A late cron (> the tolerance) skips the summary.
+
+on:
+  schedule:
+    - cron: '45 4 * * *'
+    - cron: '45 5 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'true = only a log and the run summary (labels are not changed, nothing is sent), default'
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: night-summary
+  cancel-in-progress: false
+
+jobs:
+  summary:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      actions: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-night-summary.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      dry-run: ${{ format('{0}', github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false') }}
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}

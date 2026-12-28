@@ -1,0 +1,7 @@
+{
+  "text": "Claude se zatím nepustil do práce. Nejčastější důvod: vyčerpaný limit předplatného nebo vypnutá úloha.",
+  "pct": "Naposledy {pct} % týdne — pravděpodobně vyčerpaný limit.",
+  "try": "Zkus „Run now“: {url}; když nepomůže, zkontroluj tamtéž úlohu (je zapnutá? má připojené repo?).",
+  "card": "AI stojí od {time}.",
+  "card.pct": "AI stojí od {time} (naposledy {pct} % týdne)."
+}

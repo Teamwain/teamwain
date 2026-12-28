@@ -1,0 +1,40 @@
+name: Mobile app - release a version
+
+# Caller of the teamwain reusable workflow `teamwain-lib-mobile-release-request.yml` (T95c2, #924). Installed only with `mobile.release.enabled: true` in teamwain.config.json. By hand ONLY (a build costs minutes: never on a push,
+# never on a schedule): it checks the newest state of the default branch and sends ONE message with two buttons. Nothing is built before a person approves; Teamwain publishes nothing.
+# Keep the job id `mobile_release`: the release leaves out its own checks by it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, for example 1.4.2 (empty = the one written in the project)'
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: mobile-release-request
+  cancel-in-progress: false
+
+jobs:
+  mobile_release:
+    # a called workflow may not ask for more than this job grants
+    permissions:
+      contents: read
+      checks: read
+      statuses: write
+      actions: read
+      issues: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-mobile-release-request.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-light: '__RUNS_ON_LIGHT__'
+      default-branch: __DEFAULT_BRANCH__
+      workflows-environment: '__WORKFLOWS_ENVIRONMENT__'
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}
+      APPROVAL_HMAC_KEY: ${{ secrets.__APPROVAL_HMAC_SECRET__ }}

@@ -1,0 +1,19 @@
+# Template: weekly subscription usage (`<cli> -p "/usage"`, local, 0 tokens) → @USAGE_DIR@/pct (an integer 0-100), read by the Dispatcher
+# (the usage file of the token watch). The user is fixed: only that user has the CLI logged in (the Dispatcher user must not).
+# No failure unit - 48 runs a day would spam the channel; an outage of the measurement shows in the watch itself ("no measurement for 24 h").
+[Unit]
+Description=Factory - measurement of the weekly subscription usage
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USAGE_USER@
+ExecStart=@NODE@ @PREFIX@/usage-probe.mjs --out @USAGE_DIR@/pct
+TimeoutStartSec=120
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=@USAGE_DIR@ @USAGE_HOME@/.claude -@USAGE_HOME@/.claude.json
+ProtectKernelTunables=yes
+ProtectControlGroups=yes

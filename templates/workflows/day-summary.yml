@@ -1,0 +1,40 @@
+name: Train - daily summary
+
+# Caller of the teamwain reusable workflow `teamwain-lib-day-summary.yml` (upstream day-summary.yml). Owns the triggers and `concurrency` (group `day-summary`). One message per day at 21:30 in the project time zone; nothing happened = no message.
+# TWO CRONS: 19:30 UTC = 21:30 in summer, 20:30 UTC = 21:30 in winter for Europe/Prague (upstream values; adjust for another time zone). The script lets through only the run that fell into 21:30 ... +30 min of the project time zone.
+
+on:
+  schedule:
+    - cron: '30 19 * * *'
+    - cron: '30 20 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'true = only a log and the run summary (nothing is sent), default'
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: day-summary
+  cancel-in-progress: false
+
+jobs:
+  summary:
+    permissions:
+      contents: read
+      issues: read
+      actions: read
+      pull-requests: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-day-summary.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      dry-run: ${{ format('{0}', github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false') }}
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}
