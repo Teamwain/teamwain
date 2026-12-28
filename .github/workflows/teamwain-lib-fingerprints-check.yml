@@ -90,12 +90,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       # Cheap first: a PR that does not change the fingerprints needs no build.
       - name: Does the PR change fingerprints?
         id: changed
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: verify-records
           args: --base-ref origin/${{ github.event.pull_request.base.ref }} --changed-only
@@ -108,7 +108,7 @@ jobs:
 
       - name: Fingerprints in the PR == fingerprints computed from the code
         if: steps.changed.outputs.any == 'true'
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: verify-records
           args: --base-ref origin/${{ github.event.pull_request.base.ref }} --compute

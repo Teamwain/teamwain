@@ -80,12 +80,12 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       # Inputs go to the scripts only through env; the cleaned list of functions is an OUTPUT of the check (validated again by hotfix-run).
       - name: Hotfix checks
         id: check
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           ONLY: ${{ inputs.only }}
@@ -95,7 +95,7 @@ jobs:
           args: --github-output
 
       - name: Start the deployment (no waiting; the result is sent by the job after)
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           ONLY: ${{ steps.check.outputs.only }}

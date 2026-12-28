@@ -84,7 +84,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       - name: Environment diagnostics
         run: |
@@ -99,7 +99,7 @@ jobs:
         run: bash -ec "$INSTALL_COMMAND"
 
       - name: Full checks (check:full, no sibling repo, no emulator)
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: local-checks
           args: --full --no-sibling --no-emulator

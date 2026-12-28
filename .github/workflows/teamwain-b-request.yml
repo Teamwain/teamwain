@@ -64,10 +64,10 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       - name: Approval request
         id: r
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}

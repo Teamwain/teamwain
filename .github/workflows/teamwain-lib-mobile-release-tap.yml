@@ -59,11 +59,11 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       - name: Check the answer and write it
         id: tap
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
@@ -98,10 +98,10 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       - name: Check the approval and create the tag
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
@@ -131,10 +131,10 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       - name: Read the checks of the build service
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}

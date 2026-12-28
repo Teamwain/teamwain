@@ -104,7 +104,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       # The tree that is tested, BEFORE the PR code. Also guards that the checkout really gave the requested commit.
       - name: Tree of the batch (what the gate tests)
@@ -124,7 +124,7 @@ jobs:
       # of the batch: a PR cannot change the rules it is judged by. Anything else (no classifier, error, disagreement) = the full gate.
       - name: Class of the batch (check from git, classifier from the default branch)
         id: cls
-        uses: teamwain/teamwain/actions/trusted-classify@v0.8.0
+        uses: teamwain/teamwain/actions/trusted-classify@zkouska-0.8.0
         with:
           default-branch: ${{ inputs.default-branch }}
 
@@ -146,7 +146,7 @@ jobs:
       # The verdict is the exit code of the TRUSTED copy (actions/gate-run), not of PR code. The install and the project's prepare command are the only steps before it that touch the
       # PR tree; the digest of the copy is verified after them (mismatch = exit 5). `docs` (both views agree) = no heavy tests; otherwise the full check:full.
       - name: check:full
-        uses: teamwain/teamwain/actions/gate-run@v0.8.0
+        uses: teamwain/teamwain/actions/gate-run@zkouska-0.8.0
         with:
           default-branch: ${{ inputs.default-branch }}
           kind: ${{ steps.kind.outputs.kind }}

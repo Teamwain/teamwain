@@ -69,10 +69,10 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       - name: Reviewed SHA, trusted actor, derived head
         id: v
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
@@ -106,10 +106,10 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       - name: Build the batch
         id: p
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           ORDER: ${{ needs.verify.outputs.order }}
@@ -144,13 +144,13 @@ jobs:
           ref: ${{ inputs.default-branch }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: batch-bundle
           path: ${{ runner.temp }}/batch-bundle
       - name: Verify the bundle and push the batch branch
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           CAPTAIN_WORKFLOWS_TOKEN: ${{ secrets.WORKFLOWS_TOKEN }}
           MANIFEST: ${{ needs.prepare.outputs.manifest }}
@@ -163,7 +163,7 @@ jobs:
     name: Gate - whole batch
     needs: [prepare, push_wf]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.prepare.outputs.proceed == 'true' && contains(fromJSON('["success","skipped"]'), needs.push_wf.result) }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-batch-gate.yml@v0.8.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-batch-gate.yml@zkouska-0.8.0
     with:
       repo: ${{ inputs.repo }}
       default-branch: ${{ inputs.default-branch }}
@@ -192,10 +192,10 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       - name: Next step (merge / bisect / abort)
         id: d
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           MANIFEST: ${{ needs.prepare.outputs.manifest }}
           G0_RESULT: ${{ needs.gate0.result }}
@@ -209,7 +209,7 @@ jobs:
     name: Gate - probe 1
     needs: [prepare, decide0]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.decide0.outputs.state == 'probe' }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-batch-gate.yml@v0.8.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-batch-gate.yml@zkouska-0.8.0
     with:
       repo: ${{ inputs.repo }}
       default-branch: ${{ inputs.default-branch }}
@@ -238,10 +238,10 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       - name: Next step (merge / bisect / abort)
         id: d
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           MANIFEST: ${{ needs.prepare.outputs.manifest }}
           G0_RESULT: ${{ needs.gate0.result }}
@@ -258,7 +258,7 @@ jobs:
     name: Gate - probe 2
     needs: [prepare, decide1]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.decide1.outputs.state == 'probe' }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-batch-gate.yml@v0.8.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-batch-gate.yml@zkouska-0.8.0
     with:
       repo: ${{ inputs.repo }}
       default-branch: ${{ inputs.default-branch }}
@@ -287,10 +287,10 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       - name: Next step (merge / bisect / abort)
         id: d
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           MANIFEST: ${{ needs.prepare.outputs.manifest }}
           G0_RESULT: ${{ needs.gate0.result }}
@@ -310,7 +310,7 @@ jobs:
     name: Gate - probe 3
     needs: [prepare, decide2]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.decide2.outputs.state == 'probe' }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-batch-gate.yml@v0.8.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-batch-gate.yml@zkouska-0.8.0
     with:
       repo: ${{ inputs.repo }}
       default-branch: ${{ inputs.default-branch }}
@@ -352,10 +352,10 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       - name: Merge the tested prefix, verify the invariant
         id: f
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           CAPTAIN_WORKFLOWS_TOKEN: ${{ secrets.WORKFLOWS_TOKEN }}
@@ -395,9 +395,9 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       - name: Batch summary
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           # Port fix as in captain-after (review PR #86): the CLI verifies the repo and the default branch through the API (no token = the report fails).
           GH_TOKEN: ${{ github.token }}

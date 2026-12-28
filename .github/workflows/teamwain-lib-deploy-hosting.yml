@@ -197,7 +197,7 @@ jobs:
       # The firebase config of the selected targets (the predeploy hooks are filtered by `target`, not by `site`: a plain --only would build EVERY hosting block). Outputs: only, dirs, sites. An unknown target stops here.
       - name: Config of the selected targets
         id: hcfg
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           SITES: ${{ inputs.sites }}
         with:
@@ -308,7 +308,7 @@ jobs:
       - name: Rules and indexes - live vs the default branch (report only)
         id: drift
         continue-on-error: true
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -318,7 +318,7 @@ jobs:
       # R3: only the lines with an API error (allowlist), redacted (tokens, JWT, signed URLs...); the whole log is never printed.
       - name: Errors from firebase-debug.log (on failure)
         if: failure()
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: filter-debug-log
           args: firebase-debug.log
@@ -352,10 +352,10 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       - name: Addresses of the site = 200
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           SMOKE_HOSTING_ID: ${{ inputs.smoke-site }}
@@ -387,10 +387,10 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       - name: Report the result of the hosting
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           ORIGIN: ${{ inputs.origin }}

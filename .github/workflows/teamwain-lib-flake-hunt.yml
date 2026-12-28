@@ -109,12 +109,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       # Read-only API; an error or an unreadable state = skip (the hunt is not more important than the train).
       - name: Skip when the hunt would hold up the captain
         id: skip
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -136,7 +136,7 @@ jobs:
       - name: Hunt (3x check:full --retry-failed)
         id: lov
         if: ${{ steps.skip.outputs.skip != 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           SEMGREP_STRICT: '1'
         with:
@@ -183,7 +183,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       # actions/download-artifact v7.0.0 - only when the hunt uploaded it; a missing file is reported by the step below as "the hunt did not finish".
       - name: Download the result of the hunt
@@ -195,7 +195,7 @@ jobs:
 
       - name: Report the result of the hunt
         if: ${{ !cancelled() }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
           FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}

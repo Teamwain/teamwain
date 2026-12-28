@@ -58,7 +58,7 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       # actions/cache v4.3.0; the newest entry of the prefix (a `post` of the last run, else its `pre`); a miss is not an error - prepare turns it into shadow
       - name: Restore the state
@@ -70,7 +70,7 @@ jobs:
 
       - name: Prepare (mode of this run, files of the run)
         id: prepare
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           EVENT: ${{ github.event_name }}
           CONFIRM_STATE: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm-state == 'true' && 'true' || 'false' }}
@@ -92,7 +92,7 @@ jobs:
         id: tick
         # shorter than the job: the save below must still run after a timeout
         timeout-minutes: 15
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: dispatch-actions
           args: tick
@@ -100,7 +100,7 @@ jobs:
       - name: Finish (state files back, marker done)
         id: finish
         if: ${{ always() && steps.prepare.outcome == 'success' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: dispatch-actions
           args: finish

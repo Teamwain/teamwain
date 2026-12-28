@@ -84,7 +84,7 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       # The values go into `args` of a task whose arguments are split by spaces: a SHA with a space could smuggle a flag. Every later job needs `verify.ok`, so a bad value stops all of them.
       - name: Validate the inputs
         env:
@@ -96,7 +96,7 @@ jobs:
       - name: Environment, head of the PR, approval fingerprint and gate stamp (tap)
         id: vt
         if: ${{ inputs.mode == 'tap' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
@@ -106,7 +106,7 @@ jobs:
       - name: Veto instead of a tap (mode=veto)
         id: vv
         if: ${{ inputs.mode == 'veto' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
@@ -139,12 +139,12 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       # #1267: /veto_N may have come while the run waited in the queue -> the veto is verified again right before the merge (without the token with the workflows right).
       - name: Veto still holds (mode veto only)
         id: r
         if: ${{ inputs.mode == 'veto' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
         with:
@@ -154,7 +154,7 @@ jobs:
       - name: Merge
         id: f
         if: ${{ inputs.mode != 'veto' || steps.r.outputs.ok == 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           # only for the comment "deferred", should the secret be missing in the environment
           GH_TOKEN: ${{ github.token }}
@@ -165,7 +165,7 @@ jobs:
           args: --pr ${{ inputs.pr }} --sha ${{ inputs.sha }} --workflows --up-to-date --regates-left 2
       - name: Notification - a new gate (the approval holds)
         if: ${{ steps.f.outputs.regate == 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
@@ -227,7 +227,7 @@ jobs:
           ref: ${{ needs.merge.outputs.test_merge }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       - name: Tree of the tested commit (what the gate tests)
         id: tree
         env:
@@ -245,7 +245,7 @@ jobs:
         run: echo "kind=code" >> "$GITHUB_OUTPUT"
       # DLUH-163 (#1287): the verdict is the exit code of the TRUSTED copy (actions/gate-run), not of PR code; the digest of the copy is verified after the install and the prepare command.
       - name: check:full
-        uses: teamwain/teamwain/actions/gate-run@v0.8.0
+        uses: teamwain/teamwain/actions/gate-run@zkouska-0.8.0
         with:
           default-branch: ${{ inputs.default-branch }}
           kind: code
@@ -292,12 +292,12 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       # The approval (head, nonce, 24 h) is verified again BEFORE the stamp; a refusal = a comment + a closed status as in the job verify.
       - name: Approval still holds (tap)
         id: vt
         if: ${{ inputs.mode == 'tap' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
@@ -307,7 +307,7 @@ jobs:
       - name: Approval still holds (veto)
         id: vv
         if: ${{ inputs.mode == 'veto' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
@@ -316,7 +316,7 @@ jobs:
           args: --verify --pr ${{ inputs.pr }} --sha ${{ inputs.sha }}
       - name: Gate stamp (brana/check-full, tree of the regate)
         if: ${{ steps.vt.outputs.ok == 'true' || steps.vv.outputs.ok == 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           GATE_RESULT: ${{ needs.gate_r1.result }}
@@ -328,7 +328,7 @@ jobs:
       - name: Merge
         id: f
         if: ${{ steps.vt.outputs.ok == 'true' || steps.vv.outputs.ok == 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           CAPTAIN_WORKFLOWS_TOKEN: ${{ secrets.WORKFLOWS_TOKEN }}
@@ -340,7 +340,7 @@ jobs:
           args: --pr ${{ inputs.pr }} --sha ${{ inputs.sha }} --workflows --up-to-date --master ${{ needs.merge.outputs.master }} --test-merge ${{ needs.merge.outputs.test_merge }} --tested-tree ${{ needs.merge.outputs.tree }} --regates-left 1
       - name: Notification - a new gate (the approval holds)
         if: ${{ steps.f.outputs.regate == 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
@@ -402,7 +402,7 @@ jobs:
           ref: ${{ needs.merge_r1.outputs.test_merge }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       - name: Tree of the tested commit (what the gate tests)
         id: tree
         env:
@@ -420,7 +420,7 @@ jobs:
         run: echo "kind=code" >> "$GITHUB_OUTPUT"
       # DLUH-163 (#1287): the verdict is the exit code of the TRUSTED copy (actions/gate-run), not of PR code; the digest of the copy is verified after the install and the prepare command.
       - name: check:full
-        uses: teamwain/teamwain/actions/gate-run@v0.8.0
+        uses: teamwain/teamwain/actions/gate-run@zkouska-0.8.0
         with:
           default-branch: ${{ inputs.default-branch }}
           kind: code
@@ -464,12 +464,12 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       # The approval (head, nonce, 24 h) is verified again BEFORE the stamp; a refusal = a comment + a closed status as in the job verify.
       - name: Approval still holds (tap)
         id: vt
         if: ${{ inputs.mode == 'tap' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
@@ -479,7 +479,7 @@ jobs:
       - name: Approval still holds (veto)
         id: vv
         if: ${{ inputs.mode == 'veto' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
@@ -488,7 +488,7 @@ jobs:
           args: --verify --pr ${{ inputs.pr }} --sha ${{ inputs.sha }}
       - name: Gate stamp (brana/check-full, tree of the regate)
         if: ${{ steps.vt.outputs.ok == 'true' || steps.vv.outputs.ok == 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           GATE_RESULT: ${{ needs.gate_r2.result }}
@@ -500,7 +500,7 @@ jobs:
       - name: Merge
         id: f
         if: ${{ steps.vt.outputs.ok == 'true' || steps.vv.outputs.ok == 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           CAPTAIN_WORKFLOWS_TOKEN: ${{ secrets.WORKFLOWS_TOKEN }}
@@ -532,10 +532,10 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       - name: Close the approval status
         id: c
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
@@ -560,9 +560,9 @@ jobs:
         with:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
       - name: Result of the merge
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           # the CLI reads the project data of the default branch through the contents API (`contents: read` is enough)
           GH_TOKEN: ${{ github.token }}

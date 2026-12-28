@@ -56,11 +56,11 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       - name: Find out whether the full update is prepared
         id: prepare
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           HAS_UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN != '' }}
         with:
@@ -82,7 +82,7 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       - name: Fetch the new version (no credentials)
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
@@ -93,7 +93,7 @@ jobs:
           persist-credentials: false
 
       - name: Render the full update of the new version
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           TEAMWAIN_UPDATE_TAG: ${{ needs.prepare.outputs.target }}
           TEAMWAIN_SYNC_JSON: ${{ runner.temp }}/teamwain-update-sync.json
@@ -128,7 +128,7 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       # actions/download-artifact v7.0.0 - only when job 2 produced the list; no file = the update does what it did before
       - name: Download the list of changes
@@ -140,7 +140,7 @@ jobs:
           path: ${{ runner.temp }}/sync-in
 
       - name: Compare the pinned version with the latest release
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TEAMWAIN_UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN }}
@@ -152,7 +152,7 @@ jobs:
       # Runs even when the update step above failed (`!cancelled()`): the two watches are independent.
       - name: Check for AI models that end
         if: ${{ !cancelled() }}
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:

@@ -73,12 +73,12 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       # The task runs with allow-failure so the exit code (1 = red, 2 = tool error / blind probe) can be turned into the outputs below; the last step re-raises it.
       - name: Probe protected endpoints without login
         id: run
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}

@@ -94,7 +94,7 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       - name: Mode
         id: mode
@@ -136,7 +136,7 @@ jobs:
 
       - name: Does this cron count?
         id: g
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           KIND: deploy
           EVENT: ${{ github.event_name }}
@@ -174,7 +174,7 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       # The outputs of the guard are produced by trusted code, yet they are validated here before they reach the CLI (never trusted blindly, never put into an argument).
       - name: Validate the guard outputs
@@ -190,7 +190,7 @@ jobs:
 
       # Without --dry-run only when the guard said dry=false; the argument is a literal chosen by an expression, never a value of an output.
       - name: Start the deployment (no waiting; the plan of the window is counted by the deploy job, the summary is sent by the job after)
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           WINDOW: ${{ needs.guard.outputs.window }}

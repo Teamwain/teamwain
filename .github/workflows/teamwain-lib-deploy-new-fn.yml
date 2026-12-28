@@ -251,14 +251,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
         if: inputs.dry-run == 'false'
 
       # #1084 upstream (point 7): a list of more names (or a filled hash / SHA) comes only from an approved request - the hash and the list are verified against git at the SHA of the request, and the status of the tap
       # `success h=<hash>` must be on that SHA (#1087 upstream). A mismatch = a stop BEFORE the approval (nothing is spent). One name without a hash = the manual path.
       - name: The list = the approved request (hash against git)
         if: inputs.dry-run == 'false'
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
         with:
@@ -270,7 +270,7 @@ jobs:
       - name: Preconditions (PR with fingerprints, the function in the registry) - before the approval
         id: precond
         if: inputs.dry-run == 'false'
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
         with:
@@ -306,10 +306,10 @@ jobs:
             exit 1
           fi
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       - name: The environment has reviewers and accepts only the default branch
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           APPROVAL_ENVIRONMENT: ${{ inputs.approval-environment }}
@@ -388,7 +388,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       # The same choice of the account as in the job deploy: the ADMIN deployer only for IN_DRY_RUN exactly 'false' (the condition of the job then asks for the approval), otherwise the reader.
       # google-github-actions/auth v2.1.13 - the short access token for the REST check (no credentials file, no library).
@@ -403,7 +403,7 @@ jobs:
           create_credentials_file: false
 
       - name: 'Permissions of the real run (a dry run: the profile of the reader), read only'
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         with:
@@ -487,13 +487,13 @@ jobs:
 
       # The optional commands of the deploy adapter (prepareCommand / checkCommand, argv, no shell) = upstream `vendor-core --prepare` and `--check`; not configured = the step logs and ends.
       - name: Prepare (prepareCommand of the config, optional)
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: project-command
           args: --which=prepare
 
       - name: Check what was prepared (checkCommand of the config, optional)
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: project-command
           args: --which=check
@@ -506,7 +506,7 @@ jobs:
 
       # SEC-ENV-GUARD: read only (no cloud login). A failure = STOP with the NAMES of variables, never values.
       - name: Check dotenv and functions.ignore (SEC-ENV-GUARD, read only)
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: check-functions-env
           args: --line=${{ inputs.dotenv-line }} --rotated=${{ inputs.rotated-secrets }}
@@ -568,7 +568,7 @@ jobs:
 
       # The plan against the stored fingerprints + --live (read only). Two calls as upstream (text, JSON); the output goes to files, the exit code is judged below.
       - name: Deploy plan (text)
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -578,7 +578,7 @@ jobs:
           allow-failure: 'true'
 
       - name: Deploy plan (JSON)
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -595,7 +595,7 @@ jobs:
 
       # Only the selected new functions (a list one by one); the steps come from the same builder as the window, narrowed to them. An error = a RED step even in a dry run (nothing is deployed).
       - name: Select the steps of the new function(s)
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: new-fn-deploy
           args: --plan plan.json --function ${{ needs.guard.outputs.fn }}
@@ -608,7 +608,7 @@ jobs:
       # ENV-1 upstream (review of Chat): with a dotenv firebase-tools drops the env of the live functions. When a live value differs from the default in the code, STOP before the deploy. Read only; only function
       # and variable NAMES are printed. It runs in a dry run too (an early warning).
       - name: Check the live env before the dotenv (ENV-1)
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -618,7 +618,7 @@ jobs:
       # Dry run: proves the account reads Cloud Scheduler (the check of the scheduler of the functions with a schedule needs it in a real run).
       - name: Scheduler - read only (dry run)
         if: inputs.dry-run != 'false'
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -659,7 +659,7 @@ jobs:
       # ENV-1 (#574 upstream): no .env in the repository. The single line is written right before the deploy and deleted right after it (the step "Clean up the dotenv", always()).
       - name: Temporary dotenv for the deploy (ENV-1)
         if: inputs.dry-run == 'false'
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: prepare-dotenv
           args: --line=${{ inputs.dotenv-line }}
@@ -669,7 +669,7 @@ jobs:
       - name: Deploy by steps
         id: deploy
         if: inputs.dry-run == 'false'
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           TMPDIR: ${{ runner.temp }}
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
@@ -682,7 +682,7 @@ jobs:
       # ENV-1: the clean-up even after a failed deploy (always) and a proof in the summary: no `.env*` stays on the runner.
       - name: Clean up the dotenv (ENV-1) - remove
         if: always() && inputs.dry-run == 'false'
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: prepare-dotenv
           args: --cleanup
@@ -709,14 +709,14 @@ jobs:
       - name: Write the fingerprints
         id: record
         if: always() && inputs.dry-run == 'false'
-        uses: teamwain/teamwain/actions/deploy-record@v0.8.0
+        uses: teamwain/teamwain/actions/deploy-record@zkouska-0.8.0
         with:
           timezone: ${{ inputs.timezone }}
 
       # R3: only the lines with an API error (allowlist), redacted; the whole log is never printed.
       - name: Errors from firebase-debug.log (on failure)
         if: failure()
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: filter-debug-log
           args: firebase-debug.log
@@ -774,10 +774,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       - name: Smoke (HTTP only) of the deployed functions
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: smoke
           args: --http-only --allow-unchecked --only ${{ needs.deploy.outputs.deployed }}
@@ -813,7 +813,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       # actions/download-artifact v7.0.0
       - name: Download the artifact with the fingerprints
@@ -831,7 +831,7 @@ jobs:
           path: ${{ runner.temp }}/plan-in
 
       - name: Check the fingerprints against the plan
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: verify-records
           args: --records ${{ runner.temp }}/records-in --plan ${{ runner.temp }}/plan-in/plan.json --deployed ${{ needs.deploy.outputs.deployed }} --commit ${{ github.sha }}
@@ -859,7 +859,7 @@ jobs:
       # ONLY the names of the deployed functions may be ADDED to the build-account list (nothing may disappear, nothing foreign may appear) and the format must stay. The check reads the new file straight from the
       # artifact and compares it with the list in the tree; the list in the tree is replaced only afterwards.
       - name: Verify the build-account list (only the deployed names were added)
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         with:
           task: new-fn-deploy
           args: --verify-list ${{ runner.temp }}/records-in/${{ inputs.build-migrated-file }} --deployed ${{ needs.deploy.outputs.deployed }}
@@ -931,7 +931,7 @@ jobs:
       - name: Merge the PR (data only, verified by the safety check)
         id: merge
         if: steps.pr.outputs.number != ''
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
@@ -965,11 +965,11 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.8.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.8.0
 
       - name: Summary of the run
         if: needs.guard.outputs.precond == ''
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           DRY_RUN: ${{ inputs.dry-run == 'false' && 'false' || 'true' }}
           FUNCTIONS: ${{ needs.guard.outputs.fn }}
@@ -993,7 +993,7 @@ jobs:
       # SMYCKA-2 upstream (#927): an unmet precondition of the guard has its own message (why + the approval stays valid) instead of a general "the check of the inputs failed".
       - name: Precondition not met (notification)
         if: needs.guard.outputs.precond != ''
-        uses: teamwain/teamwain/actions/run-task@v0.8.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.8.0
         env:
           PRECHECK_REASON: ${{ needs.guard.outputs.precond }}
           PRECHECK_LABEL: new function
