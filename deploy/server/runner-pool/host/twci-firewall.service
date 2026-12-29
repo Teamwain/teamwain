@@ -1,0 +1,11 @@
+[Unit]
+Description=Egress rules of the Teamwain CI job users (chains TWCI_*)
+After=network-pre.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/twci-firewall-apply start
+ExecReload=/usr/local/sbin/twci-firewall-apply start
+ExecStop=/usr/local/sbin/twci-firewall-apply stop
+[Install]
+WantedBy=multi-user.target

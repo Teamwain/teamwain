@@ -1,0 +1,274 @@
+name: PR preview
+
+# T52a (#586; design: #547, variant B): the preview of every pull request of a web project (profiles web-pwa, web-auth), BEFORE the merge. STANDALONE caller (no reusable workflow): only the official artifact
+# actions and the GITHUB_TOKEN of the run, no secret, no external hosting. Rendered only with `adapters.deploy: pages` (next to deploy-pages.yml).
+# Three jobs, three levels of trust:
+#   gate    reads teamwain.config.json of the DEFAULT branch (a PR cannot switch itself on or off): profile web-pwa / web-auth and `app.previews` not false (`false` = the run ends here, green).
+#   build   builds the PR (PR code runs HERE, on a GitHub-hosted runner, with contents: read only), stages the build as the artifact `preview-site` (no links, no forbidden folders, size cap;
+#           the service worker gets its own cache name, so the preview can never touch the caches or the worker of production, which lives in the parent folder).
+#   publish the ONLY job with `contents: write`. It runs no project code and has no checkout: it downloads the artifact, checks it again and writes `pr-<N>/` into the orphan branch
+#           `teamwain-previews` (concurrent previews: a refused push is retried). deploy-pages.yml bundles that branch into the site as `preview/pr-<N>/` (T52b, #587).
+#   announce (T52b, #587) starts the Pages deploy (`workflow_dispatch` of deploy-pages.yml on the DEFAULT branch, only when the branch changed) and writes the one comment "Preview: <url>" under the PR
+#           (updated on the next push). It has `actions: write` and `pull-requests: write` but never `contents: write`, and runs no project code. Cleanup after a closed PR: pr-preview-cleanup.yml.
+# T143 (#1306): in a PRIVATE project without Pages the gate (it asks with `pages: read`) says `state=file`: no deploy, and only the pictures (T183) in the preview branch; `build` saves the app as ONE file and `open` writes the link into the same one comment.
+# T183 (#1389): `build` also takes pictures of the finished app (Chrome of the runner, phone and desktop, the first page and at most three addresses of the line `Screens: /, /stock` in the description of the
+#           pull request) and `publish` checks them and writes them as `pr-<N>/pictures/`, in a private project without Pages as the only thing. A picture is drawn by PR code: evidence, never an approval.
+# T185 (#1391): from the checked pictures `publish` makes ONE page "before and after", saves it like the app of T143, and the same one comment gets a second link. No new right.
+# Fork guard: the pull request must come from a branch of THIS repository (a fork never gets a write token); it is repeated on every job.
+# The starter builds with relative paths (`base: './'`) and registers `./sw.js`, so its scope is the folder of the preview; `TEAMWAIN_PREVIEW_BASE` is for projects with an absolute base.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+# One preview per pull request; a newer push cancels the older build (a push to the branch is atomic, a cancelled publish leaves the branch as it was).
+concurrency:
+  group: pr-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # fast path: a repository variable TEAMWAIN_PROFILE out of the web profiles does not start a runner at all; the config of the default branch stays the source of truth
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.fork == false && (vars.TEAMWAIN_PROFILE == '' || contains(fromJSON('["web-pwa","web-auth"]'), vars.TEAMWAIN_PROFILE)) }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      'on': ${{ steps.gate.outputs.on }}
+      state: ${{ steps.gate.outputs.state }}
+      lang: ${{ steps.gate.outputs.result }}
+    steps:
+      # actions/checkout v5.0.1 - only the config of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Preview gate (no config yet, a profile without a web, or previews switched off = green, nothing to do)
+        id: gate
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: pr-preview
+          args: --which=gate --github-output
+
+  build:
+    needs: gate
+    if: ${{ needs.gate.outputs.on == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.fork == false }}
+    # GitHub-hosted: this job runs the code of a pull request, never on a shared server
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      # for a project with an ABSOLUTE base (the starter uses relative paths and ignores it)
+      TEAMWAIN_PREVIEW_BASE: /${{ github.event.repository.name }}/preview/pr-${{ github.event.pull_request.number }}/
+    outputs:
+      staged: ${{ steps.stage.outputs.ok }}
+      pictures: ${{ steps.upload.outputs.artifact-id != '' && steps.pictures.outputs.ok || '' }}
+      app: ${{ steps.app.outputs.target }}
+      app_reason: ${{ steps.app.outputs.reason }}
+      app_url: ${{ steps.app_file.outputs.artifact-url }}
+    steps:
+      # actions/checkout v5.0.1 - the pull request, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Install
+        run: __INSTALL_COMMAND__
+
+      # T263 (#1597): code nobody approved yet never gets the address or the key of the live database. A project with its own TRIAL database sets the variables PREVIEW_SUPABASE_URL and
+      # PREVIEW_SUPABASE_PUBLISHABLE_KEY (public values, never secrets; the live address, also with or without a slash at the end, or the live key in them is refused, a lone slash counts as not set); without them the app with sign-in runs in its demo mode.
+      - name: Build
+        env:
+          VITE_TEAMWAIN_PREVIEW: 'true'
+          VITE_SUPABASE_URL: ${{ (vars.TEAMWAIN_PROFILE == '' || vars.TEAMWAIN_PROFILE == 'web-auth') && vars.PREVIEW_SUPABASE_URL != '/' && vars.PREVIEW_SUPABASE_URL != vars.SUPABASE_URL && format('{0}/', vars.PREVIEW_SUPABASE_URL) != vars.SUPABASE_URL && vars.PREVIEW_SUPABASE_URL != format('{0}/', vars.SUPABASE_URL) && vars.PREVIEW_SUPABASE_PUBLISHABLE_KEY != vars.SUPABASE_PUBLISHABLE_KEY && vars.PREVIEW_SUPABASE_URL || '' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ (vars.TEAMWAIN_PROFILE == '' || vars.TEAMWAIN_PROFILE == 'web-auth') && vars.PREVIEW_SUPABASE_URL != '/' && vars.PREVIEW_SUPABASE_URL != vars.SUPABASE_URL && format('{0}/', vars.PREVIEW_SUPABASE_URL) != vars.SUPABASE_URL && vars.PREVIEW_SUPABASE_URL != format('{0}/', vars.SUPABASE_URL) && vars.PREVIEW_SUPABASE_PUBLISHABLE_KEY != vars.SUPABASE_PUBLISHABLE_KEY && vars.PREVIEW_SUPABASE_PUBLISHABLE_KEY || '' }}
+        run: __BUILD_COMMAND__
+
+      - name: Stage the preview (copy of the build, service worker with its own cache name)
+        id: stage
+        if: needs.gate.outputs.state != 'file'
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        with:
+          task: pr-preview
+          args: --which=stage --number=${{ github.event.pull_request.number }} --github-output
+
+      # T183: it opens the built app, so it belongs to this job (reads only). It ends itself after 45 s; whatever happens here, the preview and the checks go on.
+      - name: Take pictures of the app
+        id: pictures
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        with:
+          task: pr-preview
+          args: --which=pictures --github-output
+
+      # actions/upload-artifact v6.0.0 - the staged folder only (no key, no node_modules); short retention, the branch keeps the preview. Pictures alone never make the run red (full storage).
+      - name: Upload the preview
+        id: upload
+        if: steps.stage.outputs.ok == 'true' || steps.pictures.outputs.ok == 'true'
+        continue-on-error: ${{ steps.stage.outputs.ok != 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: preview-site
+          path: .teamwain-preview/site
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Make the app one file (a private project without Pages)
+        id: app
+        if: needs.gate.outputs.state == 'file'
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        with:
+          task: pr-preview
+          args: --which=app --github-output
+
+      # actions/upload-artifact v7.0.2 - ONE file, not zipped: the browser opens it from the link; only people with access to the project can (T143, #1306). Full storage = no link, never a red run.
+      - name: Save the app
+        id: app_file
+        if: steps.app.outputs.target != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: .teamwain-app/app.html
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+
+  publish:
+    needs: [gate, build]
+    if: ${{ (needs.build.outputs.staged == 'true' || needs.build.outputs.pictures == 'true') && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 10
+    # pictures alone (a private project without Pages) never make the run red; a real preview still fails loudly. The same switch is on every step, so the job itself stays green too.
+    continue-on-error: ${{ needs.build.outputs.staged != 'true' }}
+    # the ONLY write right to the repository contents: the branch `teamwain-previews` (no checkout here, so no credential is stored in a workspace)
+    permissions:
+      contents: write
+    outputs:
+      status: ${{ steps.publish.outputs.status }}
+      compare_url: ${{ steps.compare.outputs.artifact-url }}
+    steps:
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+        continue-on-error: ${{ needs.build.outputs.staged != 'true' }}
+
+      # actions/download-artifact v7.0.0
+      - name: Download the preview
+        id: download
+        continue-on-error: ${{ needs.build.outputs.staged != 'true' }}
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: preview-site
+          path: preview-site
+
+      - name: Write the preview into the branch teamwain-previews
+        id: publish
+        if: steps.download.outcome == 'success'
+        continue-on-error: ${{ needs.build.outputs.staged != 'true' }}
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: pr-preview
+          args: --which=publish --site=preview-site --number=${{ github.event.pull_request.number }} --lang=${{ needs.gate.outputs.lang }} --github-output
+
+      # actions/upload-artifact v7.0.2 - ONE file, not zipped, as the app in `build` (T185, #1391). Full storage = no link, never a red run.
+      - name: Save the page "before and after"
+        id: compare
+        if: steps.publish.outputs.target != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: .teamwain-compare/before-after.html
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+
+  announce:
+    needs: [gate, publish]
+    # only pictures (a private project without Pages) = no site to deploy and no address to write; the answer of the gate alone is enough to stop here
+    if: ${{ needs.gate.outputs.state != 'file' && needs.publish.outputs.status != 'pictures' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 5
+    # no right to write contents: only to start the deploy workflow and to comment under the PR; the checkout reads the config (language, custom domain) of the DEFAULT branch
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: write
+    steps:
+      # actions/checkout v5.0.1 - only the config of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      # before the deploy: when the start of the deploy fails (a disabled workflow, an error of GitHub), the address is already written
+      - name: Comment the address under the pull request (one comment, updated on the next push)
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPARE_URL: ${{ needs.publish.outputs.compare_url }}
+          # the same condition as in the step Build: which database the preview was built with
+          PREVIEW_DATABASE: ${{ vars.PREVIEW_SUPABASE_URL != '/' && vars.PREVIEW_SUPABASE_URL != vars.SUPABASE_URL && format('{0}/', vars.PREVIEW_SUPABASE_URL) != vars.SUPABASE_URL && vars.PREVIEW_SUPABASE_URL != format('{0}/', vars.SUPABASE_URL) && vars.PREVIEW_SUPABASE_PUBLISHABLE_KEY != vars.SUPABASE_PUBLISHABLE_KEY && vars.PREVIEW_SUPABASE_URL != '' && vars.PREVIEW_SUPABASE_PUBLISHABLE_KEY != '' && 'trial' || 'none' }}
+        with:
+          task: pr-preview
+          args: --which=comment --number=${{ github.event.pull_request.number }}
+
+      # a preview that did not change (same files) needs no new deploy
+      - name: Start the Pages deploy (the default branch, bundles the previews)
+        if: needs.publish.outputs.status == 'published'
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: pr-preview
+          args: --which=dispatch --ref=__DEFAULT_BRANCH__
+
+  open:
+    # after `publish` for the link "before and after", but `publish` may be skipped (no picture) or fail: the link to the app never depends on it. A failed build still gets no link.
+    needs: [build, publish]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.build.outputs.app != '' || needs.build.outputs.app_reason != '') && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 5
+    # only the comment; the checkout reads the config (language) of the DEFAULT branch
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # actions/checkout v5.0.1 - only the config of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Open the app (one comment, updated on the next push)
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_URL: ${{ needs.build.outputs.app_url }}
+          APP_REASON: ${{ needs.build.outputs.app_reason }}
+          COMPARE_URL: ${{ needs.publish.outputs.compare_url }}
+        with:
+          task: pr-preview
+          args: --which=open --number=${{ github.event.pull_request.number }}

@@ -1,0 +1,29 @@
+name: PR Tests
+
+# Caller of the teamwain reusable workflow (PR tests by areas). Triggers as upstream: pull_request (never _target), draft and ready.
+on:
+  pull_request:
+    branches: [__DEFAULT_BRANCH__]
+    types: [opened, synchronize, reopened, ready_for_review]
+  # T12b2: the undo task starts the checks of the revert PR this way (a PR made by the workflow token does not start `pull_request`); the ref is the revert branch
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# T69m (#629): a newer push cancels the older PR run (saves minutes); drafts are NOT skipped (projects need green PR tests on a draft).
+# A manual dispatch (undo, T12b2) has its own group by ref and is never cancelled.
+concurrency:
+  group: pr-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pr-tests:
+    permissions:
+      contents: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-pr-tests.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_GATE__'
+      install-command: '__INSTALL_COMMAND__'

@@ -1,0 +1,5 @@
+# The tools of this project (checks and tests) and the dashboard. The app logic itself uses only the Python standard library;
+# streamlit is needed only by src/app/dashboard.py (T17d). Exact versions: a second install must give the same packages.
+pytest==8.4.2
+ruff==0.14.10
+streamlit==1.68.0
