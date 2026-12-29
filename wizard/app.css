@@ -33,6 +33,26 @@ a:not(.btn) { color: var(--link); }
 .work { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 100vh; min-height: 100dvh; padding: var(--space-6) clamp(var(--space-5), 5vw, var(--space-7)) var(--space-5); }
 .top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--tap); }
 #count { margin: 0; color: var(--muted); font-weight: var(--weight-medium); }
+/* T283: the page "Connections" and its button; the step under it is only hidden */
+.top { flex-wrap: wrap; }
+.top > :is(#links-open, .langs) { flex: none; }
+#links-open { margin-left: auto; }
+main[hidden], #links-open[hidden] { display: none; }
+.links { list-style: none; margin: 0; padding: 0; }
+.links li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); padding: var(--space-4) 0; border-top: var(--stroke); }
+.links li > div { flex: 1 1 300px; min-width: 0; }
+.links h3 { margin: 0 0 var(--space-1); }
+.links p { margin: 0; color: var(--muted); }
+.link-state { margin-left: var(--space-2); font-weight: var(--weight-medium); color: var(--muted); }
+.link-state.on { color: var(--ok); }
+.part { margin-top: var(--space-6); }
+.minutes { width: 100%; border-collapse: collapse; margin: 0 0 var(--space-3); }
+.minutes :is(th, td) { padding: var(--space-2) var(--space-2) var(--space-2) 0; text-align: left; font-weight: var(--weight-text); border-bottom: var(--stroke); }
+.minutes .hint { display: block; margin: 0; }
+.links p + p { margin-top: var(--space-1); }
+.minutes thead th { font-weight: var(--weight-strong); }
+.minutes :is(td, thead th:last-child) { padding-right: 0; text-align: right; }
+.ways p { margin: 0 0 var(--space-2); }
 .langs { width: auto; field-sizing: content; min-width: 0; padding: 0 var(--space-2); border-color: transparent; background: transparent; color: var(--muted); }
 /* T222: what a person lets us do, above the button; privacy and terms under every screen; the pages behind them are only in English */
 .hint.rights { margin: 0 0 var(--space-4); }

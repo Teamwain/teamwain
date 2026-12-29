@@ -22,7 +22,8 @@ const MAX_TEXT = 300;
 export const STATE = Object.freeze({ ok: 'ok', dueSoon: 'due-soon', overdue: 'overdue', noDate: 'no-date', futureDate: 'future-date' });
 const DAY_MS = 86_400_000;
 
-const dayNumber = (iso) => { const [y, m, d] = iso.split('-').map(Number); const t = Date.UTC(y, m - 1, d); const back = new Date(t); return back.getUTCFullYear() === y && back.getUTCMonth() === m - 1 && back.getUTCDate() === d ? Math.floor(t / DAY_MS) : null; };
+/** A day `YYYY-MM-DD` as a number, null when the calendar has no such day. */
+export const dayNumber = (iso) => { const [y, m, d] = iso.split('-').map(Number); const t = Date.UTC(y, m - 1, d); const back = new Date(t); return back.getUTCFullYear() === y && back.getUTCMonth() === m - 1 && back.getUTCDate() === d ? Math.floor(t / DAY_MS) : null; };
 
 /**
  * Validate the data `{ schemaVersion: 1, secrets: [...] }`. @returns `{ secrets, errors }` - `secrets` holds only the valid entries, every problem is a line in `errors` (names / paths, never a value).
@@ -55,7 +56,7 @@ export function parseRotationData(raw) {
       if (typeof e[f] !== 'string' || e[f].length > MAX_TEXT || /[\r\n]/.test(e[f])) bad(`${f} must be one line of text up to ${MAX_TEXT} characters`);
       else if (scanText(e[f]).length) bad(`${f} looks like a secret VALUE - the data holds names, dates and links only (the value is not printed)`);
     }
-    if (errors.length === before) secrets.push({ kind: 'bound', warnDays: DEFAULT_WARN_DAYS, lastRotated: null, ...e, lastRotated: e.lastRotated ?? null });
+    if (errors.length === before) secrets.push({ kind: 'bound', warnDays: DEFAULT_WARN_DAYS, ...e, lastRotated: e.lastRotated ?? null });
   });
   return { secrets, errors };
 }

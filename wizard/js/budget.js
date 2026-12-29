@@ -12,6 +12,13 @@
   var RATE_USD_PER_MIN = { linux: 0.006, windows: 0.010, macos: 0.062 };
   // Verified 2026-12-19 https://docs.github.com/en/billing/how-tos/set-up-budgets : Budgets and alerts -> New budget -> "Stop usage when budget limit is reached".
   var BUDGETS_URL = 'https://github.com/settings/billing';
+  /**
+   * What one private project uses a month, the ONLY place of these numbers in the wizard: one part was measured (`part` = its counted minutes), the months follow from it. `basis` = where a month comes from: `computed` = calculated from the jobs that run by themselves, `estimate` = the measured part times the working days. `source` = where the measurement is described (a test compares every number with it), `date` = the day it was finished.
+   * It holds for a project the wizard sets up with Claude (`ai.mode: chat-task`): there the Dispatcher runs only by hand.
+   */
+  var MEASURED = { date: '2026-12-29', source: 'docs/servery.md', part: 25, rows: [{ id: 'idle', minutes: 45, basis: 'computed' }, { id: 'one', minutes: 600, basis: 'estimate' }, { id: 'three', minutes: 1700, basis: 'estimate' }, { id: 'five', minutes: 2800, basis: 'estimate' }] };
+  /** Does the Dispatcher really run by the clock? Only with an AI the wizard connects without `chat-task` (buildAnswers of model.js sends that mode for Claude alone). */
+  function ticks(choice) { return choice === 'chatgpt' || choice === 'copilot'; }
   // Mirrors ACTIONS_DEFAULTS.cron in core/dispatch/actions-config.mjs ('*/15 * * * *') and the "actions" column of docs/servery.md (1-2 min per run); a test compares the cron with the source.
   var TICK_EVERY_MIN = 15;
   var TICK_RUN_MIN = { low: 1, high: 2 };
@@ -24,23 +31,31 @@
   function approxMinutes(usd) { return Math.round(usd / RATE_USD_PER_MIN.linux); }
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
-  /** `visibility` 'public'|'private', `hasServer` true|false, `plan` 'free'|'pro'|'team'; anything else = not answered. Not answered visibility: no steps. */
+  /** Every number of the texts as a person of this language writes it: the measured ones, the range of the Dispatcher, the included minutes and how many new parts the free ones cover, and the day of the measurement. */
+  function wordsOf(lang) {
+    var n = new Intl.NumberFormat(lang || 'en'), out = { low: n.format(ESTIMATE.low), high: n.format(ESTIMATE.high), free: n.format(approxMinutes(PLAN_INCLUDED_USD.free)), paid: n.format(approxMinutes(PLAN_INCLUDED_USD.pro)), usd: n.format(PLAN_INCLUDED_USD.free), part: n.format(MEASURED.part), parts: n.format(Math.round(approxMinutes(PLAN_INCLUDED_USD.free) / MEASURED.part)) };
+    out.date = new Intl.DateTimeFormat(lang || 'en', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(MEASURED.date + 'T00:00:00Z'));
+    MEASURED.rows.forEach(function (r) { out[r.id] = n.format(r.minutes); });
+    return out;
+  }
+
+  /** `ticks` = the Dispatcher runs by the clock (see above), `lang` = how numbers are written. `visibility` 'public'|'private', `hasServer` true|false, `plan` 'free'|'pro'|'team'; anything else = not answered. Not answered visibility: no steps. */
   function budgetPlan(o) {
     o = o || {};
     var vis = VISIBILITIES.indexOf(o.visibility) >= 0 ? o.visibility : undefined;
     var plan = PLANS.indexOf(o.plan) >= 0 ? o.plan : undefined;
-    var out = { steps: [], required: false, included: null, includedMinutes: 0, estimate: { low: ESTIMATE.low, high: ESTIMATE.high }, budgetsUrl: BUDGETS_URL, vars: {} };
+    var out = { steps: [], required: false, included: null, includedMinutes: 0, estimate: o.ticks === true ? { low: ESTIMATE.low, high: ESTIMATE.high } : null, budgetsUrl: BUDGETS_URL, vars: {} };
     var usd = plan ? PLAN_INCLUDED_USD[plan] : 0;
-    out.vars = { low: ESTIMATE.low, high: ESTIMATE.high, rate: RATE_USD_PER_MIN.linux, usd: usd, minutes: usd ? approxMinutes(usd) : 0, url: BUDGETS_URL };
+    out.vars = Object.assign(wordsOf(o.lang), { rate: RATE_USD_PER_MIN.linux, usd: usd, minutes: usd ? approxMinutes(usd) : 0, url: BUDGETS_URL });
     if (!vis) return out;
     if (vis === 'public') {
       out.steps = ['budget.public.free', 'budget.public.optional'];
     } else {
       out.required = true;
-      if (o.hasServer !== true) out.steps.push('budget.private.estimate');
+      out.steps.push(o.ticks === true ? 'budget.private.estimate' : 'budget.private.measured'); // a server of the person changes neither: it takes over only their own tests
       if (plan) {
         out.included = { usd: usd, approxLinuxMinutes: approxMinutes(usd) }; out.includedMinutes = out.included.approxLinuxMinutes; out.steps.push('budget.private.included');
-        if (o.hasServer !== true && out.included.approxLinuxMinutes < ESTIMATE.high) out.steps.push('budget.private.over');
+        if (o.ticks === true && out.included.approxLinuxMinutes < ESTIMATE.high) out.steps.push('budget.private.over');
       }
       out.steps.push('budget.private.setBudget');
     }
@@ -51,7 +66,7 @@
   /** The section HTML. Only values from the fixed lists reach the markup; every text is escaped. `state.budgetVis`, `state.budgetPlan`, `state.hasServer` ('yes'|'no'). */
   function renderBudget(state, tr) {
     state = state || {};
-    var p = budgetPlan({ visibility: state.budgetVis, plan: state.budgetPlan, hasServer: state.hasServer === 'yes' });
+    var p = budgetPlan({ visibility: state.budgetVis, plan: state.budgetPlan, hasServer: state.hasServer === 'yes', ticks: ticks((state.ai || {}).choice), lang: state.lang });
     var vis = VISIBILITIES.indexOf(state.budgetVis) >= 0 ? state.budgetVis : '';
     var pick = VISIBILITIES.map(function (k) {
       var on = vis === k;
@@ -67,5 +82,5 @@
     return '<section class="card budget"><h3>' + esc(tr('budget.title')) + '</h3><p class="hint">' + esc(tr('budget.lead')) + '</p><div class="cards two">' + pick + '</div>' + select + steps + a + '</section>';
   }
 
-  return { budgetPlan: budgetPlan, renderBudget: renderBudget, PLAN_INCLUDED_USD: PLAN_INCLUDED_USD, RATE_USD_PER_MIN: RATE_USD_PER_MIN, BUDGETS_URL: BUDGETS_URL, ESTIMATE: ESTIMATE, TICK_EVERY_MIN: TICK_EVERY_MIN, TICK_RUN_MIN: TICK_RUN_MIN, VISIBILITIES: VISIBILITIES, PLANS: PLANS };
+  return { MEASURED: MEASURED, ticks: ticks, wordsOf: wordsOf, budgetPlan: budgetPlan, renderBudget: renderBudget, PLAN_INCLUDED_USD: PLAN_INCLUDED_USD, RATE_USD_PER_MIN: RATE_USD_PER_MIN, BUDGETS_URL: BUDGETS_URL, ESTIMATE: ESTIMATE, TICK_EVERY_MIN: TICK_EVERY_MIN, TICK_RUN_MIN: TICK_RUN_MIN, VISIBILITIES: VISIBILITIES, PLANS: PLANS };
 });

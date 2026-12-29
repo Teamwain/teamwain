@@ -93,6 +93,7 @@
   "sync.sitesOff": "pozor: {path} tu zůstává, protože část, ke které patří, je vypnutá. AI proto dál smí číst prověřené weby bez ptaní. Jestli to nechcete, smažte ho a z .claude/settings.json odeberte řádky WebFetch s těmi weby.",
   "sync.pinsNewer": "piny jsou novější než tento teamwain ({version}) nebo to není verzní tag — nechávám je beze změny; spusťte novější vydání: `npx github:teamwain/teamwain#<verze> sync`",
   "sync.orphan": "osiřelý: {path} je sledovaný, ale už není součástí plánu (nedotčeno)",
+  "sync.smallRunner": "úspora: {roles} běží na {old}. V soukromém projektu platíte za krátké úlohy na {small} asi třetinu; dlouhé zůstanou na větším stroji samy. Sync vaše nastavení nemění. Chcete-li to, zapište v teamwain.config.json do \"runners\": {value} a spusťte sync znovu",
   "sync.summary": "sync: {files} souborů, {changed} změněno, {conflicts} konfliktů",
   "sync.summaryCheck": "sync --check: {files} souborů, {changed} ke změně, {conflicts} konfliktů",
   "init.attention.packageCreated": "pozor: projekt nemá package.json, proto vznikl minimální (+ package-lock.json): private, bez závislostí, skripty `build`, `check` a `check:full` jen vypíšou „no checks yet“ a skončí s 0. Nahraďte je svými příkazy; `npm ci` s lockfilem dál funguje.",

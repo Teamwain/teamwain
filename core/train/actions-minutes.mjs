@@ -13,8 +13,8 @@ export const windowStartIso = (now) => new Date(now.getTime() - 24 * 3600 * 1000
 /** Start of the current UTC month as ISO without milliseconds (window for the monthly quota watch, T69h). */
 export const monthStartIso = (now) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-/** Billing multiplier of the job's OS from its runner labels (macOS ×10, Windows ×2, else ×1). Jobs without labels count ×1. */
-export const OS_MULTIPLIERS = { macos: 10, windows: 2 };
+/** Billing multiplier of the job's machine from its runner labels (macOS ×10, Windows ×2, the small `ubuntu-slim` a third: $0.002 against $0.006, T280; else ×1). Jobs without labels count ×1. */
+export const OS_MULTIPLIERS = { macos: 10, windows: 2, 'ubuntu-slim': 1 / 3 };
 export function osMultiplier(job) {
   const labels = (job?.labels ?? []).map((l) => String(l).toLowerCase());
   for (const [os, m] of Object.entries(OS_MULTIPLIERS)) if (labels.some((l) => l.includes(os))) return m;
@@ -38,14 +38,16 @@ export function forecastUsd(spent24hUsd, now) {
   return spent24hUsd * days;
 }
 
-/** Estimate from the repo. `client` = GitHub client (call). Returns { minutes, usd, forecast, runs, incomplete }. */
+/** Estimate from the repo. `client` = GitHub client (call). Returns { minutes, likely, usd, forecast, runs, incomplete }: `minutes` = what was counted (whole standard minutes), `likely` (T280) = the same scaled
+ *  to all runs GitHub reports when only the newest `maxRuns` were read; without it a busy month would look half empty and the warning would come too late. */
 export async function estimateActionsMinutes(client, now = new Date(), { maxRuns = DEFAULT_MAX_RUNS, since: sinceIso = windowStartIso(now) } = {}) {
   const runs = [];
-  let incomplete = false;
+  let incomplete = false; let total = 0;
   const since = encodeURIComponent(`>=${sinceIso}`);
   for (let page = 1; ; page += 1) {
     const data = await client.call('GET', `/actions/runs?created=${since}&per_page=100&page=${page}`);
     const items = data?.workflow_runs ?? [];
+    total = Math.max(total, Number(data?.total_count) || 0);
     runs.push(...items);
     if (runs.length >= maxRuns) { incomplete = items.length === 100 || runs.length > maxRuns; break; }
     if (items.length < 100) break;
@@ -57,7 +59,8 @@ export async function estimateActionsMinutes(client, now = new Date(), { maxRuns
     for (const j of data?.jobs ?? []) if (isHostedJob(j)) minutes += jobMinutes(j) * osMultiplier(j);
   }
   const usd = minutes * USD_PER_MIN;
-  return { minutes, usd, forecast: forecastUsd(usd, now), runs: runs.length, incomplete };
+  const likely = Math.round(minutes * (incomplete ? Math.max(1, total / runs.length) : 1));
+  return { minutes: Math.round(minutes), likely, usd, forecast: forecastUsd(usd, now), runs: runs.length, incomplete };
 }
 
 const money = (n) => `$${n.toFixed(2)}`;

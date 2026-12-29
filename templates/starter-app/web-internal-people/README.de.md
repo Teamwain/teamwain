@@ -23,6 +23,8 @@ npx --yes github:teamwain/teamwain#v0.9.0 office setup --lang de --admin deine@e
 4. Löschen Sie den Schlüssel aus dem ersten Schritt, der Befehl nennt den Link.
 5. Laden Sie Leute erst ein, wenn Sie sie in mindestens eine App gelassen haben. Wer nur in Personen steht, bekommt keinen Code per E-Mail.
 
+**So melden sich die Leute an:** heute mit einem Code, der per E-Mail kommt. **In Vorbereitung:** das Firmenkonto von Google oder Microsoft als erste Wahl, der Code bleibt als Reserve. Wer wohin darf, entscheidet weiterhin nur die Liste der Personen.
+
 Administratoren melden sich in der Verwaltung mit ihrem Cloudflare-Konto an, legen Sie keine eigene OAuth-Anwendung auf GitHub an. **Wollen Sie von ihnen auch einen zweiten Schritt (etwa das Telefon)?** Geben Sie in Zero Trust dem App Launcher dieselbe Regel, die die Verwaltung hat, `Teamwain: administrators` (Access controls → Access settings). Das Telefon fügt man dort hinzu, ohne Regel kommt niemand hinein.
 
 Sie können den Befehl jederzeit wieder starten, Vorhandenes bleibt. Später möglich: `--mail-from hinweise@firma.de` (Nachrichten an Administratoren per E-Mail, die Domain muss in Cloudflare Email eingeschaltet sein), `--server` (Sicherungen auf dem Firmenserver), `--renew` (neue Schlüssel, etwa wenn ein Administrator geht), `--github firma` (die Erinnerung beim Entfernen eines Erstellers führt dann direkt zu den Mitgliedern Ihrer Organisation, `GITHUB_MEMBERS_URL`). In der Einladung steht die Adresse der Startseite (`APPS_URL`).

@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { wiz, json, source } from './helpers.mjs';
+import { wiz, json, source, CLOSED_LINKS } from './helpers.mjs';
 
 const M = wiz('model');
 const en = json('locales/en/wizard.json');
@@ -31,7 +31,7 @@ async function boot({ aiWindow = '8-18', hours = true, opened = true, app = sour
   const doc = { getElementById: (id) => (id === 'app' ? root : el()), querySelectorAll: () => [], addEventListener: (type, fn) => { handlers[type] = fn; }, documentElement: {}, activeElement: null, visibilityState: 'visible' };
   // the advisor is a stub: its real parser is copied next to the page only when the site is staged
   const win = {
-    WizardModel: M, WizardLangs: wiz('langs'), WizardPages: wiz('pages'), WizardPlan: wiz('plan'), WizardOffice: wiz('office'), WizardSky: wiz('sky'), WizardDraft: wiz('draft'), WizardProject: wiz('project'), WizardOwner: wiz('owner'), WizardMake: wiz('make'), WizardRender: render, WizardApi: { createApi: () => api }, WizardAdvisor: { createAdvisor: () => ({ parse: async () => ({ ok: true }) }) }, WizardNoToken: wiz('notoken'), WizardServer: wiz('server'), WizardIdeas: wiz('ideas'), WizardBuild: wiz('build'), WizardInvite: wiz('invite'),
+    WizardModel: M, WizardLangs: wiz('langs'), WizardPages: wiz('pages'), WizardConnections: CLOSED_LINKS, WizardPlan: wiz('plan'), WizardOffice: wiz('office'), WizardSky: wiz('sky'), WizardDraft: wiz('draft'), WizardProject: wiz('project'), WizardOwner: wiz('owner'), WizardMake: wiz('make'), WizardRender: render, WizardApi: { createApi: () => api }, WizardAdvisor: { createAdvisor: () => ({ parse: async () => ({ ok: true }) }) }, WizardNoToken: wiz('notoken'), WizardServer: wiz('server'), WizardIdeas: wiz('ideas'), WizardBuild: wiz('build'), WizardInvite: wiz('invite'),
     location: { hash: '', pathname: '/', search: '' }, history: { replaceState() {} }, addEventListener() {}, scrollTo() {}, sessionStorage: store, localStorage: store, document: doc,
   };
   const fetchStub = async (url) => ({ ok: true, json: async () => (url === 'config.json' ? { ...json('wizard/config.json'), hours } : json(url)) });

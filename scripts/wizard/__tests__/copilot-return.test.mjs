@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 import { join } from 'node:path';
 import { LANGUAGES } from '#core/i18n/index.mjs';
 import { COPILOT_RESULTS } from '../../../worker/src/copilot.mjs';
-import { wiz, mutant, json, source, WIZ } from './helpers.mjs';
+import { wiz, mutant, json, source, WIZ, CLOSED_LINKS } from './helpers.mjs';
 
 const NT = wiz('notoken');
 const M = wiz('model');
@@ -52,7 +52,7 @@ async function boot(hash) {
   const el = () => ({ textContent: '', setAttribute() {}, getAttribute() { return null; }, addEventListener() {}, querySelector() { return null; }, contains() { return false; }, closest() { return null; }, innerHTML: '' });
   const root = el();
   const win = {
-    WizardModel: M, WizardLangs: wiz('langs'), WizardPages: wiz('pages'), WizardPlan: wiz('plan'), WizardOffice: wiz('office'), WizardSky: wiz('sky'), WizardDraft: wiz('draft'), WizardProject: wiz('project'), WizardOwner: wiz('owner'), WizardMake: wiz('make'), WizardRender: R, WizardApi: wiz('api'), WizardAdvisor: wiz('advisor'), WizardNoToken: NT, WizardIdeas: wiz('ideas'), WizardBuild: wiz('build'), WizardInvite: wiz('invite'),
+    WizardModel: M, WizardLangs: wiz('langs'), WizardPages: wiz('pages'), WizardConnections: CLOSED_LINKS, WizardPlan: wiz('plan'), WizardOffice: wiz('office'), WizardSky: wiz('sky'), WizardDraft: wiz('draft'), WizardProject: wiz('project'), WizardOwner: wiz('owner'), WizardMake: wiz('make'), WizardRender: R, WizardApi: wiz('api'), WizardAdvisor: wiz('advisor'), WizardNoToken: NT, WizardIdeas: wiz('ideas'), WizardBuild: wiz('build'), WizardInvite: wiz('invite'),
     location: { hash, pathname: '/wizard/', search: '' }, history: { replaceState: (...a) => replaced.push(a) },
     addEventListener() {}, scrollTo() {}, open() { return null; },
   };

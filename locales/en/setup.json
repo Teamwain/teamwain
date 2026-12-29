@@ -49,7 +49,7 @@
   "plan.trialIssue": "  8. trial issue: `prompt` + `prompt:navrh`, a small safe task (it will not start by itself)",
   "plan.summary": "  9. summary \"done / still to do by hand\"",
   "plan.privateActions": "  Note: in a PRIVATE repository running through Actions uses up minutes (estimate: docs/servery.md); the wizard says so and recommends a server, a longer interval or a public repository.",
-  "plan.cost": "  Cost: {roles} run on GitHub-hosted runners in a private repository — roughly {minutes} min/month ≈ ${usd} (≈ {x}× the {pro} min of Pro). Rough estimate; your own server: docs/servery.md{macos}",
+  "plan.cost": "  Cost: {roles} run on GitHub-hosted runners in a private repository — roughly {minutes} min/month ≈ ${usd} (by price ≈ {xFree}× the Free allowance of ${free}, {x}× the Pro allowance of ${pro}). Rough estimate; your own server: docs/servery.md{macos}",
   "manual.login": "Log in to GitHub: `gh auth login` (no personal token in the repo).",
   "manual.secrets": "Never type secrets (keys, tokens, webhook URLs) on the command line or into the repo. The wizard stores them in GitHub environments through `gh secret set` (the value on stdin); add what you skipped with the same command and `teamwain doctor --online` reports it while it is missing.",
   "manual.config": "In `teamwain.config.json` replace the `SET-*` / `SET_*` values (doctor reports them), then run `teamwain sync`.",

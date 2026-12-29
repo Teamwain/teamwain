@@ -93,6 +93,7 @@
   "sync.sitesOff": "Achtung: {path} bleibt hier, weil der Teil, zu dem es gehört, ausgeschaltet ist. Die KI darf die geprüften Websites also weiter ohne Rückfrage lesen. Wenn Sie das nicht wollen, löschen Sie die Datei und entfernen Sie die WebFetch-Zeilen mit diesen Websites aus .claude/settings.json.",
   "sync.pinsNewer": "Pins sind neuer als dieses teamwain ({version}) oder kein Versions-Tag — bleiben unverändert; starten Sie eine neuere Version: `npx github:teamwain/teamwain#<Version> sync`",
   "sync.orphan": "verwaist: {path} wird verfolgt, gehört aber nicht mehr zum Plan (unangetastet)",
+  "sync.smallRunner": "Ersparnis: {roles} laufen auf {old}. In einem privaten Projekt kosten kurze Jobs auf {small} etwa ein Drittel; die langen bleiben von selbst auf der größeren Maschine. Sync ändert Ihre Einstellungen nicht. Wenn Sie es möchten, tragen Sie in teamwain.config.json unter \"runners\" ein: {value} und starten Sie sync erneut",
   "sync.summary": "sync: {files} Dateien, {changed} geändert, {conflicts} Konflikt(e)",
   "sync.summaryCheck": "sync --check: {files} Dateien, {changed} zu ändern, {conflicts} Konflikt(e)",
   "init.attention.packageCreated": "Achtung: Das Projekt hatte keine package.json, daher wurde eine minimale (+ package-lock.json) geschrieben: privat, ohne Abhängigkeiten; die Skripte `build`, `check` und `check:full` geben nur „no checks yet“ aus und enden mit 0. Ersetzen Sie sie durch Ihre echten Befehle; `npm ci` funktioniert mit der Lockdatei weiter.",

@@ -27,7 +27,7 @@ test('chat-task: no Routine / id / token item, "Finish with Claude" instead; tic
   assert.ok(!ids.includes('routines'));
   const body = checklistBody(rows(profile({ aiMode: 'chat-task' })), 'en');
   assert.doesNotMatch(body, /TEAMWAIN_DISPATCH_ENV/);
-  assert.match(body, /Finish with Claude/);
+  assert.match(body, /Open Claude/);
   resetMissing();
   for (const lang of LANGUAGES) itemText(installItems(profile({ aiMode: 'chat-task' })).find((i) => i.id === 'finish-with-claude'), lang);
   assert.deepEqual(missingKeys(), []);

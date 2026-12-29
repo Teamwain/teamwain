@@ -1,6 +1,6 @@
 // core/init/workflows.mjs — fills the `__PLACEHOLDER__` caller workflows (templates/workflows) from teamwain.config.json.
 // The placeholders and their sources are listed in templates/workflows/README.md. Nothing here is free text from a user: every value comes from the validated config.
-import { macosRunner, macosRunsOn } from '#core/config/runners-macos.mjs';
+import { macosRunner, macosRunsOn } from '#core/config/runners-macos.mjs'; import { fitRunners } from '#core/runners/job-sizes.mjs';
 import { AGENT_CLI_TEMPLATES, agentCliTemplate, agentCliValues, stateValues } from '#adapters/sessions-agent-cli/lib/workflow-values.mjs';
 import { DEPLOY_FILE_KEYS, trainNames } from '#core/train/names.mjs';
 import { actionsValues } from '#core/dispatch/actions-config.mjs';
@@ -245,7 +245,7 @@ const WHERE = { __AGENT__: 'adapterOptions.sessions-agent-cli.agent', __AGENT_EN
  */
 export function fillWorkflow(text, values, name = 'workflow') {
   const problems = [];
-  let source = applyCrons(String(text), values.zoneCrons, name);
+  let source = fitRunners(applyCrons(String(text), values.zoneCrons, name), values, name); // T280: a long job never lands on the small machine
   // T17c: no report issue = the job `report` (the only one with `issues: write`) is not in the rendered file; the markers must be there (else the job would silently stay)
   if (values.__APP_SCHEDULE_REPORT_ISSUE__ === '' && source.includes('__APP_SCHEDULE_REPORT_ISSUE__')) {
     if (!REPORT_RE.test(source)) throw new Error(`${name}: the REPORT markers are missing, the report job cannot be left out`);

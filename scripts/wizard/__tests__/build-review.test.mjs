@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { parseAdvisorResult } from '#core/profiles/advisor-result.mjs';
 import { LANGUAGES } from '#core/i18n/index.mjs';
-import { wiz, json, WIZ } from './helpers.mjs';
+import { wiz, json, WIZ, CLOSED_LINKS } from './helpers.mjs';
 
 const M = wiz('model');
 const PARAMS = { audience: 'team', devices: ['computer'], distribution: 'link', data: 'shared', offline: 'no', visibility: 'public', has: { mac: false, appleDev: false, googlePlay: false }, budget: '0', native: [] };
@@ -23,7 +23,7 @@ async function boot(draft = { solo: true, screen: 'project', projectName: 'muj-o
   root.addEventListener = (type, fn) => { on[type] = fn; };
   root.querySelector = (s) => (s === '#f-description' && root.innerHTML.includes('id="f-description"') ? node('f-description') : null);
   const api = { loginUrl: () => '/login', startUrl: () => '/start', hasSession: () => true, closing: () => false, me: async () => ({ login: 'jana' }), lookup: async () => ({ exists: true, appInstalled: true, scope: 'selected' }), createProject: async (n, a) => { sent.push(a); return {}; }, progress: async () => ({ steps: [] }), ...over };
-  const win = { WizardModel: M, WizardLangs: wiz('langs'), WizardPages: wiz('pages'), WizardPlan: wiz('plan'), WizardOffice: wiz('office'), WizardSky: wiz('sky'), WizardDraft: wiz('draft'), WizardProject: wiz('project'), WizardOwner: wiz('owner'), WizardMake: wiz('make'), WizardRender: wiz('render'), WizardApi: { createApi: () => api }, WizardAdvisor: { createAdvisor: () => wiz('advisor').createAdvisor(async () => ({ parseAdvisorResult })) }, WizardNoToken: wiz('notoken'), WizardServer: wiz('server'), WizardIdeas: wiz('ideas'), WizardBuild: wiz('build'), WizardInvite: wiz('invite'), location: { hash: '', pathname: '/', search: '' }, history: { replaceState() {} }, addEventListener() {}, scrollTo() {}, sessionStorage: { getItem: () => JSON.stringify(draft), setItem() {}, removeItem() {} } };
+  const win = { WizardModel: M, WizardLangs: wiz('langs'), WizardPages: wiz('pages'), WizardConnections: CLOSED_LINKS, WizardPlan: wiz('plan'), WizardOffice: wiz('office'), WizardSky: wiz('sky'), WizardDraft: wiz('draft'), WizardProject: wiz('project'), WizardOwner: wiz('owner'), WizardMake: wiz('make'), WizardRender: wiz('render'), WizardApi: { createApi: () => api }, WizardAdvisor: { createAdvisor: () => wiz('advisor').createAdvisor(async () => ({ parseAdvisorResult })) }, WizardNoToken: wiz('notoken'), WizardServer: wiz('server'), WizardIdeas: wiz('ideas'), WizardBuild: wiz('build'), WizardInvite: wiz('invite'), location: { hash: '', pathname: '/', search: '' }, history: { replaceState() {} }, addEventListener() {}, scrollTo() {}, sessionStorage: { getItem: () => JSON.stringify(draft), setItem() {}, removeItem() {} } };
   const doc = { getElementById: (id) => (id === 'app' ? root : id === 'advisor-message' && !root.innerHTML.includes('id="advisor-message"') ? null : node(id)), querySelectorAll: () => [], addEventListener() {}, documentElement: {}, activeElement: null, title: '' };
   const fetchStub = async (u) => ({ ok: true, json: async () => (u === 'config.json' ? json('wizard/config.json') : json(u)) });
   runInNewContext(readFileSync(join(WIZ, 'js', 'app.js'), 'utf8'), { window: win, document: doc, fetch: fetchStub, navigator: { language: 'en' }, Intl, setTimeout, setInterval: () => 1, clearInterval() {}, Date, String, Array, Object, JSON, Math });

@@ -56,7 +56,7 @@ describe('doctor: first run of the hourly routine (online, ai.mode chat-task)', 
   test('no trace more than 2 hours after the install = a warning with advice (reopen "Finish with Claude"); within 2 hours = a quiet info', async () => {
     const late = await checkHourlyRoutineOnline(client(), facts(at(FIRST_RUN_GRACE_MS + 60e3)));
     assert.deepEqual(ids(late), ['warn:hourly-routine']);
-    assert.match(late[0].message, /Finish with Claude/);
+    assert.match(late[0].message, /Open Claude/);
     assert.match(late[0].message, /connect the repo/);
     assert.deepEqual(ids(await checkHourlyRoutineOnline(client(), facts(at(FIRST_RUN_GRACE_MS - 60e3)))), ['info:hourly-routine']);
   });

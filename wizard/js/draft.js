@@ -197,7 +197,7 @@
     state.since = 0; state.over = p.name;
     p.finished = p.name; p.lookup = { exists: true, private: done.isPrivate };
     state.login = str(done.login); p.startedBy = p.startedBy || state.login; state.sessionOver = true;
-    state.progress = { steps: ['install', 'ai'].map(function (id) { return { id: id, state: 'done' }; }), pulpitUrl: str(done.pulpitUrl) };
+    state.progress = { steps: ['install', 'ai'].map(function (id) { return { id: id, state: 'done' }; }), pulpitUrl: str(done.pulpitUrl), kept: true }; // `kept`: remembered, nobody has said it to this page (connections.js)
   }
 
   return { KEY: KEY, KEEP_MS: KEEP_MS, store: store, save: save, read: read, apply: apply, isFinished: isFinished, isMine: isMine, sameAccount: sameAccount, signedIn: signedIn, endVisit: endVisit, toList: toList, leave: leave, begun: begun, known: known, unstart: unstart, startedElsewhere: startedElsewhere, alone: alone, sending: sending, refused: refused, sentBefore: sentBefore };

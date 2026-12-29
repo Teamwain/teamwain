@@ -14,7 +14,7 @@ const TICK = '.github/workflows/dispatch-tick.yml';
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const cfg = (extra = {}, aiMode) => {
   const base = starterConfig({ repo: 'o/r', owner: 'o', deploy: 'pages', sessions: 'claude-routines', dispatch: 'actions', repoRef: 'github.repository', ...(aiMode ? { aiMode } : {}) });
-  return parseProjectConfig({ ...base, files: { dispatch: 'deploy/dispatch.json' }, dispatch: { ...base.dispatch, actions: { ...(base.dispatch?.actions ?? {}), ...extra } } });
+  return parseProjectConfig({ ...base, runners: undefined, files: { dispatch: 'deploy/dispatch.json' }, dispatch: { ...base.dispatch, actions: { ...(base.dispatch?.actions ?? {}), ...extra } } });
 };
 const tick = (c) => buildPlan(c, { vars: {}, ref: 'v1.2.3' }).files.find((f) => f.path === TICK)?.text;
 

@@ -29,11 +29,13 @@ test('decision: same level twice = one notification, warn → brake notifies aga
 test('new month resets the period key', () => assert.notEqual(periodOf(NOW), periodOf(new Date('2027-01-01T00:00:00Z'))));
 test('public repo → unlimited quota; plan quotas', () => {
   assert.equal(quotaFor({}, { isPublic: true }), Infinity);
-  assert.equal(quotaFor({ plan: 'free' }), 2000); assert.equal(quotaFor({}), 3000); assert.equal(quotaFor({ plan: 'Enterprise' }), 50000);
+  assert.equal(quotaFor({ plan: 'free' }), 2000); assert.equal(quotaFor({}), 2000, 'T280: no plan = the free account'); assert.equal(quotaFor({ plan: 'Enterprise' }), 50000);
   assert.ok(Number.isNaN(quotaFor({ plan: 'entrprise' })), 'unknown plan = NaN');
 });
 test('text: warn and brake', () => {
-  assert.match(watchText({ level: 'warn', used: 2400, included: 3000, now: NOW }), /80 %.*zbývá ~600 min/s);
+  const warn = watchText({ level: 'warn', used: 2400, included: 3000, now: NOW });
+  assert.match(warn, /80 % balíčku \(podle ceny strojů \$14\.40 z \$18\.00\) → tempo ~\$0\.76 za den/);
+  for (const text of [warn, watchText({ level: 'brake', used: 2900, included: 3000, now: NOW })]) assert.doesNotMatch(text, /zbývá|\d min/, 'what the account has left is unknown and the converted minutes are not real ones');
   assert.match(watchText({ level: 'brake', used: 2900, included: 3000, now: NOW, braked: true }), /brzda vlaku zatažena/);
   assert.equal(watchText({ level: 'ok', used: 1, included: 100, now: NOW }), '');
 });
@@ -46,6 +48,8 @@ test('os multiplier and month window; estimate with since', async () => {
   assert.equal(r.minutes, 10); assert.match(paths[0], /2026-12-01T00%3A00%3A00Z/);
 });
 
+// T280: from 80 % up the watch also opens the one warning issue; these tests are about the brake
+const brakes = (writes) => writes.filter(([m, p, b]) => m === 'POST' && p === '/issues' && b.body.includes(MINUTES_BRAKE_MARKER));
 const mk = ({ minutes, incomplete = false, brake = [], closed = [], priv = true, fail = false, plan, mode = 'brake' }) => {
   const writes = []; const sent = []; const logs = [];
   const client = { call: async (m, p, b) => { if (m === 'GET') return { private: priv }; writes.push([m, p, b]); return {}; }, paginate: async (p) => (p.includes('state=closed') ? closed : brake) };
@@ -55,15 +59,15 @@ const mk = ({ minutes, incomplete = false, brake = [], closed = [], priv = true,
 };
 test('run: 95 % opens one brake issue and notifies; DRY_RUN writes nothing', async () => {
   const a = mk({ minutes: 2900 }); await a.run();
-  assert.ok(a.writes.some(([m, p]) => m === 'POST' && p === '/issues')); assert.equal(a.sent.length, 1);
+  assert.equal(brakes(a.writes).length, 1); assert.equal(a.sent.length, 1);
   const b = mk({ minutes: 2900 }); await b.run(true);
   assert.equal(b.writes.length, 0); assert.equal(b.sent.length, 0);
 });
 test('run: open brake / incomplete → no issue; read failure → no brake', async () => {
-  const a = mk({ minutes: 2900, brake: [{ number: 5 }] }); await a.run(); assert.equal(a.writes.length, 0);
+  const a = mk({ minutes: 2900, brake: [{ number: 5 }] }); await a.run(); assert.equal(brakes(a.writes).length, 0);
   const b = mk({ minutes: 2900, incomplete: true }); await b.run();
-  assert.ok(b.writes.some(([m, p]) => m === 'POST' && p === '/issues'), 'lower bound >= 95 % brakes'); assert.match(b.sent[0], /aspoň 97 %/);
-  const b2 = mk({ minutes: 2500, incomplete: true }); await b2.run(); assert.equal(b2.writes.length, 0); assert.match(b2.sent[0], /odhad neúplný/);
+  assert.equal(brakes(b.writes).length, 1, 'lower bound >= 95 % brakes'); assert.match(b.sent[0], /145 % balíčku.*odhad: spočítané jen nejnovější běhy/);
+  const b2 = mk({ minutes: 2500, incomplete: true }); await b2.run(); assert.equal(brakes(b2.writes).length, 0); assert.match(b2.sent[0], /odhad: spočítané jen nejnovější běhy/);
   const c = mk({ minutes: 0, fail: true }); const r = await c.run(); assert.equal(r.error, true); assert.equal(c.writes.length, 0);
 });
 test('run: public repo does nothing', async () => {
@@ -71,9 +75,9 @@ test('run: public repo does nothing', async () => {
 });
 test('run: brake closed this month → no new brake; closed last month → brake allowed', async () => {
   const a = mk({ minutes: 2900, closed: [{ number: 7, body: MINUTES_BRAKE_MARKER, closed_at: '2026-12-10T08:00:00Z' }] }); await a.run();
-  assert.equal(a.writes.length, 0); assert.doesNotMatch(a.sent[0] ?? '', /zatažena/);
+  assert.equal(brakes(a.writes).length, 0); assert.doesNotMatch(a.sent[0] ?? '', /zatažena/);
   const b = mk({ minutes: 2900, closed: [{ number: 7, body: MINUTES_BRAKE_MARKER, closed_at: '2026-11-28T08:00:00Z' }] }); await b.run();
-  assert.ok(b.writes.some(([m, p]) => m === 'POST' && p === '/issues'));
+  assert.equal(brakes(b.writes).length, 1);
 });
 test('run: unknown plan → no brake, one line; enterprise 2900 min is fine', async () => {
   const a = mk({ minutes: 2900, plan: 'entrprise' }); const r = await a.run();
@@ -82,15 +86,14 @@ test('run: unknown plan → no brake, one line; enterprise 2900 min is fine', as
 });
 test('run: closed brake without our marker does not block a new brake', async () => {
   const a = mk({ minutes: 2900, closed: [{ number: 8, body: 'manual STOP', closed_at: '2026-12-10T08:00:00Z' }] }); await a.run();
-  assert.ok(a.writes.some(([m, p]) => m === 'POST' && p === '/issues'));
-  assert.ok(a.writes.find(([, p]) => p === '/issues')[2].body.includes(MINUTES_BRAKE_MARKER));
+  assert.equal(brakes(a.writes).length, 1);
 });
 test('run: minutesWatch off / warn / brake / unknown value', async () => {
   const off = mk({ minutes: 2900, mode: 'off' }); const r = await off.run();
   assert.equal(r.skipped, true); assert.equal(off.writes.length, 0); assert.equal(off.sent.length, 0); assert.ok(off.logs.some((l) => /vypnutý/.test(l)));
-  const w = mk({ minutes: 2900, mode: 'warn' }); await w.run(); assert.equal(w.writes.length, 0); assert.equal(w.sent.length, 1);
-  const u = mk({ minutes: 2900, mode: 'bogus' }); await u.run(); assert.equal(u.writes.length, 0); assert.equal(watchMode({ minutesWatch: 'bogus' }), 'warn');
-  const b = mk({ minutes: 2900, mode: 'brake' }); await b.run(); assert.ok(b.writes.some(([, p]) => p === '/issues'));
+  const w = mk({ minutes: 2900, mode: 'warn' }); await w.run(); assert.equal(brakes(w.writes).length, 0); assert.equal(w.sent.length, 1);
+  const u = mk({ minutes: 2900, mode: 'bogus' }); await u.run(); assert.equal(brakes(u.writes).length, 0); assert.equal(watchMode({ minutesWatch: 'bogus' }), 'warn');
+  const b = mk({ minutes: 2900, mode: 'brake' }); await b.run(); assert.equal(brakes(b.writes).length, 1);
   assert.equal(watchMode({}), 'warn');
-  const m = mk({ minutes: 2900, mode: null }); await m.run(); assert.equal(m.writes.length, 0); assert.equal(m.sent.length, 1); // an existing project without the key: warning only, never the brake
+  const m = mk({ minutes: 2900, mode: null }); await m.run(); assert.equal(brakes(m.writes).length, 0); assert.equal(m.sent.length, 1); // an existing project without the key: warning only, never the brake
 });

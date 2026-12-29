@@ -57,6 +57,7 @@ describe('the answers', () => {
     [/^(owner|office|gate|server|budget)\./, 'switched off, or only for IT: nothing is said about a part that is off'], [/^(notoken|ai\.(finish|copilot|soon))\./, 'other AIs are "coming soon"'], [/^ai\.window\.(need|same)$/, 'own hours are off'],
     [/^file\./, 'said inside the page for a file, which tells the wizard nothing'], [/copyFail$|\.self$/, 'says itself what to do'], [/^project\.expired\.|^building\.failed\./, 'the rest of a card whose title has the code'], [/^building\.(claude\.(wait|locked)|file\.locked)$/, 'why a button waits'], [/^building\.(state\.failed|plan\.unclear)$|unsure$/, 'a word, not a message'],
     [/^project\.mine\.failed$/, 'T261: the field it asks to fill in stands right there, with "Try again"'],
+    [/^links\./, 'T283: a state on the page "Connections", or a way out of it; the sentence and the button that helps stand beside it'],
     [/^building\.(?:steps|change)\./, 'T153, T156: how far the steps are; the sentence stands beside the one button that helps'],
   ];
   test('every message of the wizard has a code, and so an answer', () => {

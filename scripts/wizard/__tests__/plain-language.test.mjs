@@ -9,7 +9,7 @@ const R = wiz('render');
 const cat = Object.fromEntries(LANGUAGES.map((l) => [l, json(`locales/${l}/wizard.json`)]));
 const cfg = { ...json('wizard/config.json'), backendUrl: 'https://worker.example.test' };
 
-const MAIN_PATH = /^(title$|step\.|nav\.|project\.|build\.|look\.|ai\.|building\.|office\.|err\.|file\.|handover\.|notoken\.copilot\.(authorize|snippet|off|signin|denied|failed|popup|allowed|return\.))/;
+const MAIN_PATH = /^(title$|step\.|nav\.|project\.|build\.|look\.|ai\.|building\.|office\.|links\.|err\.|file\.|handover\.|notoken\.copilot\.(authorize|snippet|off|signin|denied|failed|popup|allowed|return\.))/;
 /** Read by Claude, not by the person. */
 const NOT_FOR_PEOPLE = new Set(['ai.claude.message']);
 /** Exact names of buttons the person presses on GitHub; allowed only inside quotes. */

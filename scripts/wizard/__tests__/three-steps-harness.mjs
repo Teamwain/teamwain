@@ -25,7 +25,7 @@ export const IDEA = 'Zakázky na jednom místě.', NAME = 'zakazky-jednom-miste'
 export function rig() {
   const TAKEN = { exists: true, fromTemplate: false, appInstalled: false, installUrl: null, scope: null, installationId: null, private: false };
   let browser, server, dir, base, back;
-  /** `back`: taken = names of other projects of the person, made / installed = what was confirmed on GitHub (a private project is invisible until our app is in it), account = our app is on the account of the person (T125: from the first click on), refuseMake = an answer of POST /api/make, 'lost' = the project is made but the answer is a 502 (after makeMs), makes = the names our server was asked to make, firmMake = what it says about making one in a company (T101h), install / ai = states of the progress, start = an answer of POST /api/projects (after startMs), 'lost' = the issue is made but the answer is a 502, login = who signs in, gone = the project cannot be seen, shape = the steps of the progress as they are ([id, state]), deaf = 401 to whoever asks for the plan, however fresh the sign-in is, meFails = /api/me is broken. */
+  /** `back`: taken = names of other projects of the person, made / installed = what was confirmed on GitHub (a private project is invisible until our app is in it), account = our app is on the account of the person (T125: from the first click on), refuseMake = an answer of POST /api/make, 'lost' = the project is made but the answer is a 502 (after makeMs), makes = the names our server was asked to make, firmMake = what it says about making one in a company (T101h), install / ai = states of the progress, start = an answer of POST /api/projects (after startMs), 'lost' = the issue is made but the answer is a 502, login = who signs in, gone = the project cannot be seen, shape = the steps of the progress as they are ([id, state]), deaf = 401 to whoever asks for the plan, however fresh the sign-in is, meFails = /api/me is broken, lookFails = the status of every lookup, askMs = how late the progress answers. */
   function api(req, res, url, body) {
     const say = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data)); };
     const to = (Location) => res.writeHead(302, { Location }).end();
@@ -60,9 +60,11 @@ export function rig() {
       const done = steps.every((s) => s.state === 'done'); // as worker/src/projects.mjs does; `hour` (T157) = the sign-in still waits for the plan
       if (done && back.hour) { back.closing = true; return say(200, { steps, pulpitUrl: 'https://jana.github.io/x/teamwain/', expiresIn: 3600 }); }
       if (done) back.signedIn = false;
-      return say(200, { steps, pulpitUrl: 'https://jana.github.io/x/teamwain/' });
+      const tell = () => say(200, { steps, pulpitUrl: 'https://jana.github.io/x/teamwain/' });
+      return back.askMs ? setTimeout(tell, back.askMs) : tell();
     }
     back.lookups.push(ref.join('/'));
+    if (back.lookFails) return say(back.lookFails, { error: 'made-up' });
     if (firm && firm === back.slow?.firm && back.slow.skip-- === 0) return setTimeout(() => say(200, { ...TAKEN, company: true }), back.slow.ms); // one answer about this company comes late: the name is taken there
     if (firm && back.refused) return say(...back.refused);
     const company = firm ? { company: firm === back.firm } : {};

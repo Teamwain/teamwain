@@ -3,7 +3,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { json, mutant, source, wiz } from './helpers.mjs';
+import { json, mutant, source, wiz, CLOSED_LINKS } from './helpers.mjs';
 
 const M = wiz('model'), D = wiz('draft'), R = wiz('render');
 const { LANGS } = wiz('langs');
@@ -37,7 +37,7 @@ async function tab(b, { session = null, cut, hash = '', visible = true, demo = f
   };
   const doc = { getElementById: (id) => (id === 'app' ? root : node()), querySelectorAll: () => [], addEventListener: (type, fn) => { on[type] = fn; }, documentElement: {}, activeElement: null, visibilityState: visible ? 'visible' : 'hidden' };
   const win = {
-    WizardModel: M, WizardLangs: wiz('langs'), WizardPages: wiz('pages'), WizardPlan: wiz('plan'), WizardOffice: wiz('office'), WizardSky: wiz('sky'), WizardDraft: draftModule, WizardProject: wiz('project'), WizardOwner: wiz('owner'), WizardMake: wiz('make'), WizardRender: R, WizardApi: { createApi: () => api, createDemoApi: () => api }, WizardAdvisor: { createAdvisor: () => ({ parse: async () => ({ ok: true }) }) }, WizardNoToken: wiz('notoken'), WizardServer: wiz('server'), WizardIdeas: wiz('ideas'), WizardBuild: wiz('build'), WizardInvite: wiz('invite'),
+    WizardModel: M, WizardLangs: wiz('langs'), WizardPages: wiz('pages'), WizardConnections: CLOSED_LINKS, WizardPlan: wiz('plan'), WizardOffice: wiz('office'), WizardSky: wiz('sky'), WizardDraft: draftModule, WizardProject: wiz('project'), WizardOwner: wiz('owner'), WizardMake: wiz('make'), WizardRender: R, WizardApi: { createApi: () => api, createDemoApi: () => api }, WizardAdvisor: { createAdvisor: () => ({ parse: async () => ({ ok: true }) }) }, WizardNoToken: wiz('notoken'), WizardServer: wiz('server'), WizardIdeas: wiz('ideas'), WizardBuild: wiz('build'), WizardInvite: wiz('invite'),
     location: { hash, pathname: '/', search: demo ? '?demo=1' : '', reload() { t.reloads += 1; } }, history: { replaceState() {} }, addEventListener() {}, scrollTo() {}, sessionStorage: area(mine), localStorage: area(b.kept), document: doc,
   };
   const t = { reloads: 0, html: () => root.innerHTML, draft: () => JSON.parse(mine.get(D.KEY) ?? 'null'), session: mine };

@@ -56,11 +56,11 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "control": { "type": ["string", "array"], "items": { "type": "string" }, "default": "ubuntu-24.04" },
+        "control": { "type": ["string", "array"], "items": { "type": "string" }, "default": "ubuntu-24.04", "description": "Jobs without code of a pull request. `ubuntu-slim` (T280; what a new project gets) = the small machine where the job fits, ubuntu-24.04 for the long ones (core/runners/job-sizes.mjs)." },
         "gate": { "type": ["string", "array"], "items": { "type": "string" }, "default": "ubuntu-24.04" },
         "deploy": { "type": ["string", "array"], "items": { "type": "string" }, "default": "ubuntu-24.04" },
         "light": { "type": ["string", "array"], "items": { "type": "string" }, "default": "ubuntu-slim", "description": "Light GitHub-hosted jobs (environment / secrets / PR objects; 15 min cap of ubuntu-slim). GitHub-hosted labels only: teamwain doctor refuses a self-hosted label (hosted-allowlist)." },
-        "hosted": { "type": ["string", "array"], "items": { "type": "string" }, "default": "ubuntu-24.04", "description": "Other GitHub-hosted jobs (long waits, environment, secrets). GitHub-hosted labels only: teamwain doctor refuses a self-hosted label (hosted-allowlist)." },
+        "hosted": { "type": ["string", "array"], "items": { "type": "string" }, "default": "ubuntu-24.04", "description": "Other GitHub-hosted jobs (long waits, environment, secrets). `ubuntu-slim` works as in `control`. GitHub-hosted labels only: teamwain doctor refuses a self-hosted label (hosted-allowlist)." },
         "macos": { "type": ["string", "array"], "items": { "type": "string", "minLength": 1 }, "minLength": 1, "description": "T14i2: runner of the job `ios` (profile ios-swift, app-build.yml): a GitHub-hosted macOS label or your own macOS runner (a label list). The job has no secret and no environment, so a self-hosted runner is allowed. Not set = macos-15 (as before the key existed). A private repository pays GitHub minutes on a hosted macOS runner (teamwain doctor warns)." }
       }
     },

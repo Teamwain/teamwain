@@ -49,7 +49,7 @@
   "plan.trialIssue": "  8. Test-Issue: `prompt` + `prompt:navrh`, eine kleine, sichere Aufgabe (sie startet nicht von selbst)",
   "plan.summary": "  9. Zusammenfassung „erledigt / noch von Hand zu erledigen“",
   "plan.privateActions": "  Hinweis: In einem PRIVATEN Repository verbraucht der Lauf über Actions Minuten (Schätzung: docs/servery.md); der Assistent weist darauf hin und empfiehlt einen Server, ein längeres Intervall oder ein öffentliches Repository.",
-  "plan.cost": "  Kosten: {roles} laufen im privaten Repository auf GitHub-gehosteten Runnern – etwa {minutes} Min./Monat ≈ ${usd} (≈ {x}× der {pro} Min. von Pro). Grobe Schätzung; eigener Server: docs/servery.md{macos}",
+  "plan.cost": "  Kosten: {roles} laufen im privaten Repository auf GitHub-gehosteten Runnern – etwa {minutes} Min./Monat ≈ ${usd} (nach Preis ≈ {xFree}× das Free-Paket von ${free}, {x}× das Pro-Paket von ${pro}). Grobe Schätzung; eigener Server: docs/servery.md{macos}",
   "manual.login": "Bei GitHub anmelden: `gh auth login` (kein persönliches Token im Repo).",
   "manual.secrets": "Geben Sie Secrets (Schlüssel, Tokens, Webhook-URLs) nie auf der Kommandozeile oder im Repo ein. Der Assistent legt sie über `gh secret set` in GitHub-Environments ab (der Wert über stdin); tragen Sie Übersprungenes mit demselben Befehl nach, und `teamwain doctor --online` meldet es, solange es fehlt.",
   "manual.config": "Ersetzen Sie in `teamwain.config.json` die `SET-*`- / `SET_*`-Werte (doctor meldet sie) und führen Sie dann `teamwain sync` aus.",

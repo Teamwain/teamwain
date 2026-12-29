@@ -93,6 +93,7 @@
   "sync.sitesOff": "careful: {path} stays here, because the part it belongs to is switched off. So the AI may still read the checked websites without asking. If you do not want that, delete it and take the WebFetch lines with those websites out of .claude/settings.json.",
   "sync.pinsNewer": "pins are newer than this teamwain ({version}) or not a version tag — left as they are; run a newer release: `npx github:teamwain/teamwain#<version> sync`",
   "sync.orphan": "orphan: {path} is tracked but no longer part of the plan (left alone)",
+  "sync.smallRunner": "saving: {roles} run on {old}. In a private project short jobs on {small} cost about a third; the long ones stay on the bigger machine by themselves. Sync does not change your settings. If you want it, write into \"runners\" in teamwain.config.json: {value} and run sync again",
   "sync.summary": "sync: {files} files, {changed} changed, {conflicts} conflict(s)",
   "sync.summaryCheck": "sync --check: {files} files, {changed} to change, {conflicts} conflict(s)",
   "init.attention.packageCreated": "attention: the project had no package.json, so a minimal one (+ package-lock.json) was written: private, no dependencies, the scripts `build`, `check` and `check:full` only print \"no checks yet\" and exit 0. Replace them with your real commands; `npm ci` keeps working with the lockfile.",

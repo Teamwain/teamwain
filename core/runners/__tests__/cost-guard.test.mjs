@@ -3,7 +3,8 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ASSUMPTIONS, DAYS_PER_MONTH, FREE_MINUTES, USD_PER_MIN, costMessageValues, estimateCost } from '../cost-guard.mjs';
+import { ASSUMPTIONS, DAYS_PER_MONTH, FREE_MINUTES, SLIM_SLOWER, USD_PER_MIN, costMessageValues, estimateCost } from '../cost-guard.mjs';
+import { NEW_PROJECT_RUNNERS } from '../job-sizes.mjs';
 import { checkRunnersCost } from '../../doctor/checks-config.mjs';
 import { CHECKS } from '../../doctor/run.mjs';
 import { baseFacts, REPO_ROOT } from '../../doctor/__tests__/helpers.mjs';
@@ -35,7 +36,7 @@ describe('estimateCost', () => {
   test('deploy counts only with a deploy adapter; slim is cheaper', () => {
     assert.ok(estimateCost({ config: cfg({}, 'firebase'), isPrivate: true }).roles.includes('deploy'));
     const slim = estimateCost({ config: cfg({ gate: 'ubuntu-slim', control: 'ubuntu-slim' }), isPrivate: true });
-    assert.equal(slim.usd, Math.round(GATE_CONTROL * USD_PER_MIN.slim * 100) / 100);
+    assert.equal(slim.usd, Math.round(Math.round(GATE_CONTROL * SLIM_SLOWER) * USD_PER_MIN.slim * 100) / 100);
   });
 });
 
@@ -45,7 +46,8 @@ describe('doctor check runners-cost', () => {
     const f = checkRunnersCost(facts(true));
     assert.deepEqual(f.map((x) => `${x.level}:${x.id}`), ['warn:runners-cost']);
     assert.match(f[0].message, /docs\/servery\.md/);
-    assert.match(f[0].message, new RegExp(`${GATE_CONTROL} min`));
+    const perMonth = ASSUMPTIONS.prsPerDay * DAYS_PER_MONTH; // a new project: the gate on the standard machine, control on the small (slower) one
+    assert.match(f[0].message, new RegExp(`${perMonth * ASSUMPTIONS.gateMinutesPerPr + Math.round(perMonth * ASSUMPTIONS.controlMinutesPerPr * SLIM_SLOWER)} min`));
   });
   test('public -> info; unknown -> nothing; self-hosted -> nothing', () => {
     assert.deepEqual(checkRunnersCost(facts(false)).map((x) => x.level), ['info']);
@@ -70,6 +72,14 @@ describe('setup --plan', () => {
     assert.deepEqual([line(false), line(null)], [[], []]);
   });
   test('constants are the quota of GitHub plans', () => assert.deepEqual({ ...FREE_MINUTES }, { Free: 2000, 'Pro/Team': 3000 }));
+  test('both plans are compared by the price: a new project with pages is under the Free allowance and no bare minutes of a plan stand next to its own', () => {
+    const est = estimateCost({ config: { runners: NEW_PROJECT_RUNNERS, adapters: { deploy: 'pages' } }, isPrivate: true });
+    assert.ok(est.minutes > FREE_MINUTES.Free && est.usd < FREE_MINUTES.Free * USD_PER_MIN.standard && est.freeQuotaX < 1 && est.proQuotaX < est.freeQuotaX, JSON.stringify(est));
+    for (const lang of ['en', 'cs', 'de']) for (const key of ['doctor.runnersCost.warn', 'setup.plan.cost']) {
+      const text = translator(lang)(key, costMessageValues(est));
+      assert.match(text, /0\.9× .*\$12\.00.* 0\.6× .*\$18\.00/, `${lang} ${key}`); assert.doesNotMatch(text, /2000|3000|\{/);
+    }
+  });
   test('message values', () => assert.equal(costMessageValues(estimateCost({ config: cfg(), isPrivate: true })).roles, 'runners.gate, runners.control'));
 });
 

@@ -56,6 +56,7 @@ describe('catalogs', () => {
     for (const w of wiz('change').WHYS) asked.add(`building.change.trial.no.${w}`); // T271 (#1619): built from the reason of the project
     for (const n of [1, 2, 3, 4]) asked.add(`office.step${n}`); for (const n of [1, 2]) for (const k of ['', '.make']) asked.add(`office.key${n}${k}`); // T133: built from the number
     for (const k of Object.keys(cat.en).filter((x) => x.startsWith('help.'))) asked.add(k); // T136: help.js, the answers by their id (help.test.mjs)
+    for (const k of Object.keys(cat.en).filter((x) => x.startsWith('links.'))) asked.add(k); // T283: connections.js builds them from the line and its state (connections.test.mjs)
     for (const n of [1, 2, 3]) asked.add(`project.account.${n}`);
     for (const s of ['idea', 'project', 'ai', 'built', 'plan', 'steps']) for (const k of ['big', 'under']) asked.add(`sky.${s}.${k}`); // T100a: built from the place
     for (const s of ['idea', 'project']) asked.add(`sky.star.${s}`);

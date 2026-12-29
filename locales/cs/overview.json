@@ -83,7 +83,7 @@
   "item.routines.beginner.why": "účet Claude a tokeny jsou vaše a token nikdy nejde přes issue; `teamwain routines` připraví vše ke zkopírování. Stačí tajemství repozitáře: žádný environment se zakládat nemusí.",
   "item.connect-ai.what": "Připojte AI: Dispečer už běží, ale nemá koho pustit do práce.",
   "item.connect-ai.why": "bez AI se žádný úkol nezačne. Připojí ji někdo z IT na počítači ve složce projektu příkazem `teamwain ai openai`, `teamwain ai gemini` nebo `teamwain ai claude`; příkaz pak sám vypíše, co zbývá. Tokeny pro Dispečera do té doby neřešte.",
-  "item.finish-with-claude.what": "V Claude dokončíte nastavení tlačítkem „Dokončit s Claude“ (Enter a potvrdit 2–3 kartičky); hotovo je po prvním běhu.",
+  "item.finish-with-claude.what": "V Claude dokončíte nastavení tlačítkem „Otevřít Claude“ (Enter a potvrdit 2–3 kartičky); hotovo je po prvním běhu.",
   "item.finish-with-claude.why": "hodinovou úlohu si ve vašem účtu Claude vytvoří Claude sám, bez adresy a bez tajemství; první běh (issue dostane štítek běžící práce) je důkaz, že funguje.",
   "item.finish-with-codex.what": "Nastavení dokončíte tlačítkem „Dokončit s ChatGPT“: otevře „Codex login“ ve vašem repozitáři; stiskněte Run workflow, otevřete odkaz ze souhrnu běhu a přihlaste se do ChatGPT. Hotovo je, když je přihlášení uložené.",
   "item.finish-with-codex.why": "Codex pracuje na vašem předplatném ChatGPT; přihlášení do repozitáře uloží workflow, nikdy ho nekopírujete. Zápis potřebuje jednorázový token (docs/adaptery.md); bez něj workflow skončí hned.",

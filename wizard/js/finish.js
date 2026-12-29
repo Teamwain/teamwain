@@ -121,7 +121,7 @@
     if (state.aiExpired && (!ready || hold)) return out + CS.signIn(o);
     if (hold && (ready || state.first.now)) { o.ready = false; o.why = file && state.first.now !== 'sending' ? 'building.file.locked' : 'building.file.sending'; }
     if (state.aiExpired) return out + '<section class="card" role="status"><p>' + esc(tr('building.ai.expired')) + '</p>' + CS.yes(o) + '<div class="row">' + o.link(o.claudeUrl, 'btn', tr('building.ai.again')) + o.link(o.projectUrl, 'btn', tr('building.ai.project')) + '</div></section>';
-    return out + CS.picture(o) + CS.trouble(o, state.checkHelp || (state.aiSlow && !ready ? 'slow' : '')) + (o.why === 'building.file.sending' || sent ? '' : file) + CS.yes(o) + (sent && o.claudeUrl ? CS.waiting(o) : CS.open(o)) + (sent && state.aiSlow ? CS.slow(o) : '')
+    return out + CS.picture(o) + CS.trouble(o, state.checkHelp || (state.aiSlow && !ready ? 'slow' : '')) + (o.why === 'building.file.sending' || sent ? '' : file) + CS.yes(o) + (sent ? '' : CS.account(o)) + (sent && o.claudeUrl ? CS.waiting(o) : CS.open(o)) + (sent && state.aiSlow ? CS.slow(o) : '')
       + (ready && !hold ? CS.apps(o) : '') + publicNote(state, o)
       + '<div class="asides"><button type="button" class="btn quiet link-like" data-action="other-ai">' + esc(tr('building.otherAi')) + '</button></div>';
   }

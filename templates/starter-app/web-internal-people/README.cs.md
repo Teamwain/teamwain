@@ -23,6 +23,8 @@ npx --yes github:teamwain/teamwain#v0.9.0 office setup --admin tvuj@email.cz
 4. Klíč z prvního kroku smažte, odkaz příkaz vypíše.
 5. Lidem pošlete pozvánku, až je pustíte aspoň do jedné appky. Kdo je jen v Lidech, kód na e-mail nedostane.
 
+**Čím se lidé přihlašují:** dnes kódem, který jim přijde na e-mail. **Připravujeme:** jako první volba firemní účet Google nebo Microsoft, kód zůstane jako záloha. Kdo kam smí, určuje dál jen seznam lidí.
+
 Do Správy se správci přihlašují účtem Cloudflare, vlastní OAuth aplikaci na GitHubu nezakládejte. **Chcete po nich i druhý krok (třeba telefon)?** V Zero Trust dejte stejné pravidlo, jaké má Správa (`Teamwain: administrators`), i App Launcheru (Access controls → Access settings). Telefon se přidává v něm, bez pravidla se tam nikdo nedostane.
 
 Příkaz můžete pustit znovu kdykoli, co už je, nechá být. Přidat jde i později: `--mail-from upozorneni@firma.cz` (zprávy správcům e-mailem, doména musí být zapnutá v Cloudflare Email), `--server` (zálohy na firemní server), `--renew` (nové klíče, třeba po odchodu správce), `--github firma` (připomínka při odebrání tvůrce pak vede rovnou na členy vaší organizace, `GITHUB_MEMBERS_URL`). Do pozvánky přijde adresa nástěnky (`APPS_URL`).

@@ -1,9 +1,9 @@
 // wizard/js/render.js — the pure function `render(state, dict, cfg)` -> an HTML string of the current screen (T28c, #467). No DOM, no network, no storage.
 // Every value from the state is escaped; a link is shown only when it is a plain https link. The starting code field is `type=password`, `autocomplete=off` and never gets a `value`.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./model.js'), require('./notoken.js'), require('./server.js'), require('./budget.js'), require('./build.js'), require('./invite.js'), require('./project.js'), require('./finish.js'));
-  else root.WizardRender = factory(root.WizardModel, root.WizardNoToken, root.WizardServer, root.WizardBudget, root.WizardBuild, root.WizardInvite, root.WizardProject, root.WizardFinish);
-})(typeof self !== 'undefined' ? self : this, function (M, NT, SV, BG, BD, IV, PR, FN) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./model.js'), require('./notoken.js'), require('./server.js'), require('./budget.js'), require('./build.js'), require('./invite.js'), require('./project.js'), require('./finish.js'), require('./connections.js'));
+  else root.WizardRender = factory(root.WizardModel, root.WizardNoToken, root.WizardServer, root.WizardBudget, root.WizardBuild, root.WizardInvite, root.WizardProject, root.WizardFinish, root.WizardConnections);
+})(typeof self !== 'undefined' ? self : this, function (M, NT, SV, BG, BD, IV, PR, FN, CN) {
   'use strict';
 
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -175,6 +175,9 @@
     return '<section class="screen" id="screen-' + state.screen + '">' + (state.offline && state.screen !== 'build' ? offline : SCREEN[state.screen])(state, tr, c) + '</section>';
   }
 
+  /** T283 (#1644): the page "Connections", which lies beside the steps in a place of its own. */
+  function links(state, dict, cfg) { return CN.render(state, makeTr(dict), cfg || {}, HELP); }
+
   /** T222: the two documents of the operator under every screen, and where to write when somebody is stuck (#91 of the outside check). They are only in English, so another language says so; a wizard without a website of its own has none. */
   function legal(state, tr, cfg) {
     var site = String((cfg || {}).siteUrl || '').replace(/\/+$/, ''), mail = String((cfg || {}).contactEmail || '');
@@ -189,5 +192,5 @@
     return Object.keys(keys);
   }
 
-  return { render: render, legal: legal, esc: esc, makeTr: makeTr, usedKeys: usedKeys };
+  return { render: render, links: links, legal: legal, esc: esc, makeTr: makeTr, usedKeys: usedKeys };
 });

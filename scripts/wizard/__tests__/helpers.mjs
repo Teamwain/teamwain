@@ -10,6 +10,9 @@ export const wiz = (name) => require(join(WIZ, 'js', `${name}.js`));
 export const source = (rel) => readFileSync(join(WIZ, rel), 'utf8');
 export const json = (rel) => JSON.parse(readFileSync(join(ROOT, rel), 'utf8'));
 
+/** The page "Connections" (T283) for a made-up page that runs app.js: it is there and never open. The real one: connections-browser.test.mjs. */
+export const CLOSED_LINKS = { create: (o) => ({ up: () => o.win.scrollTo(0, 0), on: () => false, hold: () => false, open() {}, close() {}, paint() {} }) };
+
 /** render.js with some of its modules replaced (`{ finish: mutant(…) }`). */
 export const renderWith = (deps) => mutant('render', "'use strict';", "'use strict';", deps);
 

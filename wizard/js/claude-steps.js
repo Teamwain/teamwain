@@ -30,6 +30,9 @@
   /** Claude may stop and ask before it connects the project (seen live, T149): the person has to know before they go there and while they wait. */
   function yes(o) { return '<p class="hint" id="claude-yes">' + o.esc(o.tr('building.claude.yes')) + '</p>'; }
 
+  /** T278: which button to press there. Only advice for whoever has no account yet, so it goes away once Claude has been opened. */
+  function account(o) { return '<p class="hint" id="claude-account">' + o.esc(o.tr('building.claude.account')) + '</p>'; }
+
   /** After the click: the page waits for Claude and goes on by itself. */
   function waiting(o) {
     return '<div class="status"><span class="dot" aria-hidden="true"></span><p role="status">' + o.esc(o.tr('building.ai.waiting')) + '</p>' + o.link(o.claudeUrl, 'btn', o.tr('building.claude.again'), ' data-action="open-claude"') + '</div>';
@@ -60,5 +63,5 @@
     return '<section class="card failure" role="alert"><h3>' + esc(tr('project.expired.title')) + '</h3><p>' + esc(tr('add.signin')) + '</p><a class="btn main" data-action="login" href="' + esc(o.loginUrl) + '">' + esc(tr('project.expired.button')) + '</a></section>';
   }
 
-  return { GITHUB_CONNECTOR: GITHUB_CONNECTOR, installed: installed, picture: picture, open: open, yes: yes, waiting: waiting, slow: slow, another: another, apps: apps, trouble: trouble, signIn: signIn };
+  return { GITHUB_CONNECTOR: GITHUB_CONNECTOR, installed: installed, picture: picture, open: open, yes: yes, account: account, waiting: waiting, slow: slow, another: another, apps: apps, trouble: trouble, signIn: signIn };
 });

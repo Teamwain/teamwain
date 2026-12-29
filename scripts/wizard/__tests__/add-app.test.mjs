@@ -4,7 +4,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { redactSecrets } from '#core/redact/index.mjs';
-import { json, mutant, source, wiz } from './helpers.mjs';
+import { json, mutant, source, wiz, CLOSED_LINKS } from './helpers.mjs';
 
 const en = json('locales/en/wizard.json');
 const LOOK = { exists: true, fromTemplate: true, appInstalled: true, scope: 'selected' };
@@ -28,7 +28,7 @@ async function boot({ draft = DRAFT, on = true, look = DONE, progress = { steps:
   const store = { getItem: (k) => (k === 'teamwain.wizard.draft' ? stored : null), setItem: (k, v) => { if (k === 'teamwain.wizard.draft') stored = v; }, removeItem() {} };
   const doc = { getElementById: (id) => (id === 'app' ? root : id === 'add-box' ? box : id === 'file-box' ? null : element()), querySelectorAll: () => langs, addEventListener() {}, documentElement: {}, activeElement: null };
   const win = {
-    WizardModel: wiz('model'), WizardLangs: wiz('langs'), WizardPages: wiz('pages'), WizardPlan: wiz('plan'), WizardOffice: wiz('office'), WizardPlanDesk: { createDesk: () => ({ plan: async () => ({ state: 'none' }) }) }, WizardSky: wiz('sky'), WizardDraft: wiz('draft'), WizardProject: wiz('project'), WizardOwner: wiz('owner'), WizardMake: wiz('make'), WizardRender: wiz('render'), WizardApi: { createApi: () => api }, WizardAdvisor: { createAdvisor: () => ({ parse: async () => ({ ok: true }) }) }, WizardNoToken: wiz('notoken'), WizardServer: wiz('server'), WizardIdeas: wiz('ideas'), WizardBuild: wiz('build'), WizardInvite: wiz('invite'),
+    WizardModel: wiz('model'), WizardLangs: wiz('langs'), WizardPages: wiz('pages'), WizardConnections: CLOSED_LINKS, WizardPlan: wiz('plan'), WizardOffice: wiz('office'), WizardPlanDesk: { createDesk: () => ({ plan: async () => ({ state: 'none' }) }) }, WizardSky: wiz('sky'), WizardDraft: wiz('draft'), WizardProject: wiz('project'), WizardOwner: wiz('owner'), WizardMake: wiz('make'), WizardRender: wiz('render'), WizardApi: { createApi: () => api }, WizardAdvisor: { createAdvisor: () => ({ parse: async () => ({ ok: true }) }) }, WizardNoToken: wiz('notoken'), WizardServer: wiz('server'), WizardIdeas: wiz('ideas'), WizardBuild: wiz('build'), WizardInvite: wiz('invite'),
     WizardFirstFile: wiz('first-file'), WizardHandOver: script, WizardFileFrame: { mount: (b, o) => { seen.frames.push(o); return () => { seen.closed += 1; }; } },
     location: { hash, pathname: '/', search: '' }, history: { replaceState() {} }, addEventListener() {}, scrollTo() {}, sessionStorage: store, localStorage: store,
   };

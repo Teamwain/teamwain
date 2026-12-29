@@ -23,6 +23,8 @@ npx --yes github:teamwain/teamwain#v0.9.0 office setup --lang en --admin your@em
 4. Delete the key from the first step, the command prints the link.
 5. Invite people only after you let them into at least one app. Who is only in People gets no code by e-mail.
 
+**How people sign in:** today with a code that comes by e-mail. **Coming soon:** the company account of Google or Microsoft as the first choice, the code stays as a backup. Who may go where is still decided only by the list of people.
+
 Administrators sign in to the administration with their Cloudflare account, do not make an OAuth application of your own on GitHub. **Do you want a second step from them too (such as a phone)?** In Zero Trust give the App Launcher the same rule the administration has, `Teamwain: administrators` (Access controls → Access settings). A phone is added there, and without a rule nobody gets in.
 
 You may run the command again at any time, what is there stays. More can come later: `--mail-from notices@company.com` (messages to administrators by e-mail, the domain must be switched on in Cloudflare Email), `--server` (copies of data on the server of the company), `--renew` (new keys, for example after an administrator leaves), `--github company` (the reminder when a creator is removed then leads straight to the members of your organization, `GITHUB_MEMBERS_URL`). The invitation holds the address of the desk (`APPS_URL`).

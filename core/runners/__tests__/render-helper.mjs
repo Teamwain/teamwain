@@ -6,8 +6,11 @@ import { parseProjectConfig } from '#core/config/index.mjs';
 import { renderRunnerTemplates } from '#core/init/server-runners.mjs';
 import { starterConfig } from '#core/init/init.mjs';
 
+/** The runners of a project that was there before `ubuntu-slim` became the default of a new one (T280). */
+const OLD_RUNNERS = { control: 'ubuntu-24.04', gate: 'ubuntu-24.04', deploy: 'ubuntu-24.04' };
+
 export function configWith(servers = { runnerPool: {}, ctlRunner: {} }, patch = (c) => c) {
-  return parseProjectConfig(patch({ ...starterConfig({ repo: 'acme/demo', deploy: 'none' }), servers }));
+  return parseProjectConfig(patch({ ...starterConfig({ repo: 'acme/demo', deploy: 'none' }), runners: { ...OLD_RUNNERS }, servers }));
 }
 
 export function renderDefault(servers, patch) {

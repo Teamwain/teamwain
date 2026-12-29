@@ -18,6 +18,7 @@ import { afterTaking, withAdded } from '#core/blocks/added.mjs';
 import { droppedBlockPaths, wholeBlocksOnly } from '#core/blocks/files.mjs';
 import { compareTags, parseTag, pinsOf } from '#core/update/version.mjs';
 import { pinMoves } from '#core/update/project-pins.mjs';
+import { SMALL_RUNNER, STANDARD_RUNNER, rolesToOffer } from '#core/runners/job-sizes.mjs';
 import { CAPTAIN_VARIABLE, TAKEOVER_PARTS, isTakenOver, partIsOn } from '#core/config/takeover.mjs';
 import { pickLanguage, translator } from '#core/i18n/index.mjs';
 
@@ -211,6 +212,8 @@ export function runSync({ dir, check = false, ref, lang, adopt = [], endTakeover
       write(root);
     } catch (e) { return fail(2, e.message); }
   }
+  const offer = rolesToOffer(project.config); // T280: the config is the person's: say what would be cheaper, change nothing
+  if (offer.length) lines.push(tr('cli.sync.smallRunner', { roles: offer.map((r) => `runners.${r}`).join(', '), old: STANDARD_RUNNER, small: SMALL_RUNNER, value: offer.map((r) => `"${r}": "${SMALL_RUNNER}"`).join(', ') }));
   lines.push(tr(check ? 'cli.sync.summaryCheck' : 'cli.sync.summary', { files: plan.files.length, changed: drift, conflicts }));
   return { code: conflicts || (check && drift) ? 1 : 0, lines, conflicts, pinsStay: pins.stay };
 }

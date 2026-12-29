@@ -83,7 +83,7 @@
   "item.routines.beginner.why": "the Claude account and the tokens are yours, and a token never travels through an issue; `teamwain routines` prepares everything to copy. A repository secret is enough: no environment to set up.",
   "item.connect-ai.what": "Connect an AI: the Dispatcher is on, but it has nobody to start.",
   "item.connect-ai.why": "without an AI no task begins. Somebody from IT connects it on a computer, in the folder of the project, with `teamwain ai openai`, `teamwain ai gemini` or `teamwain ai claude`; the command then lists what is left to do. Leave the tokens of the Dispatcher until then.",
-  "item.finish-with-claude.what": "You finish the setup in Claude with the \"Finish with Claude\" button (press Enter, confirm 2–3 cards); it counts as done after the first run.",
+  "item.finish-with-claude.what": "You finish the setup in Claude with the \"Open Claude\" button (press Enter, confirm 2–3 cards); it counts as done after the first run.",
   "item.finish-with-claude.why": "Claude creates the hourly task in your own Claude account, with no address and no secret; the first run (an issue gets the running-work label) is the proof that it works.",
   "item.finish-with-codex.what": "You finish the setup with the \"Finish with ChatGPT\" button: it opens \"Codex login\" in your repository; press Run workflow, open the link from the run summary and sign in to ChatGPT. It counts as done when the login is stored.",
   "item.finish-with-codex.why": "Codex works under your ChatGPT subscription; the login is stored in the repository by the workflow, you never copy it. Writing it needs a one-time token (docs/adaptery.md); without it the workflow stops at once.",

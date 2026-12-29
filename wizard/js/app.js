@@ -4,10 +4,10 @@
   'use strict';
   var M = window.WizardModel, L = window.WizardLangs;
   var R = window.WizardRender, A = window.WizardApi, V = window.WizardAdvisor, NT = window.WizardNoToken, SV = window.WizardServer;
-  var OF = window.WizardOffice, PL = window.WizardPlan, PD = window.WizardPlanDesk, B = window.WizardBuild, ID = window.WizardIdeas, IV = window.WizardInvite, PG = window.WizardPages, SK = window.WizardSky, D = window.WizardDraft, PR = window.WizardProject, OW = window.WizardOwner, MK = window.WizardMake, NA = window.WizardNewApp;
+  var OF = window.WizardOffice, PL = window.WizardPlan, PD = window.WizardPlanDesk, B = window.WizardBuild, ID = window.WizardIdeas, IV = window.WizardInvite, PG = window.WizardPages, SK = window.WizardSky, D = window.WizardDraft, PR = window.WizardProject, OW = window.WizardOwner, MK = window.WizardMake, NA = window.WizardNewApp, links = null;
   var LANG_KEY = 'teamwain.lang', MAX_POLLS = 400, SLOW_POLLS = 100, MISS_LIMIT = 5, misses = 0, langAsked = '', TYPING_MS = 600; // T80f: from SLOW_POLLS checks (about 5 min) the wait for the AI gets a calm help
 
-  var cfg = {}, api = null, add = null, first = null, plan = null, office = null, timer = null, typing = null, asking = false, polls = 0, focusHeading = false, adrift = false, painting = false, held = false, missing = false; // `first` = the file in the first step (first-file.js; null while handing over is off); missing = the project was not found once; asking = one question about the progress is out; `add` (T73f, #844): the screens "add a file" / "write a wish" (predat.js); null while handing over is off; held = the start waits until this tab is seen
+  var cfg = {}, api = null, add = null, first = null, plan = null, office = null, timer = null, typing = null, asking = false, polls = 0, running = null, focusHeading = false, adrift = false, painting = false, held = false, missing = false; // `first` = the file in the first step (first-file.js; null while handing over is off); missing = the project was not found once; asking = one question about the progress is out; `add` (T73f, #844): the screens "add a file" / "write a wish" (predat.js); null while handing over is off; held = the start waits until this tab is seen
   var advisor = V.createAdvisor();
   var dicts = {};
   var state = M.initialState('en');
@@ -40,19 +40,19 @@
     if (h && (focusHeading || (adrift && document.activeElement === document.body && h.textContent !== was))) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: !focusHeading }); focusHeading = adrift = false; }
     Array.prototype.forEach.call(document.querySelectorAll('[data-lang-select]'), function (b) { b.value = state.lang; b.disabled = !!add && add.live() || !!first && first.picking(); });
     var said = document.getElementById('said'), words = dict[state.said] || ''; if (said.textContent !== words) said.textContent = words;
-    document.getElementById('skip').textContent = dict.skip || 'Skip'; document.getElementById('legal').innerHTML = R.legal(state, R.makeTr(dict), cfg);
+    document.getElementById('skip').textContent = dict.skip || 'Skip'; document.getElementById('legal').innerHTML = R.legal(state, R.makeTr(dict), cfg); links.paint();
   }
   function setLang(lang) { langAsked = lang; return loadDict(lang).then(function () { if (langAsked !== lang) return; /* another one was picked while this one was on its way */ state.lang = lang; D.store(window, 'localStorage', LANG_KEY, lang); paint(); }, function () { if (langAsked === lang) { state.problem = 'err.network'; paint(); } }); }
 
-  function stopPolling() { if (typing) { clearTimeout(typing); typing = null; } if (timer) { clearInterval(timer); timer = null; } polls = 0; asking = false; }
+  function stopPolling() { if (links) links.hold(null); if (typing) { clearTimeout(typing); typing = null; } if (timer) { clearInterval(timer); timer = null; } polls = 0; asking = false; }
   function startPolling(fn) {
-    stopPolling();
+    stopPolling(); if (links && links.hold(fn)) return; running = fn; // T283: over the page "Connections" no step goes on
     timer = setInterval(function () { polls += 1; if (polls > MAX_POLLS) { stopPolling(); if (fn === pollProgress) { state.checkHelp = 'stopped'; paint(); } return; } fn(); }, cfg.pollMs || 3000);
     fn();
   }
   function pollLookup() {
     if (M.repoProblem(state.project.name) || OW.idle(state) || PR.picks(state)) return;
-    var name = state.project.name, ref = M.refOf(state, name), moved = function () { return state.screen !== 'project' || M.refOf(state, state.project.name) !== ref; };
+    var name = state.project.name, ref = M.refOf(state, name), moved = function () { return links.on() || state.screen !== 'project' || M.refOf(state, state.project.name) !== ref; };
     api.lookup(ref).then(function (r) {
       if (moved()) return;
       var p = state.project;
@@ -92,7 +92,7 @@
   /** Check at once (not at the next tick) when the person comes back from GitHub: the tab gets focus / becomes visible. */
   var lastKick = 0;
   function kickLookup() {
-    var now = Date.now(), p = state.project; if (state.gate) return;
+    var now = Date.now(), p = state.project; if (links.on()) return links.back(); if (state.gate) return;
     if (held && document.visibilityState !== 'hidden') { held = false; if (state.screen === 'building') openBuilding(); }
     if (state.screen === 'building' && !timer && !state.aiExpired && (state.checkHelp || (state.progress && state.progress.steps.some(function (s) { return s.id === 'ai' && s.state !== 'done'; })))) startPolling(pollProgress); // T80f: back from the Claude tab after the polling gave up
     if (state.screen === 'project' && PR.picks(state)) { if (now - lastKick >= 1000 && state.login && api && !p.expired && state.mine && state.mine.projects && !state.mine.opening) { lastKick = now; picker.load(true); } return; }
@@ -127,7 +127,7 @@
   function gone() { D.unstart(state); toProject(); state.problem = 'add.gone'; paint(); }
 
   /** The AI is proven connected: the last page, and the copy of the draft in the browser is deleted. true = it is over. */
-  function finished() { if (!IV.connected(M.visibleSteps((state.progress && state.progress.steps) || []))) return false; if (!D.isFinished(state)) { state.project.finished = state.project.name; focusHeading = true; saveDraft(); window.scrollTo(0, 0); plan.look(); } return true; }
+  function finished() { if (!IV.connected(M.visibleSteps((state.progress && state.progress.steps) || []))) return false; if (!D.isFinished(state)) { state.project.finished = state.project.name; focusHeading = true; saveDraft(); links.up(); plan.look(); } return true; }
 
   function go(screen) {
     if (state.visit && screen !== 'building' && M.ADD_SCREENS.indexOf(screen) < 0) return leaveVisit(); if (!M.canEnter(state, screen)) return;
@@ -139,7 +139,7 @@
     if (screen === 'project') openProject();
     if (screen === 'building') openBuilding();
     if (M.ADD_SCREENS.indexOf(screen) >= 0) add.enter();
-    window.scrollTo(0, 0);
+    links.up();
   }
   function addTo(screen) { return function () { if (state.screen === 'project') { state.returning = true; state.picking = false; } go(screen); }; }
   /** The last step: the installation starts by itself, once; a running one is only watched. */
@@ -292,7 +292,7 @@
   window.addEventListener('focus', function () { kickLookup(); checkCopilot(); });
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { kickLookup(); checkCopilot(); } });
   Array.prototype.forEach.call(document.querySelectorAll('[data-lang-select]'), function (b) { b.innerHTML = L.options(state.lang); b.addEventListener('change', function () { FIELDS.lang(b.value); }); });
-
+  links = window.WizardConnections.create({ state: state, win: window, doc: document, api: function () { return api; }, html: function () { return R.links(state, dicts[state.lang] || dicts.en || {}, cfg); }, title: function () { return dictText('links.title'); }, save: function () { MK.forget(state); saveDraft(); }, paint: paint, pause: function () { var fn = timer && running; stopPolling(); return fn || null; }, resume: function (fn) { if (fn) startPolling(fn); else kickLookup(); } }); // T283
   /** The OAuth return: `#code=…` (or `#signin=denied|failed` = no sign-in, only a sentence) -> the fragment is removed at once, then the code is exchanged for a session token (kept in memory / sessionStorage by WizardApi). */
   function takeCode() {
     var m = /^#(?:code=([A-Za-z0-9._~-]{1,200})|signin=(denied|failed))$/.exec(String(window.location.hash || ''));

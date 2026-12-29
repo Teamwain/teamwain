@@ -24,6 +24,6 @@ export async function main({ argv: _argv, env, deps = {} }) {
   await run({ client, config, now, dryRun: env.DRY_RUN === 'true', runUrl: runUrlOf(env), send: notify,
     budgetUsd: budgetFrom(loaded.ctx?.cfg), minutes: (c, n) => estimateActionsMinutes(c, n) });
   // T69h: monthly quota watch (variant B, own measurement); never fails the summary.
-  if (loaded.ctx?.cfg) await runMinutesWatch({ client, cfg: loaded.ctx.cfg, now, dryRun: env.DRY_RUN === 'true', runUrl: runUrlOf(env), send: notify, log });
+  if (loaded.ctx?.cfg) await runMinutesWatch({ client, cfg: loaded.ctx.cfg, project: loaded.ctx.project, now, dryRun: env.DRY_RUN === 'true', runUrl: runUrlOf(env), send: notify, log });
   return 0;
 }

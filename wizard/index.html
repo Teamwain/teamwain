@@ -22,8 +22,9 @@
     <div id="sky"></div>
   </header>
   <div class="work">
-  <div class="top"><p id="count"></p><select class="langs" data-lang-select aria-label="Language"></select></div>
+  <div class="top"><p id="count"></p><button type="button" class="btn quiet" id="links-open" aria-controls="links" aria-expanded="false" hidden>Connections</button><select class="langs" data-lang-select aria-label="Language"></select></div>
   <main id="app"><div class="skeleton" role="status" aria-busy="true"><span class="sr">Loading… / Načítám… / Lädt…</span><div class="sk sk-bar"></div><div class="sk sk-title"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div><div class="sk sk-card"></div></div></main>
+  <main id="links" hidden></main>
   <p class="sr" id="said" role="status"></p>
   <noscript><p class="noscript">This page needs JavaScript. / Tato stránka potřebuje JavaScript. / Diese Seite braucht JavaScript.</p></noscript>
   <p class="legal" id="legal"></p>
@@ -53,6 +54,7 @@
   <script src="js/new-app.js"></script>
   <script src="js/finish.js"></script>
   <script src="js/draft.js"></script>
+  <script src="js/connections.js"></script>
   <script src="js/render.js"></script>
   <script src="js/help.js"></script>
   <script src="js/sky.js"></script>

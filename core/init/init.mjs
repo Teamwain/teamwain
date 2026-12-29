@@ -1,4 +1,5 @@
 // core/init/init.mjs — `teamwain init`: config + rendered templates into a project. Never overwrites: one existing target = report + exit 1, nothing written.
+import { NEW_PROJECT_RUNNERS } from '#core/runners/job-sizes.mjs';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { CONFIG_FILE, parseProjectConfig } from '#core/config/index.mjs';
@@ -82,6 +83,7 @@ export function starterConfig({ repo, owner, language, deploy, agent, sessionAge
   const cfg = JSON.parse(readFileSync(join(templatesDir, 'teamwain.config.example.json'), 'utf8'));
   cfg.project.repo = repo;
   cfg.project.language = language ?? DEFAULT_LANGUAGE; // T7c: always explicit (an unset language of an existing config means `cs`)
+  cfg.runners = { ...NEW_PROJECT_RUNNERS }; // T280: short jobs on the small machine (an existing config keeps what it has)
   cfg.files = starterFilesSection(); // T6e: the starter data files (templates/starter) are named in the config, `init` writes them
   cfg.plan = { first: true }; // T102 (#1197): a NEW project builds only from a plan a person confirmed (an existing config without the key works as before)
   cfg.updates = { autoMerge: 'on' }; // T74e: a NEW project merges the pin updates by itself (an existing config without the key stays off)

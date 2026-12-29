@@ -130,7 +130,7 @@
       + '<fieldset class="field"><legend>' + esc(tr('build.kind.label')) + '</legend><div class="cards">' + kinds + '</div></fieldset>' + radios(state, tr, esc, 'devices', Object.keys(M.DEVICE_ANSWERS)) + radios(state, tr, esc, 'data', M.DATA_ANSWERS.slice().reverse().concat([''])) + (M.sharedLater && M.sharedLater(state) ? '<p class="hint" id="data-later" role="note">' + esc(tr('build.data.later')) + '</p>' : M.sharedSoon && M.sharedSoon(state) ? '<p class="hint" id="data-soon" role="note">' + esc(tr('build.data.soon')) + '</p>' : '') + hours(state, tr, esc) + '</details>';
 
     return h.problem(state, tr) + field + FF.step(state, { esc: esc, tr: tr }) + radios(state, tr, esc, 'audience', M.AUDIENCES.filter(function (v) { return v !== 'family' || b.audience === v; })) // `family` = an answer of an older draft or of the advisor
-      + FF.warning(state, { esc: esc, tr: tr }) + h.nav(tr, { next: 'next' }) + OW.line(state, tr, h) + '<p class="hint needs">' + esc(tr('build.needs')) + '</p><div class="asides">' + help + refine
+      + FF.warning(state, { esc: esc, tr: tr }) + h.nav(tr, { next: 'next' }) + OW.line(state, tr, h) + '<p class="hint needs">' + esc(tr('build.needs')) + ' ' + esc(tr('build.sameAccount')) + '</p><div class="asides">' + help + refine
       + '<button type="button" class="btn quiet link-like" data-action="came-back">' + esc(tr('build.returning')) + '</button></div>';
   }
 

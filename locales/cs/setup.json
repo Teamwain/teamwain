@@ -49,7 +49,7 @@
   "plan.trialIssue": "  8. zkušební issue: `prompt` + `prompt:navrh`, malý bezpečný úkol (sám se nespustí)",
   "plan.summary": "  9. souhrn „hotovo / zbývá ručně“",
   "plan.privateActions": "  Pozor: u SOUKROMÉHO repozitáře spotřebuje běh přes Actions minuty (odhad: docs/servery.md); průvodce to ohlásí a doporučí server, delší interval nebo veřejné repo.",
-  "plan.cost": "  Náklady: {roles} běží v soukromém repu na runnerech hostovaných GitHubem — zhruba {minutes} min/měsíc ≈ ${usd} (≈ {x}× {pro} min tarifu Pro). Hrubý odhad; vlastní server: docs/servery.md{macos}",
+  "plan.cost": "  Náklady: {roles} běží v soukromém repu na runnerech hostovaných GitHubem — zhruba {minutes} min/měsíc ≈ ${usd} (podle ceny ≈ {xFree}× balíček Free za ${free}, {x}× balíček Pro za ${pro}). Hrubý odhad; vlastní server: docs/servery.md{macos}",
   "manual.login": "Přihlaste se k GitHubu: `gh auth login` (bez osobního tokenu v repu).",
   "manual.secrets": "Tajemství (klíče, tokeny, URL webhooků) nikdy nepište do příkazové řádky ani do repa. Průvodce je uloží do GitHub environmentů přes `gh secret set` (hodnota na stdin); co jste přeskočili, doplňte stejným příkazem a `teamwain doctor --online` to ohlásí, dokud chybí.",
   "manual.config": "V `teamwain.config.json` nahraďte hodnoty `SET-*` / `SET_*` (doctor je hlásí), pak spusťte `teamwain sync`.",

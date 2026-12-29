@@ -1,14 +1,17 @@
 // T69i (#716): the "public or private, minutes and budget" part of the wizard: plan data, rendering, escaping, catalogs, mutants.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { LANGUAGES } from '#core/i18n/index.mjs';
-import { wiz, mutant, json, source, ROOT } from './helpers.mjs';
+import { wiz, mutant, json, renderWith, source, ROOT } from './helpers.mjs';
 
 const BG = wiz('budget');
 const M = wiz('model');
 const R = wiz('render');
 const cat = Object.fromEntries(LANGUAGES.map((l) => [l, json(`locales/${l}/wizard.json`)]));
+const L = wiz('langs'), all = Object.fromEntries(L.LANGS.map((l) => [l, json(`locales/${l}/wizard.json`)]));
+/** "2 880", "2.880" and "2,880" as 2880. */
+const plainNumbers = (s) => s.replace(/(\d)[\s.,\u00a0\u202f](?=\d{3}(?!\d))/g, '$1');
 const st = (extra = {}, lang = 'en') => ({ ...M.initialState(lang), screen: 'ai', login: 'jana', project: { name: 'muj-obchod', lookup: {}, waiting: false }, ...extra });
 const html = (extra, lang = 'en') => R.render(st(extra, lang), cat[lang], { loginUrl: '/api/login', claudeUrl: 'https://claude.ai/new' });
 const SET = 'budget.private.setBudget';
@@ -32,25 +35,47 @@ describe('budgetPlan', () => {
     assert.throws(() => checkPro(mutant('budget', 'var usd = plan ? PLAN_INCLUDED_USD[plan] : 0;', "var usd = plan ? PLAN_INCLUDED_USD.free : 0;")), assert.AssertionError);
   });
   test('private without a plan: estimate and budget step, no included amount', () => {
-    const p = BG.budgetPlan({ visibility: 'private' });
+    const p = BG.budgetPlan({ visibility: 'private', ticks: true });
     assert.equal(p.included, null); assert.ok(!p.steps.includes('budget.private.included')); assert.ok(p.steps.includes(SET));
     assert.ok(p.estimate.low > 0 && p.estimate.high > p.estimate.low);
   });
-  test('estimate comes from constants mirroring ACTIONS_DEFAULTS.cron; over-step for free and pro; server skips the estimate', () => {
+  test('estimate comes from constants mirroring ACTIONS_DEFAULTS.cron; over-step for free and pro; a server changes neither (T283: it takes over only the tests of the person)', () => {
     const src = readFileSync(`${ROOT}/core/dispatch/actions-config.mjs`, 'utf8');
     assert.match(src, new RegExp(`cron: '\\*/${BG.TICK_EVERY_MIN} \\* \\* \\* \\*'`));
     assert.deepEqual(BG.ESTIMATE, { low: 2880, high: 5760 });
     const MEST = 'budget.private.estimate', OVER = 'budget.private.over';
-    for (const plan of ['free', 'pro']) { const p = BG.budgetPlan({ visibility: 'private', plan }); assert.ok(p.steps.includes(OVER), plan); assert.ok(p.steps.includes(MEST), plan); }
-    const sv = BG.budgetPlan({ visibility: 'private', plan: 'pro', hasServer: true });
-    assert.ok(!sv.steps.includes(MEST) && !sv.steps.includes(OVER) && sv.steps.includes('budget.server.ci'));
-    assert.ok(!BG.budgetPlan({ visibility: 'private' }).steps.includes(OVER));
+    for (const plan of ['free', 'pro']) { const p = BG.budgetPlan({ visibility: 'private', plan, ticks: true }); assert.ok(p.steps.includes(OVER), plan); assert.ok(p.steps.includes(MEST), plan); }
+    const sv = BG.budgetPlan({ visibility: 'private', plan: 'pro', hasServer: true, ticks: true });
+    assert.ok(sv.steps.includes(MEST) && sv.steps.includes(OVER) && sv.steps.includes('budget.server.ci'));
+    assert.ok(!BG.budgetPlan({ visibility: 'private', ticks: true }).steps.includes(OVER));
     assert.ok(!JSON.stringify(cat.en).includes('budget.private.worker'));
-    // mutants: (a) hardcoded estimate, (b) no over-step, (c) server branch shows the estimate
+    // mutants: (a) hardcoded estimate, (b) no over-step
     const parity = (m) => assert.deepEqual(m.ESTIMATE, { low: 2880, high: 5760 });
     assert.throws(() => parity(mutant('budget', 'var ESTIMATE = { low: TICKS_PER_MONTH * TICK_RUN_MIN.low, high: TICKS_PER_MONTH * TICK_RUN_MIN.high };', 'var ESTIMATE = { low: 200, high: 1000 };')), assert.AssertionError);
-    assert.throws(() => assert.ok(mutant('budget', "out.steps.push('budget.private.over')", 'void 0').budgetPlan({ visibility: 'private', plan: 'free' }).steps.includes(OVER)), assert.AssertionError);
-    assert.throws(() => assert.ok(!mutant('budget', "if (o.hasServer !== true) out.steps.push('budget.private.estimate');", "out.steps.push('budget.private.estimate');").budgetPlan({ visibility: 'private', hasServer: true }).steps.includes(MEST)), assert.AssertionError);
+    assert.throws(() => assert.ok(mutant('budget', "out.steps.push('budget.private.over')", 'void 0').budgetPlan({ visibility: 'private', plan: 'free', ticks: true }).steps.includes(OVER)), assert.AssertionError);
+  });
+  test('T283: a project set up with Claude (chat-task) sees what was measured, never the range of the Dispatcher; the other AIs, whose Dispatcher runs by the clock, see the range', () => {
+    const check = (mod) => {
+      const render = renderWith({ budget: mod });
+      for (const l of L.LANGS) for (const hasServer of [undefined, 'yes', 'no']) for (const budgetPlan of [undefined, 'free', 'pro', 'team']) {
+        const out = plainNumbers(render.render(st({ budgetVis: 'private', budgetPlan, hasServer }, l), all[l], { loginUrl: '/api/login', claudeUrl: 'https://claude.ai/new' }));
+        assert.doesNotMatch(out, /2880|5760/, l);
+        for (const { minutes } of BG.MEASURED.rows) assert.match(out, new RegExp(`(?<!\\d)${minutes}(?!\\d)`), `${l}: ${minutes}`);
+      }
+    };
+    check(BG);
+    assert.throws(() => check(mutant('budget', "return choice === 'chatgpt' || choice === 'copilot';", 'return true;')), assert.AssertionError);
+    for (const choice of ['chatgpt', 'copilot']) assert.match(plainNumbers(R.render(st({ budgetVis: 'private', ai: { choice, window: 'day' } }), cat.en, { aiSoon: [] })), /2880.*5760/);
+    // the mode that decides: only Claude is sent `chat-task`
+    for (const choice of M.AIS) assert.equal(BG.ticks(choice), M.buildAnswers({ ...st(), ai: { choice, window: 'always' } }).aiMode !== 'chat-task', choice);
+  });
+  test('T283: the measured numbers stand in one place and are those of the document they come from', () => {
+    const text = readFileSync(`${ROOT}/${BG.MEASURED.source}`, 'utf8'), [, day, month, year] = /a (\d+)\. (\d+)\. (\d{4})\*\*/.exec(text);
+    assert.equal(BG.MEASURED.date, `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`);
+    assert.equal(Number(/jedna část appky ≈ (\d+) účtovaných minut/.exec(text)[1]), BG.MEASURED.part);
+    const line = plainNumbers(/Měsíčně: [^.]+\./.exec(text)[0]);
+    assert.deepEqual(line.match(/\d+/g).map(Number), BG.MEASURED.rows.map((r) => r.minutes));
+    for (const f of readdirSync(`${ROOT}/wizard/js`).filter((n) => n !== 'budget.js')) assert.doesNotMatch(source(`js/${f}`), /\b(?:1700|2800|2880|5760)\b/, f);
   });
   test('hasServer true adds the server sentence; nothing answered gives no steps; junk is ignored', () => {
     assert.ok(BG.budgetPlan({ visibility: 'private', hasServer: true }).steps.includes('budget.server.ci'));
