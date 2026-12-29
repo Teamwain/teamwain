@@ -1,0 +1,21 @@
+{
+  "close.mergedInPr": "Merged in PR #{pr}.",
+  "close.mergedInPrSha": "Merged in PR #{pr} ({sha}).",
+  "close.merged": "Merged.",
+  "close.verification": "Operational check: wiring registry.",
+  "sweep.title": "### Clean-up of prompt issues and branches",
+  "sweep.titleDry": "### Clean-up of prompt issues and branches (dry run — nothing written)",
+  "sweep.closedIssues": "- closed issues {label}: {count} ({list})",
+  "sweep.syncedIssues": "- issues synced from a merged PR: {count} ({list})",
+  "sweep.deletedBranches": "- deleted branches: {count} ({list})",
+  "sweep.deletedBranchesDry": "- branches that would be deleted: {count} ({list})",
+  "sweep.skippedBranches": "- skipped branches: {count} ({list})",
+  "sweep.capped": "- ⚠️ limit reached: {list}",
+  "sweep.errors": "- ⚠️ errors: {count}",
+  "sweep.cappedMergedIssues": "merged-state issues {count}>{max}",
+  "sweep.cappedOpenPulls": "open PRs could not be loaded in full — no branches are deleted in this run",
+  "sweep.cappedBranches": "branches {count}>{max}",
+  "sweep.skipGone": "{ref} (does not exist)",
+  "sweep.skipHeadDiffers": "{ref} (head differs from the PR)",
+  "sweep.branchError": "branch {ref}: {message}"
+}

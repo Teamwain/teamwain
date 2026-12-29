@@ -1,0 +1,218 @@
+name: teamwain nightly
+
+# Reusable workflow (workflow_call), T107B (#1238): the housekeeping of one night in ONE job. GitHub bills every started job as a whole minute, so six timers with a few seconds of work each cost six minutes and more.
+# Called from templates/workflows/teamwain-nightly.yml, which owns the triggers (one `schedule` in the time zone of the queue data, `workflow_dispatch` with dry_run) and `concurrency`.
+# Steps: summary of the night, checklist of the installation, branch cleanup, weekly label sweep (Sunday), conflict watcher, reminder of a mobile version, closing of the failure issue. The same tasks as the workflows
+# they come from (night-summary.yml, setup-check.yml, branches-cleanup.yml, prompt-label-sync.yml, pr-health.yml, help.yml). THE FILE OF EACH STAYS ITS SWITCH: the first step (core/ops/nightly-plan.mjs) leaves out
+# what a person disabled, deleted or gave a timer of its own; when GitHub does not say, nothing that deletes branches runs.
+# Every step may fail alone (`continue-on-error`): the others still run, and the last step turns the job red and names the failed ones.
+# Security: the permissions are the union of the six jobs, nothing new. No code of the project and no pull request runs here (checkout of the default branch as data, scripts of the pinned teamwain ref); the flake
+# hunt, which runs the code of the project, is another job of the caller. The notification secrets are read only by the three steps that send something.
+# The summary is first: it is sent only close to its time (`nightShift.summary`), a late step before it could make it miss it.
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      runs-on:
+        description: JSON of the control-runner label(s) (runners.control); never runs PR code.
+        type: string
+        required: false
+        default: '"ubuntu-24.04"'
+      notify-environment:
+        description: GitHub environment of the notification secrets (names.notifyEnvironment).
+        type: string
+        required: true
+      live:
+        description: "Anything but the exact value 'true' = only the branch cleanup rehearses, nothing else runs. A taken-over project (T94j) passes its own switch here."
+        type: string
+        required: false
+        default: 'true'
+      sweep-live:
+        description: "'true' = the weekly sweep writes; anything else = it only lists (the caller passes the repository variable of the project)."
+        type: string
+        required: false
+        default: 'false'
+      dry-run:
+        description: "For workflow_dispatch: anything but the exact value 'false' = dry run. A schedule is live by design."
+        type: string
+        required: false
+        default: 'true'
+    outputs:
+      hunt:
+        description: "'true' = something was merged since the last flake hunt, so the caller starts one."
+        value: ${{ jobs.nightly.outputs.hunt }}
+    secrets:
+      NOTIFY_BOT_TOKEN:
+        required: false
+      NOTIFY_CHAT_ID:
+        required: false
+      EVENT_HMAC:
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  nightly:
+    name: Nightly housekeeping
+    # explicit events of the CALLER; a manual run only from the default branch
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 60
+    permissions:
+      # contents: write = delete a branch, archive tag (branch cleanup, sweep), convertPullRequestToDraft (conflict watcher)
+      contents: write
+      pull-requests: write
+      issues: write
+      # which workflows are switched off, the last hunt, runs for the summary
+      actions: read
+    outputs:
+      hunt: ${{ steps.plan.outputs.hunt }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.9.0
+
+      - name: What runs tonight
+        id: plan
+        # T107B: settings that cannot be read leave only the summary in the plan; the last step still turns the job red
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          LIVE: ${{ inputs.live }}
+        with:
+          task: nightly-plan
+
+      - name: Summary of the night
+        id: summary
+        if: ${{ contains(steps.plan.outputs.steps, ' summary ') }}
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          # fail closed: a manual run is a dry run unless the exact value false
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run != 'false' && 'true' || 'false' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: night-summary
+
+      - name: Verify the checklist of the installation
+        id: setup
+        if: ${{ contains(steps.plan.outputs.steps, ' setup ') }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          task: setup-check
+
+      - name: Branches cleanup
+        id: branches
+        if: ${{ contains(steps.plan.outputs.steps, ' branches ') }}
+        continue-on-error: true
+        timeout-minutes: 15
+        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        with:
+          task: branches-cleanup
+          # fail closed: a manual run is a dry run unless the exact value false, a taken-over project without its switch always
+          args: ${{ (inputs.live != 'true' || (github.event_name == 'workflow_dispatch' && inputs.dry-run != 'false')) && '--dry-run' || '--ostre' }}
+
+      - name: Weekly clean-up of prompts
+        id: sweep
+        if: ${{ contains(steps.plan.outputs.steps, ' sweep ') }}
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.sweep-live == 'true' && (github.event_name == 'schedule' || inputs.dry-run == 'false') && 'false' || 'true' }}
+        with:
+          task: repo-sweep
+          args: ${{ !contains(steps.plan.outputs.steps, ' sweep-branches ') && '--no-branches' || '' }}
+
+      - name: Find PRs in conflict and mark them with the conflict label
+        id: health
+        if: ${{ contains(steps.plan.outputs.steps, ' health ') }}
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run != 'false' && 'true' || 'false' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: pr-health
+
+      - name: Remind of a mobile version that waits for a trial
+        id: mobile
+        if: ${{ contains(steps.plan.outputs.steps, ' mobile ') }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: mobile-trial
+          args: --remind
+
+      - name: Close the failure issue when everything runs well again
+        id: settle
+        if: ${{ contains(steps.plan.outputs.steps, ' settle ') }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          task: help
+          args: --mode=settle
+
+      # `outcome` = the real result of the step before `continue-on-error`.
+      - name: Result of the night
+        if: ${{ !cancelled() }}
+        env:
+          RESULTS: >-
+            plan=${{ steps.plan.outcome }} summary=${{ steps.summary.outcome }} setup=${{ steps.setup.outcome }} branches=${{ steps.branches.outcome }}
+            sweep=${{ steps.sweep.outcome }} health=${{ steps.health.outcome }} mobile=${{ steps.mobile.outcome }} settle=${{ steps.settle.outcome }}
+        run: |
+          failed=
+          for r in $RESULTS; do
+            echo "- $r" >> "$GITHUB_STEP_SUMMARY"
+            case "$r" in *=failure|*=cancelled) failed="$failed ${r%%=*}" ;; esac
+          done
+          if [ -n "$failed" ]; then echo "::error::nightly run: failed:$failed (the other steps ran)"; exit 1; fi

@@ -1,0 +1,225 @@
+# Codemagic builds of this app: Android and iPhone apart, so each has its own check on GitHub and one failure never hides the other.
+#   android-first    by hand only       -> the signed file of the very first Android version; a person uploads it to Google Play (README)
+#   android-release  tag v* or by hand  -> Google Play, internal test, as a DRAFT (a person releases it)
+#   ios-release      tag v* or by hand  -> TestFlight, NOT sent to any review
+#   ios-simulator    by hand only       -> an app for the iPhone simulator, needs no Apple account
+# Nothing here ever sends the app to a store. An ordinary push builds nothing. The checks live in scripts/release-guard.mjs.
+# Before the first release: README, part "Release builds"; replace every SET-... below.
+# NEVER write a key, certificate or password into this file or into the repository: they live only in Codemagic, this file knows their names.
+definitions:
+  # Every version in one place, always an exact number. Change it on purpose, in its own commit.
+  versions:
+    - &flutter 3.50.3 # the same version as FLUTTER_VERSION in the app-build workflow (a test checks it)
+    - &xcode "27.2" # it also picks the build machine, for Android too
+    - &cocoapods 1.16.2
+    - &java 17
+    - &node 24.17.0
+    - &store_tools 0.73.3 # codemagic-cli-tools: reads the build numbers from the stores
+  # Names of your app and of what you saved in Codemagic. No secret belongs here.
+  app:
+    - &android_package SET-ANDROID-PACKAGE # for example com.example.app
+    - &ios_bundle_id SET-IOS-BUNDLE-ID
+    - &apple_app_id "SET-APPLE-APP-ID" # keep the quotes: the number of the app in App Store Connect (App Information > Apple ID)
+    - &keystore SET-KEYSTORE-REFERENCE # Codemagic: Code signing identities > Android keystores
+    - &apple_integration SET-APP-STORE-CONNECT-INTEGRATION # Codemagic: Teams > Integrations
+  # Optional trial of the finished app before the upload. An empty command = off.
+  # The command may try the app anywhere (an emulator here, a device farm elsewhere); it must write a JUnit report to TRIAL_REPORT.
+  trial: &trial
+    TRIAL_COMMAND: ""
+    TRIAL_REPORT: reports/trial.xml
+    TRIAL_MIN_TESTS: "1"
+    TRIAL_MINUTES: "20"
+  triggering: &release_trigger
+    events:
+      - tag
+    tag_patterns:
+      - pattern: "v*"
+        include: true
+  scripts:
+    - &store_tools_step
+      name: Install the pinned store tools
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        python3 -m venv "$HOME/store-tools"
+        "$HOME/store-tools/bin/pip" install --quiet "codemagic-cli-tools==$STORE_TOOLS_VERSION"
+        echo "STORE_TOOLS_BIN=$HOME/store-tools/bin" >> "$CM_ENV"
+    - &packages_step
+      name: Get packages
+      script: flutter pub get --enforce-lockfile
+    - &tests_step
+      name: Run tests
+      script: node scripts/release-guard.mjs tests --min 1 --minutes 20 --report reports/unit.json -- flutter test --file-reporter json:reports/unit.json
+    - &gradle_step
+      name: Fewer Gradle jobs at once
+      # the machine has little memory: parallel jobs end as "Gradle daemon disappeared". The file in the home folder wins over the one of the project.
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        mkdir -p "$HOME/.gradle"
+        printf '\norg.gradle.parallel=false\norg.gradle.workers.max=2\norg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g\n' >> "$HOME/.gradle/gradle.properties"
+    - &trial_step
+      name: Try the finished app (optional)
+      # The last step. When it does not end well, the built app is deleted, so there is nothing left to upload whatever the service does after a failed step.
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        if [ -z "${TRIAL_COMMAND:-}" ]; then echo "The trial is off (TRIAL_COMMAND is empty)."; exit 0; fi
+        trap 'rm -f build/app/outputs/bundle/release/*.aab build/ios/ipa/*.ipa; echo "STOP: the trial did not pass, the built app was deleted."' EXIT
+        node scripts/release-guard.mjs tests --min "$TRIAL_MIN_TESTS" --minutes "$TRIAL_MINUTES" --report "$TRIAL_REPORT" -- bash -c "$TRIAL_COMMAND"
+        trap - EXIT
+
+workflows:
+  # Google Play answers "Package not found" until a person has uploaded the first file, so the first version cannot go the way of the others.
+  android-first:
+    name: Android first build (nothing is uploaded)
+    max_build_duration: 90
+    instance_type: mac_mini_m2
+    environment:
+      flutter: *flutter
+      xcode: *xcode
+      java: *java
+      node: *node
+      android_signing:
+        - *keystore
+      vars:
+        ANDROID_PACKAGE: *android_package
+    scripts:
+      - name: Check the files before building
+        script: node scripts/release-guard.mjs files android
+      - *packages_step
+      - *tests_step
+      - *gradle_step
+      - name: Build the Android bundle number 1
+        script: flutter build appbundle --release --build-number=1
+    artifacts:
+      - build/app/outputs/bundle/release/*.aab
+      - reports/**
+
+  android-release:
+    name: Android release
+    max_build_duration: 90
+    instance_type: mac_mini_m2
+    triggering: *release_trigger
+    environment:
+      flutter: *flutter
+      xcode: *xcode
+      java: *java
+      node: *node
+      android_signing:
+        - *keystore
+      groups:
+        - google_play # holds GOOGLE_PLAY_SERVICE_ACCOUNT_CREDENTIALS (secret)
+      vars:
+        <<: *trial
+        ANDROID_PACKAGE: *android_package
+        STORE_TOOLS_VERSION: *store_tools
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+        - $HOME/.gradle/caches
+        - $HOME/.gradle/wrapper
+    scripts:
+      - name: Check the files before building
+        script: node scripts/release-guard.mjs files android
+      - *store_tools_step
+      - name: Next build number
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          NUMBER="$(node scripts/release-guard.mjs build-number android)"
+          echo "BUILD_NUMBER=$NUMBER" >> "$CM_ENV"
+      - *packages_step
+      - *tests_step
+      - *gradle_step
+      - name: Build the Android bundle
+        script: flutter build appbundle --release --build-number="$BUILD_NUMBER"
+      - *trial_step
+    artifacts:
+      - build/app/outputs/bundle/release/*.aab
+      - reports/**
+    publishing:
+      google_play:
+        credentials: $GOOGLE_PLAY_SERVICE_ACCOUNT_CREDENTIALS
+        track: internal
+        submit_as_draft: true
+
+  ios-release:
+    name: iPhone release
+    max_build_duration: 90
+    instance_type: mac_mini_m2
+    triggering: *release_trigger
+    integrations:
+      app_store_connect: *apple_integration # the key stays in Codemagic
+    environment:
+      flutter: *flutter
+      xcode: *xcode
+      cocoapods: *cocoapods
+      node: *node
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: *ios_bundle_id
+      vars:
+        <<: *trial
+        IOS_BUNDLE_ID: *ios_bundle_id
+        APP_STORE_APPLE_ID: *apple_app_id
+        STORE_TOOLS_VERSION: *store_tools
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+        - $HOME/Library/Caches/CocoaPods
+    scripts:
+      - name: Check the files before building
+        script: node scripts/release-guard.mjs files ios
+      - *store_tools_step
+      - name: Next build number
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          NUMBER="$(node scripts/release-guard.mjs build-number ios)"
+          echo "BUILD_NUMBER=$NUMBER" >> "$CM_ENV"
+      - *packages_step
+      - *tests_step
+      - name: Use the signing profiles of the service
+        script: '"$STORE_TOOLS_BIN/xcode-project" use-profiles'
+      - name: Build the signed iPhone app
+        script: flutter build ipa --release --build-number="$BUILD_NUMBER" --export-options-plist="$HOME/export_options.plist"
+      - *trial_step
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - reports/**
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false # true = ask Apple for the beta review; the upload itself is in TestFlight either way
+        submit_to_app_store: false
+
+  ios-simulator:
+    name: iOS simulator build
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: *flutter
+      xcode: *xcode
+      cocoapods: *cocoapods
+      node: *node
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+    scripts:
+      - name: Prepare the project
+        # generated in a scratch folder: "flutter create" inside the project would overwrite pubspec.lock. An existing ios/ is never touched.
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [ -d ios ]; then exit 0; fi
+          name="$(sed -n 's/^name:[[:space:]]*\([a-z0-9_]*\).*/\1/p' pubspec.yaml)"
+          scratch="$(mktemp -d)"
+          (cd "$scratch" && flutter create --no-pub --platforms=ios --project-name "$name" .)
+          cp -R "$scratch/ios" ios
+      - *packages_step
+      - *tests_step
+      - name: Build iOS simulator app (no code signing)
+        script: flutter build ios --simulator --no-codesign
+    artifacts:
+      - build/ios/iphonesimulator/*.app
