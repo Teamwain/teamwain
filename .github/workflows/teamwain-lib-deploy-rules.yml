@@ -370,7 +370,7 @@ jobs:
       # The difference is only REPORTED (exit 0). A failed read (403 = the reader lacks the read of the rulesets) means the diff cannot be proven = a red run (checked below by the own flag `drift_error`, not by a text).
       - name: Live vs default branch (rules-drift, read only)
         id: drift
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token }}
         with:
@@ -420,10 +420,10 @@ jobs:
             exit 1
           fi
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: The environment has reviewers and accepts only the default branch
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           APPROVAL_ENVIRONMENT: ${{ inputs.approval-environment }}
@@ -563,7 +563,7 @@ jobs:
       # POUCENI(#571 upstream): the `firebase.json` of the default branch changes by a normal merge and a future `predeploy` / `postdeploy` would run with the deployer identity. The config is generated here, only with the paths
       # of the rules and the indexes (`rulesFiles`), and `deploy` gets it through --config.
       - name: Generate the firebase config of the rules deploy
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: rules-config
           args: --out=firebase.rules-deploy.json
@@ -576,7 +576,7 @@ jobs:
 
       # After the deploy: live = the default branch. A difference or a failed read = a red step (the deploy itself already happened).
       - name: Check after the deploy (rules-drift --expect-zero)
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token }}
         with:
@@ -585,7 +585,7 @@ jobs:
 
       - name: Errors from firebase-debug.log (on failure)
         if: failure()
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: filter-debug-log
           args: firebase-debug.log
@@ -623,10 +623,10 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: Summary of the run
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           DRY_RUN: ${{ inputs.dry-run == 'false' && 'false' || 'true' }}
           WHAT: ${{ inputs.what }}

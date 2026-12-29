@@ -190,7 +190,7 @@ jobs:
 
       - name: Plan of the rollback (GET only)
         id: plan
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         with:
@@ -237,10 +237,10 @@ jobs:
             exit 1
           fi
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: The environment has reviewers and accepts only the default branch
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           APPROVAL_ENVIRONMENT: ${{ inputs.approval-environment }}
@@ -310,7 +310,7 @@ jobs:
       # GET again: the target must be exactly the planned one (else "the state changed, a new approval"); then ONE POST and a check that the live version is the target (inside the script).
       - name: Return the live channel to the planned version
         id: apply
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         with:
@@ -342,11 +342,11 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       # The addresses `hosting[id=<site>].smoke` of the release-train data; a site without them is a red job (fail closed), not a silent success.
       - name: Addresses of the site = 200
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           SMOKE_HOSTING_ID: ${{ inputs.site }}

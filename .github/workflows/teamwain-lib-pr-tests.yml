@@ -84,11 +84,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: PR areas (classifier from the default branch)
         id: cls
-        uses: teamwain/teamwain/actions/trusted-classify@v0.9.0
+        uses: teamwain/teamwain/actions/trusted-classify@zkouska-0.9.0
         with:
           default-branch: ${{ inputs.default-branch }}
 
@@ -96,7 +96,7 @@ jobs:
       # trusted-classify unpacked (the class docs exists only when it did); Teamwain's own scan reads the files, no code of the PR runs and nothing is installed.
       - name: Docs only -> scan for passwords and keys
         if: steps.cls.outputs.kind == 'docs'
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           TEAMWAIN_PROJECT_ROOT: ${{ runner.temp }}/teamwain-trusted
         with:
@@ -126,7 +126,7 @@ jobs:
 
       - name: Targeted checks (check:full by areas, no sibling repo, no emulator)
         if: steps.cls.outputs.kind != 'docs'
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: local-checks
           args: --full --areas=${{ steps.sel.outputs.areas }} --no-sibling --no-emulator --retry-failed

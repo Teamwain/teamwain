@@ -63,11 +63,11 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       # The wanted version is read by the script from the event file (free text of a person never reaches `run:` or `args:`).
       - name: Check the version and send the request
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
@@ -97,11 +97,11 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: Read who answered what
         id: check
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
         with:
@@ -135,11 +135,11 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: Check the answer and write it
         id: answer
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
@@ -174,10 +174,10 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: Check the approval and create the tag
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL_HMAC_KEY: ${{ secrets.APPROVAL_HMAC_KEY }}
@@ -209,10 +209,10 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: Read the checks of the build service
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}

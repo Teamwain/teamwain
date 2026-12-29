@@ -54,12 +54,12 @@ jobs:
             echo "::notice::teamwain is not installed here yet (no teamwain.config.json): nothing to do yet. The run stays green."
           fi
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
         if: ${{ steps.installed.outputs.on == 'true' }}
 
       - name: Verify the checklist and rewrite its issue
         if: ${{ steps.installed.outputs.on == 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:

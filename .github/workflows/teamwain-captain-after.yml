@@ -55,7 +55,7 @@ jobs:
   slot1:
     name: PR no. 1 in order
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[0] != null && inputs.batch != 'true' }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.9.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@zkouska-0.9.0
     with:
       pr: ${{ fromJSON(inputs.order)[0] }}
       slot: 1
@@ -85,7 +85,7 @@ jobs:
     name: PR no. 2 in order
     needs: [slot1]
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[1] != null && inputs.batch != 'true' }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.9.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@zkouska-0.9.0
     with:
       pr: ${{ fromJSON(inputs.order)[1] }}
       slot: 2
@@ -113,7 +113,7 @@ jobs:
     name: PR no. 3 in order
     needs: [slot2]
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[2] != null && inputs.batch != 'true' }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.9.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@zkouska-0.9.0
     with:
       pr: ${{ fromJSON(inputs.order)[2] }}
       slot: 3
@@ -141,7 +141,7 @@ jobs:
     name: PR no. 4 in order
     needs: [slot3]
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[3] != null && inputs.batch != 'true' }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.9.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@zkouska-0.9.0
     with:
       pr: ${{ fromJSON(inputs.order)[3] }}
       slot: 4
@@ -169,7 +169,7 @@ jobs:
     name: PR no. 5 in order
     needs: [slot4]
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[4] != null && inputs.batch != 'true' }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.9.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@zkouska-0.9.0
     with:
       pr: ${{ fromJSON(inputs.order)[4] }}
       slot: 5
@@ -197,7 +197,7 @@ jobs:
     name: PR no. 6 in order
     needs: [slot5]
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[5] != null && inputs.batch != 'true' }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.9.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@zkouska-0.9.0
     with:
       pr: ${{ fromJSON(inputs.order)[5] }}
       slot: 6
@@ -225,7 +225,7 @@ jobs:
     name: PR no. 7 in order
     needs: [slot6]
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[6] != null && inputs.batch != 'true' }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.9.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@zkouska-0.9.0
     with:
       pr: ${{ fromJSON(inputs.order)[6] }}
       slot: 7
@@ -253,7 +253,7 @@ jobs:
     name: PR no. 8 in order
     needs: [slot7]
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.order)[7] != null && inputs.batch != 'true' }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.9.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@zkouska-0.9.0
     with:
       pr: ${{ fromJSON(inputs.order)[7] }}
       slot: 8
@@ -284,7 +284,7 @@ jobs:
     # AD: waits for the job `batch` too (skipped without CAPTAIN_BATCH, then nothing changes): a PR with workflows is verified only over the default branch after the batch merged.
     needs: [slot1, slot2, slot3, slot4, slot5, slot6, slot7, slot8, batch]
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && fromJSON(inputs.workflows || '[]')[0] != null && (inputs.window != 'hourly' || inputs.tap == 'true') }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@v0.9.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-ship-one.yml@zkouska-0.9.0
     with:
       pr: ${{ fromJSON(inputs.workflows)[0] }}
       risk: ${{ inputs.risk }}
@@ -315,7 +315,7 @@ jobs:
   b_request:
     name: Request for approval (risk B)
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && inputs.tap == 'true' && fromJSON(inputs.riskb || '[]')[0] != null }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-b-request.yml@v0.9.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-b-request.yml@zkouska-0.9.0
     with:
       repo: ${{ inputs.repo }}
       default-branch: ${{ inputs.default-branch }}
@@ -340,7 +340,7 @@ jobs:
     name: Request for the tap (new functions)
     needs: [after_merge]
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && inputs.newfn-request == 'true' }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-lib-newfn-request.yml@v0.9.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-newfn-request.yml@zkouska-0.9.0
     with:
       repo: ${{ inputs.repo }}
       default-branch: ${{ inputs.default-branch }}
@@ -360,7 +360,7 @@ jobs:
   batch:
     name: Batch gate (CAPTAIN_BATCH)
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && inputs.dry != 'true' && inputs.batch == 'true' && fromJSON(inputs.order)[0] != null }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-batch.yml@v0.9.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-batch.yml@zkouska-0.9.0
     with:
       repo: ${{ inputs.repo }}
       default-branch: ${{ inputs.default-branch }}
@@ -408,11 +408,11 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: Start default-branch checks
         id: a
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           RESULTS: ${{ toJSON(needs.*.outputs.result) }}
@@ -442,10 +442,10 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: Captain summary
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           # Port fix (review PR #86): loadTrainContext verifies the repo and default branch through the API (no token = the report fails).
           GH_TOKEN: ${{ github.token }}

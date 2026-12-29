@@ -89,7 +89,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       # CI-KAPACITA-1 (#2091, upstream): a dispatch from after_merge after the captain / a batch has no `github.event.before`. THIS step finds the state before the batch ITSELF in the shell
       # (`gh api`, no code from the repo; the code of github.sha is not run here): a first-parent walk from github.sha, max 8 commits, the end = the first commit whose PR does not carry a green
@@ -127,7 +127,7 @@ jobs:
       # A manual run, an error or a failing job (continue-on-error) = the output skip is not `true` = the full gate as before (FAIL-SAFE).
       - name: Decision (master-health-skip)
         id: skip
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -190,7 +190,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       # Class of the commit: the same classifier as the captain gate (fail closed = code), files since the state of the default branch before the push (github.event.before), for a manual run / an unavailable
       # previous state since the parent. The base is validated here and handed to the classifier as a local ref, so no value of the event reaches an argument. A manual run = always the full gate (VLAK-DROBNE-1 (1)).
@@ -219,7 +219,7 @@ jobs:
       - name: Class of the commit (docs / code)
         id: kind
         if: ${{ steps.base.outputs.classify == 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: gate-classify
           args: --git refs/teamwain/base --github-output
@@ -230,7 +230,7 @@ jobs:
       - name: Binding security checks of the default branch (instead of check:full) - self-test of Semgrep
         id: sec1
         if: ${{ needs.decide.outputs.skip == 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           SEMGREP_STRICT: '1'
         with:
@@ -240,7 +240,7 @@ jobs:
       - name: Binding security checks - Semgrep
         id: sec2
         if: ${{ needs.decide.outputs.skip == 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           SEMGREP_STRICT: '1'
         with:
@@ -250,7 +250,7 @@ jobs:
       - name: Binding security checks - self-test of the dependency audit
         id: sec3
         if: ${{ needs.decide.outputs.skip == 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: deps-audit
           args: --self-test
@@ -258,7 +258,7 @@ jobs:
       - name: Binding security checks - dependency audit
         id: sec4
         if: ${{ needs.decide.outputs.skip == 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: deps-audit
           args: --strict
@@ -283,7 +283,7 @@ jobs:
       - name: check:full
         id: full
         if: ${{ needs.decide.outputs.skip != 'true' }}
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           FORCE_FULL: '1'
           SEMGREP_STRICT: '1'
@@ -340,10 +340,10 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: Report the result of the gate
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}

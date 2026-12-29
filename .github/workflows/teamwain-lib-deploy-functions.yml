@@ -180,11 +180,11 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: Decision about the rollback
         id: gate
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           ROLLBACK_ENABLED: ${{ vars.ROLLBACK_ENABLED }}
@@ -303,13 +303,13 @@ jobs:
 
       # The optional commands of the deploy adapter (adapterOptions.deploy-firebase.prepareCommand / checkCommand, argv, no shell); not configured = the step logs and ends.
       - name: Prepare (prepareCommand of the config, optional)
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: project-command
           args: --which=prepare
 
       - name: Check what was prepared (checkCommand of the config, optional)
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: project-command
           args: --which=check
@@ -322,7 +322,7 @@ jobs:
 
       # SEC-ENV-GUARD: read only (no cloud login). The deploy goes through firebase.deploy.<codebase>.json WITHOUT predeploy, so the dotenv check of predeploy does not run here. A failure = STOP with the NAMES of variables, never values.
       - name: Check dotenv and functions.ignore (SEC-ENV-GUARD, read only)
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: check-functions-env
           args: --line=${{ inputs.dotenv-line }} --rotated=${{ inputs.rotated-secrets }}
@@ -385,7 +385,7 @@ jobs:
       # Verify the token (replaces the upstream check of the OIDC -> STS exchange): the probe (the token is there, retried) and the FIRST live read right after it (check-secrets, key NAMES only) - a token the cloud
       # does not accept ends here with a clear error, not in the middle of the deploy.
       - name: Verify the token (probe)
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -394,7 +394,7 @@ jobs:
 
       # NAMES of the keys only (never values), through the REST API. A missing key would fail the deploy in the middle. `--server`: only functions the server may deploy (the same rule as the window selection).
       - name: Keys in Secret Manager (the first live read = verification of the token)
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -405,7 +405,7 @@ jobs:
       # Two calls as upstream (text, JSON); the output goes to files (stdout-file), the exit code is judged below.
       - name: Deploy plan (text)
         id: plantxt
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -416,7 +416,7 @@ jobs:
 
       - name: Deploy plan (JSON)
         id: planjson
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -436,7 +436,7 @@ jobs:
       - name: Rules and indexes - live vs default branch (report only)
         id: drift
         timeout-minutes: 3
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -455,7 +455,7 @@ jobs:
       - name: Window plan (server, origin=window)
         id: wplan
         if: inputs.origin == 'window'
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: window-plan
           args: --plan plan.json --github-output
@@ -474,7 +474,7 @@ jobs:
       # It stands BEFORE "Select the steps": even when the plan reports a frozen change (and the selection turns the run red), the dry run has shown that REST and the token work.
       - name: Smoke of the current state (dry run, no HTTP)
         if: inputs.dry-run != 'false'
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -484,7 +484,7 @@ jobs:
       # DEPLOY-AUTH-1: the dry run proves the probe the real run calls before every step too.
       - name: Probe of the login of the steps (dry run)
         if: inputs.dry-run != 'false'
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -512,7 +512,7 @@ jobs:
       - name: Select the steps (ci-steps)
         id: ci
         if: steps.sel.outputs.skip != 'true'
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: ci-steps
           args: --plan plan.json --codebase ${{ inputs.codebase }} --only=${{ steps.sel.outputs.only }} --include-critical ${{ inputs.include-critical }} --mode ${{ inputs.mode }} --server true --tsv steps.tsv
@@ -543,7 +543,7 @@ jobs:
       # Runs in a dry run too (an early warning). Nothing to deploy = nothing to check.
       - name: Check the live env before the dotenv (ENV-1)
         if: steps.stepnames.outputs.names != ''
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -554,7 +554,7 @@ jobs:
       - name: Snapshot of the revisions before the deploy (rollback)
         id: snap
         if: inputs.dry-run == 'false' && needs.rollback-gate.outputs.rollback == 'true' && steps.stepnames.outputs.names != ''
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -612,7 +612,7 @@ jobs:
       # before the deploy and deleted right after it (the step "Clean up the dotenv", always()). It is not in the source archive: functions.ignore excludes .env.*.
       - name: Temporary dotenv for the deploy (ENV-1)
         if: inputs.dry-run == 'false'
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: prepare-dotenv
           args: --line=${{ inputs.dotenv-line }}
@@ -621,7 +621,7 @@ jobs:
       - name: Deploy by steps
         id: deploy
         if: inputs.dry-run == 'false'
-        uses: teamwain/teamwain/actions/deploy-steps@v0.9.0
+        uses: teamwain/teamwain/actions/deploy-steps@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth1.outputs.access_token || steps.auth2.outputs.access_token || steps.auth3.outputs.access_token }}
         with:
@@ -630,7 +630,7 @@ jobs:
       # ENV-1: the clean-up even after a failed deploy (always) and a proof in the summary: no `.env*` stays on the runner.
       - name: Clean up the dotenv (ENV-1) - remove
         if: always() && inputs.dry-run == 'false'
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: prepare-dotenv
           args: --cleanup
@@ -676,7 +676,7 @@ jobs:
 
       - name: Smoke after the deploy (the deployed functions, state ACTIVE, no HTTP)
         if: inputs.dry-run == 'false' && steps.deploy.outcome == 'success' && steps.post.outputs.full != 'true' && steps.names.outputs.deployed != ''
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.authpost.outputs.access_token }}
         with:
@@ -685,7 +685,7 @@ jobs:
 
       - name: Smoke after the deploy (everything, state ACTIVE, no HTTP)
         if: inputs.dry-run == 'false' && steps.deploy.outcome == 'success' && steps.post.outputs.full == 'true'
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.authpost.outputs.access_token }}
         with:
@@ -694,7 +694,7 @@ jobs:
 
       - name: Traffic on the newest revision (--check-latest)
         if: inputs.dry-run == 'false' && steps.deploy.outcome == 'success' && steps.names.outputs.deployed != ''
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.authpost.outputs.access_token }}
         with:
@@ -706,14 +706,14 @@ jobs:
       - name: Write the fingerprints
         id: record
         if: always() && inputs.dry-run == 'false'
-        uses: teamwain/teamwain/actions/deploy-record@v0.9.0
+        uses: teamwain/teamwain/actions/deploy-record@zkouska-0.9.0
         with:
           timezone: ${{ inputs.timezone }}
 
       # R3: only the lines with an API error (allowlist), redacted (tokens, JWT, signed URLs...); the whole log is never printed.
       - name: Errors from firebase-debug.log (on failure)
         if: failure()
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: filter-debug-log
           args: firebase-debug.log
@@ -801,7 +801,7 @@ jobs:
       # "The fingerprints agree with the plan": a new fingerprint only for functions the plan deployed and that really were deployed; the commit = the deployed one. Only JSON is read (no npm, no build).
       # A proven mismatch = nothing is pushed (exit 1); a doubt (no plan, an empty list, no fingerprint) = only a warning, the write goes on.
       - name: Check the fingerprints against the plan
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: verify-records
           args: --records ${{ runner.temp }}/records-in --plan ${{ runner.temp }}/plan-in/plan.json --deployed ${{ needs.deploy.outputs.deployed }} --commit ${{ github.sha }}
@@ -880,7 +880,7 @@ jobs:
       - name: Merge the PR with the fingerprints (data only, verified by the safety check)
         id: merge
         if: steps.pr.outputs.number != ''
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
@@ -906,19 +906,19 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       # fast: the groups have an HTTP check only at the canaries - the other functions were verified by the state ACTIVE on the server; batch (#993 upstream): only critical functions without a check are red.
       - name: Smoke (HTTP only) of the deployed functions - fast
         if: inputs.mode == 'fast'
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: smoke
           args: --http-only --allow-unchecked --only ${{ needs.deploy.outputs.deployed }}
 
       - name: Smoke (HTTP only) of the deployed functions - batch
         if: inputs.mode != 'fast'
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: smoke
           args: --http-only --allow-unchecked-noncritical --only ${{ needs.deploy.outputs.deployed }}
@@ -989,7 +989,7 @@ jobs:
           echo "names=$names" >> "$GITHUB_OUTPUT"
 
       - name: Return the traffic to the revisions of the snapshot
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         with:
@@ -1030,11 +1030,11 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       # The inputs reach the script only through env (the context is a free JSON -> never `${{ }}` in `run`); validated in the library (validateContext).
       - name: Summary, hosting (dispatch without waiting), notification
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           ORIGIN: ${{ inputs.origin }}

@@ -152,11 +152,11 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       # T8-0: assume_ready (all PRs even without the label) only with dry_run=true; live -> an error right here, before anything is planned.
       - name: assume_ready safeguard
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           EVENT: ${{ github.event_name }}
           ASSUME: ${{ github.event_name == 'workflow_dispatch' && inputs.assume-ready || 'false' }}
@@ -216,7 +216,7 @@ jobs:
 
       - name: Does this cron / run count?
         id: g
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           KIND: captain
           EVENT: ${{ github.event_name }}
@@ -268,13 +268,13 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       # `--batch` only for the exact value `true` of the repository variable CAPTAIN_BATCH (anything else, incl. empty = no argument = the serial flow; the plan warns about an odd value from env BATCH).
       # Values for the arguments come from the guard outputs (window, tap, target), validated by run-task; assume only with the exact `true` and only from workflow_dispatch.
       - name: Plan (order, caps, rejected PRs)
         id: p
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           BATCH: ${{ vars.CAPTAIN_BATCH }}
@@ -289,7 +289,7 @@ jobs:
     name: Slots, merge and summary
     needs: [guard, plan]
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && needs.plan.result == 'success' }}
-    uses: teamwain/teamwain/.github/workflows/teamwain-captain-after.yml@v0.9.0
+    uses: teamwain/teamwain/.github/workflows/teamwain-captain-after.yml@zkouska-0.9.0
     with:
       repo: ${{ inputs.repo }}
       default-branch: ${{ inputs.default-branch }}

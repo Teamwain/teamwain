@@ -137,18 +137,18 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: Plan (config check, the commands are printed, nothing runs)
         id: plan
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: deploy-command
           args: --which=check --github-output
 
       - name: Decision about the rollback
         id: rollback
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           ROLLBACK_ENABLED: ${{ vars.ROLLBACK_ENABLED }}
@@ -191,10 +191,10 @@ jobs:
             exit 1
           fi
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: The environment has reviewers and accepts only the default branch
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           APPROVAL_ENVIRONMENT: ${{ inputs.approval-environment }}
@@ -230,7 +230,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       # No lifecycle scripts: the project's install command is safe whatever it contains.
       - name: Install dependencies (no lifecycle scripts)
@@ -242,7 +242,7 @@ jobs:
 
       # The build NEVER sees the deploy token (the secret is referenced only by the two steps below).
       - name: Build
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           NPM_CONFIG_IGNORE_SCRIPTS: 'true'
         with:
@@ -251,7 +251,7 @@ jobs:
 
       - name: Deploy
         id: deploy
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           TEAMWAIN_DEPLOY_TOKEN: ${{ secrets[inputs.token-secret] }}
           NPM_CONFIG_IGNORE_SCRIPTS: 'true'
@@ -262,7 +262,7 @@ jobs:
       - name: Smoke (HTTPS, status 200, no redirect)
         id: smoke
         continue-on-error: true
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         with:
           task: deploy-command
           args: --which=smoke
@@ -271,7 +271,7 @@ jobs:
       - name: Rollback after a red smoke
         id: rollback
         if: steps.smoke.outcome == 'failure' && needs.gate.outputs.rollback == 'true'
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           TEAMWAIN_DEPLOY_TOKEN: ${{ secrets[inputs.token-secret] }}
           NPM_CONFIG_IGNORE_SCRIPTS: 'true'
@@ -314,10 +314,10 @@ jobs:
           ref: ${{ inputs.default-branch }}
           persist-credentials: false
 
-      - uses: teamwain/teamwain/actions/setup@v0.9.0
+      - uses: teamwain/teamwain/actions/setup@zkouska-0.9.0
 
       - name: Summary and notification
-        uses: teamwain/teamwain/actions/run-task@v0.9.0
+        uses: teamwain/teamwain/actions/run-task@zkouska-0.9.0
         env:
           GH_TOKEN: ${{ github.token }}
           ORIGIN: ${{ inputs.origin }}
