@@ -1,0 +1,10 @@
+[
+  {
+    "type": "PartialParsing",
+    "path": "core/dispatch/bin/hlidka-fakta.mjs",
+    "owner": "FilHerCZ",
+    "reason": "Semgrep 1.187.0 skips a few lines around a regular expression with an HTML comment mark; the rest of the file is scanned.",
+    "added": "2026-12-25",
+    "expires": "2027-03-25"
+  }
+]

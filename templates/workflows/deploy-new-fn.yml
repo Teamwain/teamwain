@@ -1,0 +1,84 @@
+name: Deploy new function
+
+# Caller of the teamwain reusable workflow `teamwain-lib-deploy-new-fn.yml` (upstream new-function deploy workflow): the FIRST deploy of one new function, or of a list `a,b,c` from an approved request, through Workload Identity
+# Federation, as the ADMIN deployer (it has actAs on the build accounts), followed at once by the switch of the build account of the function and a PR with the fingerprints. Owns what a reusable workflow must not: the trigger
+# (workflow_dispatch ONLY - the tap workflow dispatches it through `newfn-run`, a hand run is the same event), the inputs, `run-name` and `concurrency`.
+#
+# KEEP THE FILE NAME `deploy-new-fn.yml` (any name starting with `deploy-`, set by `names.newFnWorkflow` of the release-train data): the WIF provider of the project lets in only a `workflow_ref` that starts with
+# `.github/workflows/deploy-`; for a reusable workflow that claim is THIS caller file, and the real-run guard of the CLI checks the same file name (input `caller-workflow`). The admin deployer account must be bound
+# to THIS file only (never to the whole repository).
+# A dry run is the default: the plan, the steps and the read-only checks as the READER account; nothing is deployed or written. A real run (dry_run=false) needs the approval of the GitHub environment
+# `__NEWFN_APPROVAL_ENVIRONMENT__` - set its required reviewers in the repository settings. An empty value = the workflow refuses a real run (only the dry run works).
+# `run-name` below ends with `(deploy) fn=<list>` for a real run: `newfn-run` recognises the run it started by it (do not change the tail). The inputs `list_hash` and `request_sha` are the ones the tap workflow sends.
+# The group `deploy` is shared with the functions and hosting deploys (one deploy at a time).
+
+on:
+  workflow_dispatch:
+    inputs:
+      function:
+        description: 'Name of the new function, or a list a,b,c from an approved request (at most 6 names; as in the registry of functions)'
+        type: string
+        required: true
+      list_hash:
+        description: 'Hash of the approved list (16 hex) - required for a list; filled by the tap workflow'
+        type: string
+        required: false
+        default: ''
+      request_sha:
+        description: 'SHA the captain issued the request on (40 hex) - required for a list'
+        type: string
+        required: false
+        default: ''
+      dry_run:
+        description: 'true = only the plan and the steps (default), false = a real deploy after the approval of the environment'
+        type: boolean
+        required: true
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+run-name: New function (${{ inputs.dry_run && 'dry-run' || 'deploy' }}) fn=${{ inputs.function }}
+
+jobs:
+  new-fn:
+    # a called workflow may not ask for more than this job grants: the union of its jobs (guard: pull-requests / statuses read; approval; environment-check: actions read; iam-preflight, deploy: id-token; records: contents / pull-requests / statuses write, checks read)
+    permissions:
+      contents: write
+      id-token: write
+      pull-requests: write
+      statuses: write
+      checks: read
+      actions: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-deploy-new-fn.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      runs-on-deploy: '__RUNS_ON_DEPLOY__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      approval-environment: '__NEWFN_APPROVAL_ENVIRONMENT__'
+      caller-workflow: __NEWFN_WORKFLOW__
+      project-id: __GCP_PROJECT_ID__
+      wif-provider: __WIF_PROVIDER__
+      admin-deployer-sa: __ADMIN_DEPLOYER_SA__
+      reader-sa: __READER_SA__
+      act-as-role: __ACT_AS_ROLE__
+      timezone: __TIMEZONE__
+      fingerprints-dir: __FINGERPRINTS_DIR__
+      build-migrated-file: __BUILD_MIGRATED_FILE__
+      dotenv-line: __DOTENV_LINE__
+      live-env-defaults: __LIVE_ENV_DEFAULTS__
+      install-command: '__INSTALL_COMMAND__'
+      build-command: '__BUILD_COMMAND__'
+      function: ${{ inputs.function }}
+      list-hash: ${{ inputs.list_hash }}
+      request-sha: ${{ inputs.request_sha }}
+      dry-run: ${{ format('{0}', inputs.dry_run) }}
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}

@@ -1,0 +1,10 @@
+[Unit]
+Description=Factory - measurement of the subscription usage every 30 min
+
+[Timer]
+OnCalendar=*-*-* *:05,35:00
+Persistent=true
+Unit=@UNIT_PREFIX@-dispatch-usage.service
+
+[Install]
+WantedBy=timers.target

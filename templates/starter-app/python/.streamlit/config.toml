@@ -1,0 +1,7 @@
+# The look of the dashboard. The factory fills the colours from design/tokens.json when it writes this starter into your project;
+# this file does not read the tokens by itself: when a colour changes there, write it here too.
+[theme]
+primaryColor = "__COLOR_PRIMARY__"
+backgroundColor = "__COLOR_SURFACE__"
+secondaryBackgroundColor = "__COLOR_ACCENT_SURFACE__"
+textColor = "__COLOR_TEXT__"
