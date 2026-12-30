@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "checks": [
+    { "name": "ai-addon-guard", "kind": "fast", "argv": ["node", "{TEAMWAIN}/core/security/bin/ai-addon-guard.mjs"], "secGate": true },
+    { "name": "check", "kind": "fast", "argv": ["npm", "run", "check"] },
+    { "name": "secret-scan", "kind": "fast", "argv": ["node", "{TEAMWAIN}/core/security/bin/secret-scan.mjs"], "secGate": true },
+    { "name": "deps-audit", "kind": "fast", "argv": ["node", "{TEAMWAIN}/core/security/bin/deps-audit.mjs", "--fail-on-skip", "--web-only", "--allow-empty"], "secGate": true },
+    { "name": "semgrep-run", "kind": "fast", "argv": ["node", "{TEAMWAIN}/core/security/bin/semgrep-run.mjs", "--fail-on-skip", "--web-only"], "secGate": true },
+    { "name": "slop-guard", "kind": "fast", "argv": ["node", "{TEAMWAIN}/core/gate/bin/slop-guard.mjs"] },
+    { "name": "ui-tokens", "kind": "fast", "argv": ["node", "{TEAMWAIN}/core/gate/bin/ui-tokens.mjs"] },
+    { "name": "check-full", "kind": "fast", "argv": ["npm", "run", "check:full"], "fullOnly": true }
+  ]
+}

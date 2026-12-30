@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "labels": {
+    "needsRebase": "needs-rebase",
+    "needsHuman": "needs-human",
+    "needsChat": "needs-chat",
+    "opravarAttempts": ["opravar-1", "opravar-2"],
+    "dorovnaniAttempts": ["dorovnani-1", "dorovnani-2"]
+  },
+  "ignore": {
+    "titleTags": ["[PRACTICE]"],
+    "numbers": [0]
+  },
+  "recenzent": {
+    "maxRunsPerHead": 1,
+    "waitMinutes": 20,
+    "reportMark": "{{tokens.reportMark}}",
+    "approvedMark": "{{tokens.approvedMark}}",
+    "approvedNoLabelMark": "{{tokens.approvedNoLabelMark}}",
+    "fixMark": "{{tokens.fixMark}}",
+    "waitMark": "recenzent-wait",
+    "skipMark": "recenzent-skip",
+    "modes": { "A": "sonnet", "B": "opus" },
+    "schedule": "7 * * * *",
+    "needsChatMark": "{{tokens.needsChatMark}}",
+    "scopeAcceptedMark": "<!-- scope-accepted:",
+    "riskBMark": "{{tokens.riskBMark}}",
+    "reviewShaContext": "release-train/review-sha"
+  },
+  "mergeableRetry": { "retries": 3, "delayMs": 5000 }
+}

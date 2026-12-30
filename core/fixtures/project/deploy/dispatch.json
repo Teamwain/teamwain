@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "routines": {
+    "implementator-sonnet": {
+      "druh": "implementator",
+      "model": "sonnet",
+      "enabled": true
+    },
+    "implementator-opus": {
+      "druh": "implementator",
+      "model": "opus",
+      "enabled": true
+    },
+    "recenzent-a": {
+      "druh": "recenzent",
+      "model": "sonnet",
+      "enabled": true,
+      "riziko": "A"
+    },
+    "recenzent-b": {
+      "druh": "recenzent",
+      "model": "opus",
+      "enabled": true,
+      "riziko": "B"
+    },
+    "recenzent-b-sonnet": {
+      "druh": "recenzent",
+      "model": "sonnet",
+      "enabled": true,
+      "riziko": "B"
+    },
+    "hlidka-chatu": {
+      "druh": "chat",
+      "model": "opus",
+      "enabled": true
+    },
+    "hlidka-chatu-sonnet": {
+      "druh": "chat",
+      "model": "sonnet",
+      "enabled": false
+    },
+    "revize": {
+      "druh": "revize",
+      "model": "sonnet",
+      "enabled": false
+    },
+    "opravar-sonnet": {
+      "druh": "opravar",
+      "model": "sonnet",
+      "enabled": true
+    },
+    "opravar-opus": {
+      "druh": "opravar",
+      "model": "opus",
+      "enabled": true
+    },
+    "dorovnani": {
+      "druh": "dorovnani",
+      "model": "sonnet",
+      "enabled": true
+    },
+    "dorovnani-haiku": {
+      "druh": "dorovnani",
+      "model": "haiku",
+      "enabled": true
+    },
+    "opravar-haiku": {
+      "druh": "opravar",
+      "model": "haiku",
+      "enabled": true
+    },
+    "recenzent-a-haiku": {
+      "druh": "recenzent",
+      "model": "haiku",
+      "enabled": true,
+      "riziko": "A"
+    }
+  },
+  "model": {
+    "extraOpusPaths": [
+      "deploy/server/**"
+    ]
+  },
+  "chat": {
+    "waitMin": 5,
+    "minIntervalMin": 15
+  },
+  "captain": {
+    "workflow": "captain.yml",
+    "staleHours": 2
+  },
+  "touchesRules": {
+    "newModulePattern": "^core/dispatch/(?:[\\w.@-]+/)*[\\w.@-]+\\.mjs$",
+    "trainFiles": [
+      "deploy/release-train.json"
+    ]
+  }
+}

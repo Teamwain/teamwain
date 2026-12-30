@@ -1,0 +1,34 @@
+name: Setup checklist
+
+# Caller of the teamwain reusable workflow `teamwain-lib-setup-check.yml` (T9h): the checklist issue of the installation (label `teamwain:setup`) ticks itself. Owns the triggers and `concurrency`.
+# Runs on a manual run and when a repository label is created / edited / deleted; after every push it is a step of the one small job (teamwain-lib-after-push.yml, T281) and once a day of the nightly run
+# (teamwain-nightly.yml). Disable workflow here stops it there as well.
+# Permissions are only `issues: write` + `contents: read`: what the workflow token cannot verify (environments, secrets, rulesets, admin rights) stays ⚠️ "verify by hand" with its URL, never a false ✅.
+# It switches ITSELF off: the checklist issue is closed (all done, or closed by a person) -> the job ends at once and does nothing. Reopen the issue to switch it on again.
+
+on:
+  # OWN-PUSH-BEGIN (only where the one job after a push cannot stand, T281)
+  push:
+    branches: [__DEFAULT_BRANCH__]
+  # OWN-PUSH-END
+  label:
+    types: [created, edited, deleted]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: teamwain-setup-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # a repository without teamwain.config.json (fresh from the template): the library job stays green and does nothing (T28a, #465)
+    permissions:
+      contents: read
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-setup-check.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__

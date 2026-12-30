@@ -1,0 +1,73 @@
+name: Codex session
+
+# Caller of the teamwain reusable workflow `teamwain-lib-codex-session.yml` (adapter `sessions-codex`, mode `action`). Started ONLY by the adapter (`workflow_dispatch` on the default branch, a token of the
+# Dispatcher named in `adapterOptions.sessions-codex.dispatchTokenEnv`); one run = one Codex session for one issue = a branch, a DRAFT PR with `Refs #N` and a `## REPORT pro Chat` comment. Never merges.
+# Needs: the GitHub environment `__CODEX_ENVIRONMENT__` (the secret OPENAI_API_KEY for auth api-key; for auth chatgpt EITHER a persistent CODEX_HOME on a SELF-HOSTED runner OR - T29 - a hosted runner with the secrets
+# CODEX_AUTH_JSON + CODEX_SECRETS_TOKEN made by codex-login.yml), see docs/adaptery.md. Not for a public / open-source repository with auth chatgpt (OpenAI).
+# Concurrency: with auth chatgpt on a hosted runner (no codexHome) ONE session at a time in the group `codex-auth` (shared with codex-login.yml: one ChatGPT login = one serial stream); otherwise ONE session per issue.
+on:
+  workflow_dispatch:
+    inputs:
+      issue: { description: 'Issue number', type: string, required: true }
+      role: { description: 'Role (routine template name)', type: string, required: true }
+      tier: { description: 'Model tier small | medium | large', type: choice, options: [small, medium, large], required: true }
+      kod: { description: 'One-time code of the B reviewer (32 hex) or empty', type: string, required: false, default: '' }
+
+permissions: {}
+
+concurrency:
+  group: ${{ '__CODEX_AUTH__' == 'chatgpt' && '__CODEX_HOME__' == '' && 'codex-auth' || format('codex-issue-{0}', inputs.issue) }}
+  cancel-in-progress: false
+
+run-name: Codex session - issue #${{ inputs.issue }} (${{ inputs.role }})
+
+jobs:
+  session:
+    # a called workflow may not ask for more than this job grants (publish writes the branch, the PR and the labels)
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-codex-session.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CODEX__'
+      auth: __CODEX_AUTH__
+      codex-home: '__CODEX_HOME__'
+      codex-environment: '__CODEX_ENVIRONMENT__'
+      label-ready: '__STATE_READY__'
+      label-running: '__STATE_RUNNING__'
+      label-review: '__STATE_REVIEW__'
+      issue: ${{ inputs.issue }}
+      role: ${{ inputs.role }}
+      tier: ${{ inputs.tier }}
+      kod: ${{ inputs.kod }}
+
+  # T59-G14 (#1145): a PR made by the workflow token does not start its tests by itself, so this job starts `pr-tests.yml` on the branch of the session. It is the ONLY job with `actions: write`: no AI, nothing of the change
+  # is read, only the name of the branch, whose shape is checked. A failure never fails the session: the issue gets one sentence what to do. Not verified live.
+  tests:
+    name: Start the tests
+    needs: session
+    if: ${{ !cancelled() && needs.session.outputs.branch != '' }}
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: __DEFAULT_BRANCH__
+          persist-credentials: false
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+      - uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TEAMWAIN_SESSION_BRANCH: ${{ needs.session.outputs.branch }}
+          TEAMWAIN_SESSION_ISSUE: ${{ inputs.issue }}
+        with:
+          task: session-tests
