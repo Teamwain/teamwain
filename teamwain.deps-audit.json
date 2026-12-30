@@ -1,0 +1,4 @@
+{
+  "$comment": "T88o (#1062): every folder of this repository with its own package-lock.json (a test compares the list with git). Data of core/security/deps-audit.mjs.",
+  "dirs": [".", "site", "worker", "templates/starter-app/expo", "templates/starter-app/python"]
+}

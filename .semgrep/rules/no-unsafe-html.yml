@@ -1,0 +1,42 @@
+rules:
+  - id: no-unsafe-html
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: HTML built from a variable is inserted into the page. Use textContent, or render it through the framework.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $EL.innerHTML = $X
+              - pattern: $EL.outerHTML = $X
+              - pattern: $EL.innerHTML += $X
+              - pattern: $EL.insertAdjacentHTML($POS, $X)
+              - pattern: document.write($X)
+          - pattern-not: $EL.innerHTML = "..."
+          - pattern-not: $EL.outerHTML = "..."
+          - pattern-not: $EL.innerHTML += "..."
+          - pattern-not: $EL.insertAdjacentHTML($POS, "...")
+          - pattern-not: document.write("...")
+          - pattern-not: $EL.innerHTML = DOMPurify.sanitize(...)
+          - pattern-not: $EL.outerHTML = DOMPurify.sanitize(...)
+          - pattern-not: $EL.innerHTML += DOMPurify.sanitize(...)
+          - pattern-not: $EL.insertAdjacentHTML($POS, DOMPurify.sanitize(...))
+          - pattern-not: document.write(DOMPurify.sanitize(...))
+          # A template without ${...} is a fixed text like "...".
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern: $Y
+                - pattern-not: "``"
+          - metavariable-regex:
+              metavariable: $X
+              regex: '^(?!`(?:[^`$\\]|\$(?!\{)|\\[\s\S])*`$)'
+      - patterns:
+          - pattern: <$TAG dangerouslySetInnerHTML={$V} />
+          - pattern-not: "<$TAG dangerouslySetInnerHTML={ {__html: DOMPurify.sanitize(...)} } />"
+          - pattern-not: "<$TAG dangerouslySetInnerHTML={ {__html: \"...\"} } />"
+          - metavariable-regex:
+              metavariable: $V
+              regex: '^(?!\{\s*__html\s*:\s*`(?:[^`$\\]|\$(?!\{)|\\[\s\S])*`\s*,?\s*\}$)'
+          # Structured data for search engines (the usual Next.js pattern): the browser never runs this script type.
+          - pattern-not: "<script type=\"application/ld+json\" dangerouslySetInnerHTML={ {__html: JSON.stringify(...)} } />"
+          - pattern-not: "<script type=\"application/ld+json\" dangerouslySetInnerHTML={ {__html: JSON.stringify(...).replace(...)} } />"

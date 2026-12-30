@@ -1,0 +1,36 @@
+name: After a push
+
+# Caller of the teamwain reusable workflow `teamwain-lib-after-push.yml` (T281, #1642): one job after a push to the default branch instead of one for every small task. Owns the triggers and `concurrency`.
+# What it does: labels of the finished tasks, checklist of the installation, conflicts of ready PRs, map of the repository. To switch one of them off, disable ITS workflow (Actions > Repo map > Disable workflow, and so on):
+# the job asks GitHub first and leaves it out. Installed only without `adapters.deploy: pages`; there the same job stands behind the build in deploy-pages.yml, because it also writes the link to the app.
+# No code of the project runs here. A push of the map with the token of the run starts no workflow, so there is no loop.
+
+on:
+  push:
+    branches: [__DEFAULT_BRANCH__]
+
+permissions: {}
+
+# Every step reads the live state, so a waiting run may be replaced by a newer one.
+concurrency:
+  group: teamwain-after-push
+  cancel-in-progress: false
+
+jobs:
+  after:
+    # the union of the jobs it replaces (the reusable workflow says which right is for what)
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+      pull-requests: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-after-push.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}

@@ -1,0 +1,76 @@
+# Cloudflare Worker of the install wizard (T28d, #468). No secret in this file: GH_APP_PRIVATE_KEY, GH_APP_CLIENT_SECRET and SESSION_KEY
+# are Worker secrets set by the workflow deploy-worker (T28h, #476; worker/README.md). Every SET_<NAME> is filled by scripts/wizard/deploy-config.mjs
+# from the repository variable <NAME> at deploy time; the file in git keeps the placeholders.
+name = "teamwain-wizard"
+main = "src/index.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true  # public on <name>.<subdomain>.workers.dev (no own domain; Filip 16. 12.)
+
+[vars]
+# The page of the wizard (the only CORS origin) and where the sign-in returns to (with #code=<one-time code>), e.g. https://teamwain.github.io and
+# https://teamwain.github.io/teamwain/wizard/ . Another site than the Worker is fine: the session is a Bearer token, not a cookie.
+WIZARD_ORIGIN = "SET_WIZARD_ORIGIN"
+WIZARD_URL = "SET_WIZARD_URL"
+# Public origin of this Worker; the callback is WORKER_ORIGIN/api/callback (the same address goes into the GitHub App).
+WORKER_ORIGIN = "SET_WORKER_ORIGIN"
+TEMPLATE_REPO = "teamwain/teamwain-start"
+GH_APP_ID = "SET_GH_APP_ID"
+GH_APP_CLIENT_ID = "SET_GH_APP_CLIENT_ID"
+GH_APP_SLUG = "SET_GH_APP_SLUG"
+# T88n (#1061): the answer of GET /api/version; filled by the deploy itself (scripts/wizard/public-check.mjs), not by repository variables.
+BUILD_VERSION = "SET_BUILD_VERSION"
+BUILD_COMMIT = "SET_BUILD_COMMIT"
+BUILD_PUBLIC = "SET_BUILD_PUBLIC"
+# T88b (#821): keep both modes on `shadow`. The App of github-app.json only READS Actions; `live` (and the runner registration, administration: write) is for a second,
+# optional App that is not built yet (README.md, step 8).
+# T69g (#655): what the Cron Trigger does: `shadow` = log only, exactly `live` = start the dispatcher tick of opted-in projects (needs actions: write).
+TICK_CRON_MODE = "shadow"
+# T69n2a (#711): periodic project jobs (setup-check, backend-keepalive, ai-stall) of projects labelled teamwain:cron-worker: `shadow` = log only, exactly `live` = workflow_dispatch (needs actions: write).
+SCHED_CRON_MODE = "shadow"
+# T73h (#843): "Hand over to the AI": exactly `on` = POST /api/projects/:repo/handover lends the browser an access to the issues of one project; anything else = 404.
+# The deploy writes `on` here when the repository variable HANDOVER is `on` (scripts/wizard/deploy-config.mjs); keep `off` in git.
+HANDOVER = "off"
+# T101c (#1141): projects of a company account (worker/src/org.mjs). First the trial with a practice organization and the word of the owner, then `on`. The server goes first and the page (`companies` and `officeSetup` of its config.json) after it, in one deploy: the page asks for the account only when the server can answer.
+# T288 (#1653): `trial` = on only for the companies of ORG_PROJECTS_ONLY (names of accounts, separated by commas; empty = nobody) and only for their people. The deploy writes both, and `on` for everybody, from the variables of the environment `worker`; keep `off` and the empty list in git.
+ORG_PROJECTS = "off"
+ORG_PROJECTS_ONLY = ""
+# T35l (#1170): the shared queue of several projects (worker/src/fleet.mjs): `shadow` = reads and logs, exactly `live` = starts waiting tasks. It needs no new right of the App.
+# Off until the label for waiting (T35k, #1169) and the storing of a group (T35m) exist and the owner says so. Then add its Cron Trigger below, run `shadow` for 24 hours and compare its log with the order, and only then `live`.
+FLEET_MODE = "off"
+# T135 (#1291): does the app of a project still answer (worker/src/solo-watch.mjs): exactly `on` = a regular look (about once an hour) at projects with the label teamwain:app-watch, exactly `trial` (T284, #1649) = the same only for the projects named in SOLO_WATCH_ONLY; anything else = its Cron Trigger below ends at once. It needs no new right of the App.
+# SOLO_WATCH_ONLY = `owner/name` separated by commas, empty = nobody. The deploy writes both from the variables of the environment `worker` with the same names (scripts/wizard/deploy-config.mjs); keep `off` and the empty list in git.
+SOLO_WATCH = "off"
+SOLO_WATCH_ONLY = ""
+# T86b4 (#977): the project overview: exactly `on` = /api/login?to=desk and /api/desk/* work; anything else = 404. The App needs pull_requests: read and checks: read first (README.md, step 8).
+DESK = "off"
+# T92n (#1042): only invited people may use the wizard: exactly `off` = everybody, anything else = only who accepted an invitation. The deploy writes `on` when the repository variable INVITES is `on`
+# and adds the binding INVITES_DB from the variable INVITES_D1_ID (the database teamwain-invites, made by hand with the jurisdiction EU), also with INVITES off: the promised deleting after 12 months goes on.
+INVITES = "off"
+
+# T88i (#871): EMERGENCY_STOP is deliberately NOT here: a value in this file would overwrite the switch at every deploy. The operator adds it in Cloudflare as a Secret (README.md, "Emergency stop").
+
+# Cloudflare Free allows 5 Cron Triggers per ACCOUNT in total; this Worker uses two: the common one and the one of the watch of apps (SOLO_CRON of worker/src/solo-watch.mjs). The shared queue (FLEET_MODE) needs a third one: "7,22,37,52 * * * *" (FLEET_CRON of worker/src/fleet.mjs).
+[triggers]
+crons = ["*/15 * * * *", "3-58/5 * * * *"]
+
+[[kv_namespaces]]
+binding = "SESSIONS"
+id = "SET_KV_NAMESPACE_ID"
+
+# Limits per IP and per session. Per Cloudflare location, approximate.
+[[ratelimits]]
+name = "RATE_LIMIT"
+namespace_id = "4681"
+simple = { limit = 60, period = 60 }
+
+# T86b4 (#977): writes of the project overview, per person and per project.
+[[ratelimits]]
+name = "DESK_LIMIT"
+namespace_id = "4682"
+simple = { limit = 10, period = 60 }
+
+# T92n (#1042): attempts to accept an invitation, per person and per IP.
+[[ratelimits]]
+name = "INVITE_LIMIT"
+namespace_id = "4683"
+simple = { limit = 5, period = 60 }

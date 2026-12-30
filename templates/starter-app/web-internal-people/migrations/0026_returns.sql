@@ -1,0 +1,3 @@
+-- Two administrators and one way back (T264, #1598): what is about to happen to the data of an app is written down before Cloudflare is asked. Only columns are added; every return from before is a finished one.
+ALTER TABLE returns ADD COLUMN state TEXT NOT NULL DEFAULT 'done' CHECK (state IN ('going', 'done')); -- 'going' and old = nobody knows whether the data came back; `before` then holds the time just before it began
+ALTER TABLE returns ADD COLUMN held_at TEXT; -- when somebody began to undo it; it holds the row only for minutes (HOLD in office/parts/backups.mjs), so a fall in the middle never blocks it for good
