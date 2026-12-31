@@ -1,0 +1,13 @@
+{
+  "at": "✓ Angenommen. Claude legt spätestens um {time} los.",
+  "listening": "✓ Angenommen. Claude hört schon zu und macht sich daran, sobald die laufende Arbeit fertig ist, meist innerhalb einer Stunde. Sie müssen nichts weiter tun.",
+  "building": "✓ Angenommen. Claude arbeitet gerade an Ihrer App und kommt von selbst zu diesem Schritt. Sie müssen jetzt nichts tun.",
+  "within": "✓ Angenommen. Claude legt meist innerhalb einer Stunde los.",
+  "morning": "✓ Angenommen. Claude legt um {time} los ({zone}). Vorher wird nicht gearbeitet.",
+  "tomorrow": "✓ Angenommen. Claude legt morgen um {time} los ({zone}). Vorher wird nicht gearbeitet.",
+  "zone.utc": "UTC",
+  "zone.yours": "Ihre Zeit",
+  "now": "Möchten Sie es sofort? Öffnen Sie {url} und drücken Sie bei der Aufgabe „Run now“.",
+  "waits": "{who}**Das wartet auf Sie.** Die KI hat hier geschrieben, was sie von Ihnen braucht: den Plan der App oder eine Frage. Bitte antworten Sie in einem neuen Kommentar. Bis dahin wird hier nichts gebaut.",
+  "notYours": "Die KI beginnt damit nicht von selbst. Arbeit vergibt und bestätigt hier nur {who}. Bitten Sie darum, es hier selbst zu schreiben oder Sie zu diesen Personen hinzuzufügen (`trust.actors` in `teamwain.config.json`)."
+}

@@ -1,0 +1,65 @@
+name: teamwain deploy-steps
+description: >-
+  The step-by-step `firebase deploy` loop of the deploy job (upstream deploy-functions workflow, step "Nasazení po krocích"): one `firebase deploy` per line of the step list written by
+  ci-steps, the auth probe before every step, a bounded retry ONLY when firebase failed before it started to deploy, a smoke (no HTTP) after every critical step, the first real error = STOP.
+  It deploys nothing by itself: it needs the credentials file of the auth action (GOOGLE_APPLICATION_CREDENTIALS, exported by the caller) and, in the env of the calling step, GCP_ACCESS_TOKEN
+  (the access token of the same auth step; the probe only checks it is there). The teamwain code comes from the pinned ref of this action, the step list and firebase.deploy.<codebase>.json from the working directory.
+inputs:
+  steps-file:
+    description: 'File of the steps (tab separated: kind, codebase, names, --only argument; the output of ci-steps --tsv).'
+    required: false
+    default: steps.tsv
+  project-id:
+    description: Cloud project id (adapterOptions.deploy-firebase.projectId).
+    required: true
+  auth-attempts:
+    description: 'How many times one step may be tried when firebase failed before it started to deploy (1-5).'
+    required: false
+    default: '3'
+runs:
+  using: composite
+  steps:
+    - id: loop
+      shell: bash
+      env:
+        STEPS_FILE: ${{ inputs.steps-file }}
+        PROJECT_ID: ${{ inputs.project-id }}
+        AUTH_ATTEMPTS: ${{ inputs.auth-attempts }}
+        ACTION_ROOT: ${{ github.action_path }}
+      run: |
+        # Inputs reach the script only through env and are validated here; the lines of the step file are validated again (no value is trusted blindly).
+        case "$STEPS_FILE" in ''|[-.]*|*[!A-Za-z0-9._-]*) echo "::error::deploy-steps: invalid steps-file"; exit 2 ;; esac
+        [[ "$PROJECT_ID" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || { echo "::error::deploy-steps: invalid project-id"; exit 2; }
+        [[ "$AUTH_ATTEMPTS" =~ ^[1-5]$ ]] || { echo "::error::deploy-steps: auth-attempts must be 1-5"; exit 2; }
+        [ -n "${GCP_ACCESS_TOKEN:-}" ] || { echo "::error::deploy-steps: the access token is missing in the env of the calling step"; exit 2; }
+        task() { node "$ACTION_ROOT/../../scripts/workflows/run-task.mjs" "$@"; }
+        total=$(wc -l < "$STEPS_FILE")
+        i=0
+        # firebase reads `</dev/null`, otherwise it would eat the stdin of the loop (the steps are read from fd 3). Its output goes through `tee` into step.log (pipefail: the status is that of firebase).
+        while IFS=$'\t' read -r kind cb names only <&3; do
+          i=$((i+1))
+          [[ "$kind" =~ ^[a-z][a-z-]*$ && "$cb" =~ ^[a-z][a-z0-9-]*$ && "$names" =~ ^[A-Za-z0-9_,]+$ && "$only" =~ ^[A-Za-z0-9_:,-]+$ ]] || { echo "::error::deploy-steps: invalid line $i of the step file"; exit 1; }
+          echo "::group::Step $i/$total [$cb] $kind: $names"
+          task deploy-auth probe --label "Step-$i-of-$total"
+          attempt=1
+          while :; do
+            if firebase deploy --config "firebase.deploy.$cb.json" --project "$PROJECT_ID" --non-interactive --only "$only" </dev/null 2>&1 | tee step.log; then
+              break
+            fi
+            if [ "$attempt" -ge "$AUTH_ATTEMPTS" ] || ! task deploy-auth classify step.log; then
+              echo "::error::Step $i/$total failed (attempt $attempt/$AUTH_ATTEMPTS) - see the output above."
+              exit 1
+            fi
+            attempt=$((attempt+1))
+            echo "::warning::Step $i/$total: the deploy did not start (login / service identity) - attempt $attempt/$AUTH_ATTEMPTS in 30 s."
+            sleep 30
+            task deploy-auth probe --label "Step-$i-of-$total-attempt-$attempt"
+          done
+          echo "::endgroup::"
+          echo "$names" | tr ',' '\n' >> "deployed-$cb.txt"
+          if [ "$kind" = critical ]; then
+            # No HTTP from the deploy runner (the network is limited): the state ACTIVE through the API; the HTTP smoke of the critical function is the job smoke-http.
+            task smoke --only "$names" --no-http
+          fi
+        done 3< "$STEPS_FILE"
+        echo "Done: $i/$total steps."

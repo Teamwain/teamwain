@@ -1,0 +1,33 @@
+/* brand/components.css (T156b) - every shared piece of the screens is defined HERE and nowhere else (DESIGN.md). Values only from theme.css.
+   A screen links this file in the PR that deletes its own copies. The layer means that the layout of a screen wins without fights about specificity. */
+@layer components {
+  :focus-visible { outline: var(--focus); outline-offset: var(--focus-gap); }
+
+  /* .btn: the ordinary one. .btn.main: "now you", at most one on a screen. .btn.quiet: the way back or aside. .btn.danger: cannot be undone. */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control); padding: var(--space-1) var(--control-pad); border: var(--stroke-field); border-radius: var(--radius-control); background: var(--bg); color: var(--text); font: var(--weight-strong) var(--control-size)/var(--leading-head) var(--font-text); text-align: center; text-decoration: none; cursor: pointer; }
+  .btn:hover { background: var(--raised); }
+  .btn.main, .btn.main:hover { border-color: transparent; background: var(--accent); color: var(--on-accent); }
+  .btn.quiet { border-color: transparent; background: transparent; color: var(--muted); font-weight: var(--weight-medium); }
+  .btn.danger { border-color: var(--error); color: var(--error); }
+  .btn[aria-current], .btn[aria-pressed="true"] { border-color: var(--link); background: var(--raised); color: var(--text); }
+  .btn:disabled, .btn:disabled:hover { border-color: transparent; background: var(--raised); color: var(--muted); cursor: not-allowed; }
+
+  input:not([type="checkbox"], [type="radio"], [type="color"], [type="hidden"]), select, textarea { width: 100%; min-height: var(--control); padding: var(--space-2) var(--space-3); border: var(--stroke-field); border-radius: var(--radius-control); background: var(--card); color: var(--text); font: var(--weight-text) var(--size-input)/var(--leading-head) var(--font-text); }
+  ::placeholder { color: var(--muted); opacity: 1; }
+  [aria-invalid="true"] { border-color: var(--error); }
+
+  /* the whole wizard: <body class="big">. One line, everything in it grows together. */
+  .big { --control: var(--control-big); --control-pad: var(--control-big-pad); --control-size: var(--control-big-size); }
+
+  /* boxes: only the look; the space inside is the layout of the screen */
+  .wait { border: var(--stroke-wait); border-radius: var(--radius-card); background: var(--wait-bg); }
+  .card, .empty { border: var(--stroke); border-radius: var(--radius-card); background: var(--card); }
+  .fail { border: var(--stroke-error); border-radius: var(--radius-card); background: var(--card); color: var(--error); }
+  .dot { flex: none; display: inline-block; width: var(--dot); height: var(--dot); border-radius: var(--radius-pill); background: var(--field-line); }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.bad { background: var(--error); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+}

@@ -1,0 +1,9 @@
+# T61: static Worker that serves the install wizard on its own domain (assets only, no code). Deployed by the manual workflow deploy-worker after the Worker
+# (only when WORKER_DOMAIN is set; worker/README.md). The domain is also START_DOMAIN in headers.mjs (a test keeps both equal).
+name = "teamwain-start"
+compatibility_date = "2026-11-01"
+workers_dev = false
+routes = [{ pattern = "start.teamwain.app", custom_domain = true }]
+
+[assets]
+directory = "../../_site/start"

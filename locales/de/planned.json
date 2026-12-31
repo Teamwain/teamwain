@@ -1,0 +1,7 @@
+{
+  "versionPinned": "{at}.agentVersion muss für {agent} leer sein (die exakte Version und ihre Prüfsumme stehen im Workflow)",
+  "soon": "der Agent „{agent}“ (Muse Code von Meta): Kommt bald. Er übernimmt nur die Arbeit des Implementierers bei Aufgaben mit Risiko A und lehnt Aufgaben mit Risiko B ab. Mit einem echten Konto von Meta lief er noch nicht.",
+  "roles": "{agent} darf nur bauen, bekäme nach diesen Einstellungen aber auch andere Rollen und würde sie ablehnen. Setzen Sie in den Daten des Dispatchers (`files.dispatch`) in `accounts` eine andere KI, etwa Claude, an die erste Stelle und richten Sie `roles.reviewerB` und `roles.fixer` nicht auf ein Konto mit dem Adapter agent-cli.",
+  "onlyBuilder": "{agent} übernimmt vorerst nur die Arbeit des Implementierers. Aufgaben schreiben, prüfen und korrigieren muss eine andere KI (`accounts` und `roles` in den Daten des Dispatchers).",
+  "keyEnvFixed": "{at}.apiKeyEnv muss für {agent} {name} sein: Eine andere Variable liest er nicht und würde sie vor den Befehlen, die er startet, nicht verbergen"
+}

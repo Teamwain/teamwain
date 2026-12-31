@@ -1,0 +1,7 @@
+{
+  "versionPinned": "{at}.agentVersion musí být u agenta {agent} prázdné (přesnou verzi i kontrolní součet drží workflow)",
+  "soon": "agent „{agent}“ (Muse Code od Mety): Připravujeme. Dělá jen práci Implementátora na zadáních s rizikem A, zadání s rizikem B odmítne. Se skutečným účtem Mety ještě neběžel.",
+  "roles": "{agent} smí jen stavět, ale podle nastavení by dostal i jiné role, které odmítá. V datech Dispečera (`files.dispatch`) dejte do `accounts` na první místo jinou AI, třeba Claude, a `roles.reviewerB` ani `roles.fixer` nesměrujte na účet s adaptérem agent-cli.",
+  "onlyBuilder": "{agent} zatím dělá jen práci Implementátora. Zadání, kontrolu i opravy musí dostat jiná AI (`accounts` a `roles` v datech Dispečera).",
+  "keyEnvFixed": "{at}.apiKeyEnv musí být u agenta {agent} {name}: jinou proměnnou nečte a neschoval by ji před příkazy, které spouští"
+}

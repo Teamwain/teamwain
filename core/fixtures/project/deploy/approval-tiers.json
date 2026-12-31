@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "A": {
+    "merge-pr": "merge after review"
+  },
+  "B": {
+    "deploy": "needs a valid approval",
+    "merge-workflow-pr": "merge of a PR touching .github/",
+    "ruleset-apply": "change of the default-branch ruleset"
+  },
+  "C": {
+    "pricing": "owner only, never automated"
+  }
+}

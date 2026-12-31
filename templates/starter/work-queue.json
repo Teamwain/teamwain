@@ -1,0 +1,212 @@
+{
+  "schemaVersion": 1,
+  "timezone": "{{timezone}}",
+  "labels": {
+    "prompt": "prompt",
+    "state": {
+      "navrh": "{{tokens.state.navrh}}",
+      "pripraveno": "{{tokens.state.pripraveno}}",
+      "bezi": "{{tokens.state.bezi}}",
+      "review": "{{tokens.state.review}}",
+      "slouceno": "{{tokens.state.slouceno}}",
+      "blokovano": "{{tokens.state.blokovano}}"
+    },
+    "needsChanges": "needs-changes",
+    "defaultColor": "ededed"
+  },
+  "meta": {
+    "version": "v1",
+    "required": [
+      "label",
+      "model",
+      "priority",
+      "risk",
+      "touches",
+      "budget"
+    ],
+    "optional": [
+      "depends",
+      "deadline",
+      "window",
+      "shared",
+      "modelReason",
+      "removes"
+    ],
+    "listFields": [
+      "depends",
+      "touches",
+      "shared",
+      "removes"
+    ],
+    "values": {
+      "model": [
+        "sonnet",
+        "opus",
+        "haiku"
+      ],
+      "priority": [
+        1,
+        2,
+        3
+      ],
+      "risk": [
+        "A",
+        "B"
+      ],
+      "window": [
+        "noon",
+        "evening",
+        "any"
+      ]
+    },
+    "deadlineFormat": "YYYY-MM-DD",
+    "budget": {
+      "min": 1,
+      "max": 90
+    },
+    "rules": {
+      "modelRequiresReason": [
+        "opus"
+      ]
+    },
+    "shared": "{{tokens.text.metaShared}}"
+  },
+  "sections": {
+    "required": [
+      "{{tokens.section.context}}",
+      "{{tokens.section.step0}}",
+      "{{tokens.section.criteria}}",
+      "{{tokens.section.production}}",
+      "{{tokens.section.stop}}",
+      "{{tokens.section.doNot}}",
+      "{{tokens.section.report}}"
+    ],
+    "modelLine": "MODEL:"
+  },
+  "priorityOrder": {
+    "order": [
+      "oprava-produkce",
+      "deadline",
+      "c8",
+      "ostatni"
+    ],
+    "classes": {
+      "oprava-produkce": "{{tokens.text.class.opravaProdukce}}",
+      "deadline": "{{tokens.text.class.deadline}}",
+      "c8": "{{tokens.text.class.c8}}",
+      "ostatni": "{{tokens.text.class.ostatni}}"
+    },
+    "match": {
+      "oprava-produkce": {
+        "releaseTrainLabel": "hotfix"
+      },
+      "c8": {
+        "labelPattern": "^C8($|[^A-Za-z0-9])"
+      }
+    }
+  },
+  "limits": {
+    "maxParallelSessions": 1,
+    "opravarMaxRunsPerIssue": 4,
+    "budgetMaxMinutes": 90,
+    "night": {
+      "start": "22:00",
+      "lastStart": "05:00",
+      "maxIssues": 1,
+      "models": [
+        "sonnet"
+      ],
+      "risks": [
+        "A"
+      ]
+    },
+    "stuckAfterHours": 4,
+    "reviewWaitAlertHours": 2,
+    "day": {
+      "start": "00:00",
+      "lastStart": "23:59",
+      "routineModels": {
+        "haiku": [
+          "haiku"
+        ],
+        "sonnet": [
+          "sonnet",
+          "haiku"
+        ],
+        "opus": [
+          "opus"
+        ]
+      },
+      "forbiddenTouches": [
+        ".github/**",
+        ".claude/**",
+        "teamwain.config.json",
+        "deploy/*.json",
+        "package.json",
+        "CLAUDE.md",
+        "**/CLAUDE.md"
+      ],
+      "dispatchedRoutineModels": {
+        "sonnet": [
+          "sonnet",
+          "haiku",
+          "opus"
+        ],
+        "opus": [
+          "opus",
+          "sonnet",
+          "haiku"
+        ]
+      },
+      "opusOnlyTouches": [
+        ".github/workflows/**",
+        "teamwain.config.json",
+        ".claude/**"
+      ]
+    }
+  },
+  "nightShift": {
+    "authorAssociations": [
+      "OWNER"
+    ],
+    "reviewHeading": "{{tokens.heading.taskReview}}",
+    "reservationHeading": "{{tokens.heading.nightReservation}}",
+    "noteHeading": "{{tokens.heading.night}}",
+    "summary": {
+      "at": "06:45",
+      "toleranceMin": 30
+    }
+  },
+  "review": {
+    "commentHeading": "## Review",
+    "checks": [
+      "brana/check-full"
+    ]
+  },
+  "repoCheck": {
+    "newFileMarker": "+",
+    "haikuForbiddenTouches": [
+      ".github/workflows/**",
+      ".claude/**",
+      "teamwain.config.json"
+    ],
+    "masterCommitPattern": "main must contain[^0-9a-fA-F]*([0-9a-f]{7,40})\\b",
+    "security": {
+      "paths": [
+        "**/auth/**",
+        "**/secrets/**"
+      ],
+      "codeFileExtensions": [
+        ".ts",
+        ".js",
+        ".mjs"
+      ],
+      "codePatterns": [
+        "\\bhandler\\s*\\("
+      ],
+      "criteriaHeading": "{{tokens.section.criteria}}",
+      "criteriaPattern": "{{tokens.text.criteriaPattern}}"
+    }
+  },
+  "startPhrase": "Execute issue #{n} in {{repo}}"
+}
