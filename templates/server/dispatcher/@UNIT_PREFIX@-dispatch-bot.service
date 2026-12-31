@@ -1,0 +1,26 @@
+# Template: see @UNIT_PREFIX@-dispatch.service. One pass of the command channel of the bot (polling, no webhook).
+# The credentials and the allowed sender id come from the environment file (names in adapterOptions of the notify adapter); without them nothing is read (exit 0).
+[Unit]
+Description=Factory - bot command channel (pause, limit, veto)
+Wants=network-online.target
+After=network-online.target
+@ON_FAILURE@
+
+[Service]
+Type=oneshot
+User=@USER@
+Environment=TEAMWAIN_PROJECT_ROOT=@PREFIX@
+Environment=TEAMWAIN_SIGN_SOCKET=@SIGN_SOCKET@
+EnvironmentFile=-@CONFIG_DIR@/dispatch.env
+WorkingDirectory=@PREFIX@
+ExecStart=@NODE@ @BIN@ dispatch @BOT_SUBCOMMAND@
+TimeoutStartSec=50
+StateDirectory=@UNIT_PREFIX@-dispatch
+StateDirectoryMode=0750
+BindPaths=@STATE_DIR@:@STATE_MOUNT@
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectControlGroups=yes

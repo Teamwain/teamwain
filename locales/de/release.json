@@ -1,0 +1,23 @@
+{
+  "title": "Release-Plan für Teamwain {tag} am Commit {sha}",
+  "check.semver": "die Version „{version}“ ist nicht X.Y.Z",
+  "check.shaMissing": "kein Commit angegeben und `origin/main` lässt sich nicht lesen – führen Sie `git fetch origin main` aus oder übergeben Sie --sha",
+  "check.refMismatch": "{file}: die Referenz @{ref} ist nicht @{major}, das der Release-Snapshot durch das genaue Tag ersetzt",
+  "check.defaultRef": "die Version {version} in package.json ergibt als Standardreferenz der generierten Workflows {tag}, dieses Release ist aber {want}",
+  "check.noRefs": "keine Referenz `<owner>/teamwain/...@vN` in .github/workflows gefunden – die Prüfung kann nichts bestätigen",
+  "check.mainRed": "Commit {sha} ist nicht grün: {detail}",
+  "check.mainUnknown": "es lässt sich nicht prüfen, ob main grün ist ({detail}) – prüfen Sie die CI von Commit {sha} von Hand, bevor Sie taggen",
+  "check.tagExists": "das Tag {tag} existiert im Repository bereits ({detail}) – eine veröffentlichte Version wird nie verschoben",
+  "check.notesMissing": "Release-Text fehlt — übergeben Sie --notes <Datei> mit dem Text des GitHub-Release",
+  "check.notesNoUserSection": "Der Release-Text hat keinen Abschnitt `## For users` (tschechisch: Pro + Anwender) — der wöchentliche update-Workflow der Projekte sendet genau diesen Abschnitt",
+  "check.changelogMissing": "CHANGELOG.md hat keine Überschrift `## {version}`: Die Einträge dieses Releases gehören darunter, das Neueste zuerst",
+  "check.changelogUnreleased": "CHANGELOG.md hat noch `## Unreleased`: Die Einträge gehören unter `## {version}`",
+  "ok.refs": "{n} Referenzen @{major} in .github/workflows ersetzt der Snapshot durch das genaue Release-Tag",
+  "ok.defaultRef": "Standardreferenz der generierten Workflows = {tag}",
+  "ok.main": "main (Commit {sha}) ist grün",
+  "ok.notes": "Release-Text hat den Abschnitt `## For users`",
+  "ok.changelog": "CHANGELOG.md sagt, was {version} bringt",
+  "commands": "Befehle (führen Sie sie selbst aus, nachdem der Eigentümer zugestimmt hat; dieses Skript pusht nichts):",
+  "after": "Nach dem Push: `teamwain doctor --online` darf in einem Projekt, das {tag} pinnt, kein online-pin mehr melden.",
+  "blocked": "Noch nicht bereit: Beheben Sie zuerst die obigen Probleme (es wird nichts zum Ausführen ausgegeben)."
+}

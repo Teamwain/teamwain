@@ -1,0 +1,40 @@
+name: teamwain deploy-record
+description: >-
+  Writes the fingerprints of the functions that were REALLY deployed (upstream deploy-functions workflow, step "Zapis otisku"): for every `deployed-<codebase>.txt` of the working directory it runs the record task
+  (writes `<fingerprints dir>/<codebase>.json`) and appends the git tag `deploy/<codebase>/<date-time in the project time zone>` to deploy-tags.txt. A failure of one codebase does not stop the others (the functions
+  ARE deployed; the next plan deploys them again); the exit code is non-zero after the loop when any codebase failed. No network, no token, no git write: the files are handed to the records job as an artifact.
+inputs:
+  timezone:
+    description: IANA time zone of the tag time stamp (project.timezone).
+    required: true
+outputs:
+  has_records:
+    description: "'true' when at least one codebase was recorded (deploy-tags.txt is not empty)."
+    value: ${{ steps.rec.outputs.has_records }}
+runs:
+  using: composite
+  steps:
+    - id: rec
+      shell: bash
+      env:
+        TIMEZONE: ${{ inputs.timezone }}
+        ACTION_ROOT: ${{ github.action_path }}
+      run: |
+        [[ "$TIMEZONE" =~ ^[A-Za-z]+(/[A-Za-z_+-]+)*$ ]] || { echo "::error::deploy-record: invalid timezone"; exit 2; }
+        : > deploy-tags.txt
+        rc=0
+        for f in deployed-*.txt; do
+          [ -e "$f" ] || continue
+          cb=${f#deployed-}; cb=${cb%.txt}
+          [[ "$cb" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "::error::deploy-record: invalid codebase in a file name"; rc=1; continue; }
+          names=$(paste -sd, - < "$f")
+          [[ "$names" =~ ^[A-Za-z0-9_,]+$ ]] || { echo "::error::deploy-record: invalid function names for codebase $cb"; rc=1; continue; }
+          if node "$ACTION_ROOT/../../scripts/workflows/run-task.mjs" record "--codebase=$cb" --only "$names"; then
+            echo "deploy/$cb/$(TZ="$TIMEZONE" date +%Y-%m-%d-%H%M)" >> deploy-tags.txt
+          else
+            echo "::error::record for codebase $cb failed - its fingerprints are not written (the functions are deployed)."
+            rc=1
+          fi
+        done
+        if [ -s deploy-tags.txt ]; then echo "has_records=true" >> "$GITHUB_OUTPUT"; else echo "has_records=false" >> "$GITHUB_OUTPUT"; fi
+        exit "$rc"

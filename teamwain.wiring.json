@@ -1,0 +1,12 @@
+{
+  "entryPoints": [
+    { "glob": "adapters/*/index.mjs", "reason": "an adapter is loaded by its name from the adapter catalog (dynamic import), not by a static import" },
+    { "glob": "adapters/*/bin/*.mjs", "reason": "a manual command line tool of the adapter, started by a person or by a workflow by name" },
+    { "glob": "templates/workflows/*.yml", "reason": "every template of the folder is rendered by listing the folder, not by naming it" },
+    { "glob": "site/build/index.mjs", "reason": "the site generator (T64, #614): started by `npm run build` (site/package.json), which .github/workflows/deploy-site.yml calls before the deploy; nothing imports it" },
+    { "glob": "site/build/indexnow.mjs", "reason": "IndexNow ping (T64, #614): started by .github/workflows/deploy-site.yml after the deploy (node build/indexnow.mjs); the build also imports its key reader" }
+  ],
+  "looseAllow": [
+    { "glob": "scripts/workflows/registry-check.mjs", "reason": "a CI gate on purpose outside the window plan (review of #41); the comment says so" }
+  ]
+}

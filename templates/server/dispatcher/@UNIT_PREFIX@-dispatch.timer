@@ -1,0 +1,13 @@
+[Unit]
+Description=Factory - Dispatcher every 15 min (:03, :18, :33, :48 @TIMEZONE@)
+
+[Timer]
+OnCalendar=*-*-* *:03/15:00 @TIMEZONE@
+# A missed tick is not made up: the next one comes within 15 min and reads the state from GitHub again.
+Persistent=false
+AccuracySec=1s
+RandomizedDelaySec=0
+Unit=@UNIT_PREFIX@-dispatch.service
+
+[Install]
+WantedBy=timers.target

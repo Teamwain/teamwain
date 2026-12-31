@@ -1,0 +1,136 @@
+name: teamwain office
+
+# Reusable workflow (workflow_call), T132 (#1288). Not run on its own: the project template `office.yml` owns the triggers. The office of a company (`teamwain office`) without a terminal, in the project itself; no server of Teamwain takes part.
+#   check  is it a request, or a "yes" / "no" of a person who may approve? ONLY READS, has no key: a comment of anybody else ends here
+#   work   first a step without a key: is the project private? Then the step with the keys: it writes the plan into the task, or, after a "yes" to exactly this plan, carries it out
+#   record after an app with a database was made: writes its number into wrangler.toml, as the plan the person agreed to says, or opens a change when the rules guard the default branch (CH34). The only job that may write into the project; it has NO key (T144, #1312)
+# SECURITY: every text of a person is read by the script from the event file; it reaches no `run:`, `with:` or `args:`. The keys are secrets of the project and stand only in the environment of the one step that uses them.
+# Before the first write the plan is made again: when it is not the approved one, the task gets the new plan and nothing is done.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-light: { description: 'JSON of the runner label(s) of the light GitHub-hosted jobs (runners.light; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-slim"' }
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the other GitHub-hosted jobs (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo: { description: 'Repository this workflow may run in (project.repo).', type: string, required: true }
+      default-branch: { description: 'Default branch (project.defaultBranch).', type: string, required: true }
+    secrets:
+      # both optional: a missing one is asked for in the task
+      TEAMWAIN_CLOUDFLARE_SETUP: { required: false }
+      TEAMWAIN_DEPLOY_KEY: { required: false }
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check who asks
+    if: ${{ github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) && (github.event_name == 'workflow_dispatch' || (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'teamwain:office') || (github.event_name == 'issue_comment' && github.event.action == 'created' && github.event.comment.user.type == 'User' && github.event.issue.state == 'open' && contains(toJSON(github.event.issue.labels), '"teamwain:office"'))) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 5
+    outputs:
+      proceed: ${{ steps.check.outputs.proceed }}
+    permissions:
+      contents: read
+      # the task and its comments, read again
+      issues: read
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.12.0
+
+      - name: Read who asks for what
+        id: check
+        uses: teamwain/teamwain/actions/run-task@v0.12.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: office
+          args: --check
+
+  work:
+    name: Write the plan or carry it out
+    needs: check
+    if: ${{ github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) && needs.check.result == 'success' && needs.check.outputs.proceed == 'true' }}
+    # GitHub-hosted: the keys must not reach a shared server
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    timeout-minutes: 45
+    outputs:
+      # name and number of the new database, no secret; empty = nothing to write down
+      database: ${{ steps.work.outputs.result }}
+    # one at a time in the account of the company; a started run is never cancelled
+    concurrency:
+      group: teamwain-office
+      cancel-in-progress: false
+    permissions:
+      # the settings; the number of the project for Cloudflare
+      contents: read
+      # the task with the plan and the result
+      issues: write
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.12.0
+
+      - name: Is the project private?
+        id: gate
+        uses: teamwain/teamwain/actions/run-task@v0.12.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: office
+          args: --gate
+
+      - name: Write the plan, or carry out the approved one
+        id: work
+        if: ${{ steps.gate.outputs.proceed == 'true' }}
+        uses: teamwain/teamwain/actions/run-task@v0.12.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEAMWAIN_CLOUDFLARE_SETUP: ${{ secrets.TEAMWAIN_CLOUDFLARE_SETUP }}
+          TEAMWAIN_DEPLOY_KEY: ${{ secrets.TEAMWAIN_DEPLOY_KEY }}
+        with:
+          task: office
+          args: --run
+
+  record:
+    name: Write down the database
+    needs: work
+    # also when `work` ended red (e.g. the first deploy failed): the database is there and the next run makes no other
+    if: ${{ !cancelled() && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) && needs.work.outputs.database != '' }}
+    runs-on: ${{ fromJSON(inputs.runs-on-light) }}
+    timeout-minutes: 5
+    permissions:
+      # one entry in one file, named in the plan the person agreed to; when the rules guard the default branch, a branch with a change
+      contents: write
+      pull-requests: write
+      # the link in the task
+      issues: write
+    steps:
+      # actions/checkout v5.0.1 - the default branch (never a PR)
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      - uses: teamwain/teamwain/actions/setup@v0.12.0
+
+      - name: Write it down
+        uses: teamwain/teamwain/actions/run-task@v0.12.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OFFICE_DATABASE: ${{ needs.work.outputs.database }}
+        with:
+          task: office
+          args: --record

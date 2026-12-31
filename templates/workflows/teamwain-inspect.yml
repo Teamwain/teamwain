@@ -1,0 +1,17 @@
+name: Teamwain inspection
+# Only looks at the project. Close the pull request when it is done.
+on:
+  pull_request:
+    paths: [.github/workflows/teamwain-inspect.yml]
+permissions: {}
+jobs:
+  inspect:
+    permissions:
+      contents: read
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-takeover-inspect.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      issue: __INSPECT_ISSUE__
+      language: __LANGUAGE__

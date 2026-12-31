@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "project": { "repo": "acme/demo", "defaultBranch": "main", "timezone": "UTC" },
+  "trust": { "actors": ["acme-owner"] },
+  "runners": { "control": "ubuntu-24.04", "gate": "ubuntu-24.04", "deploy": "ubuntu-24.04" },
+  "adapters": { "deploy": "none", "approve": "none", "notify": "console" }
+}
