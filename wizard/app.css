@@ -1,0 +1,326 @@
+/* wizard/app.css - the install wizard (T28c, #467; since 0.14.0 a narrow bar with three tabs over the work). Every value is a variable of brand/theme.css; a button, a field, a card, a dot and the outline come only from brand/components.css, all of them big by <body class="big">. Here is the layout, and what no other screen has (DESIGN.md). */
+* { box-sizing: border-box; }
+/* The font of the brand (SIL OFL 1.1, brand/fonts/OFL-grenze.txt). Here and not in the theme: only the wizard uses it, and scripts/wizard/file-page.mjs leaves it out of the page for a file. */
+@font-face { font-family: Grenze; font-weight: 600; font-style: normal; font-display: swap; src: url(brand/fonts/grenze-latin-600-normal.woff2) format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: Grenze; font-weight: 600; font-style: normal; font-display: swap; src: url(brand/fonts/grenze-latin-ext-600-normal.woff2) format("woff2"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-text); font-size: var(--size-read); line-height: var(--leading-text); overflow-wrap: break-word; }
+a:not(.btn) { color: var(--link); }
+.skip { position: absolute; left: -999px; top: 0; background: var(--raised); color: var(--text); padding: var(--space-2) var(--space-3); }
+.skip:focus { left: var(--space-2); top: var(--space-2); z-index: var(--layer-over); }
+/* the bar with the tabs, the work under it */
+.bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 var(--space-5); padding: 0 clamp(var(--space-4), 3vw, var(--space-6)); min-height: var(--space-7); color: var(--sky-text); background: var(--sky-high); }
+.brand { display: flex; margin: 0; }
+#tabs { --focus: 3px solid var(--sky-text); display: flex; gap: var(--space-1); } /* design-ok: the outline of the theme, light on the dark bar */
+#tabs[hidden] { display: none; }
+#tabs .tab { min-height: var(--space-7); padding: 0 var(--space-4); border: 0; background: transparent; color: var(--sky-soft); font: inherit; font-weight: var(--weight-medium); cursor: pointer; } /* design-ok: a tab is a place, not a button by its look */
+#tabs .tab[aria-current] { color: var(--sky-text); font-weight: var(--weight-strong); box-shadow: inset 0 -3px var(--accent); } /* design-ok: the line under the open tab, as in the logo */
+.work { display: flex; flex-direction: column; min-width: 0; min-height: calc(100vh - var(--space-7)); min-height: calc(100dvh - var(--space-7)); padding: 0 clamp(var(--space-4), 5vw, var(--space-7)) var(--space-4); }
+.top { display: flex; justify-content: flex-end; }
+.work:not([data-tab="create"]) #app, .work:not([data-tab="settings"]) .top { display: none; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); margin-top: auto; padding-top: var(--space-5); }
+.has-tabs .foot > :is(.langs, .look) { display: none; }
+/* T283: the page "Connections" and its button; the step under it is only hidden */
+main[hidden], #links-open[hidden] { display: none; }
+.links { list-style: none; margin: 0; padding: 0; }
+.links li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); padding: var(--space-4) 0; border-top: var(--stroke); }
+.links li > div { flex: 1 1 300px; min-width: 0; }
+.links h3 { margin: 0 0 var(--space-1); }
+.links p { margin: 0; color: var(--muted); }
+.link-state { margin-left: var(--space-2); font-weight: var(--weight-medium); color: var(--muted); }
+.link-state.on { color: var(--ok); }
+.part { margin-top: var(--space-6); }
+.minutes { width: 100%; border-collapse: collapse; margin: 0 0 var(--space-3); }
+.minutes :is(th, td) { padding: var(--space-2) var(--space-2) var(--space-2) 0; text-align: left; font-weight: var(--weight-text); border-bottom: var(--stroke); }
+.minutes .hint { display: block; margin: 0; }
+.links p + p { margin-top: var(--space-1); }
+.minutes thead th { font-weight: var(--weight-strong); }
+.minutes :is(td, thead th:last-child) { padding-right: 0; text-align: right; }
+.ways p { margin: 0 0 var(--space-2); }
+.langs { width: auto; field-sizing: content; min-width: 0; padding: 0 var(--space-2); border-color: transparent; background: transparent; color: var(--muted); }
+/* T222: what a person lets us do, above the button; privacy and terms under every screen; the pages behind them are only in English */
+.hint.rights { margin: 0 0 var(--space-4); }
+.legal { display: flex; flex: 1 1 320px; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); margin: 0; color: var(--muted); }
+.legal a { display: inline-flex; align-items: center; min-height: var(--tap); color: inherit; }
+html:not([lang="en"]) :is(.legal, .rights) a::after { content: "\a0(EN)"; }
+/* the switch of the look, small and at the very bottom */
+.look { padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
+.look::before { content: ""; box-sizing: border-box; flex: none; width: 34px; height: 20px; border: var(--stroke-field); border-radius: var(--radius-pill); background: radial-gradient(circle at 8px 50%, var(--field-line) 5px, transparent 6px); }
+.look[aria-pressed="true"]::before { border-color: var(--link); background: radial-gradient(circle at 22px 50%, var(--link) 5px, transparent 6px); }
+@media (max-width: 560px) {
+  .bar { padding: 0; }
+  .brand { padding: var(--space-3) var(--space-4); }
+  #tabs { --focus: inherit; flex: 1 0 100%; gap: 0; background: var(--bg); border-bottom: var(--stroke); }
+  #tabs .tab { flex: 1 1 0; min-height: var(--control); padding: 0 var(--space-1); color: var(--muted); }
+  #tabs .tab[aria-current] { color: var(--text); }
+}
+/* T92r: Figtree has no Japanese, Korean or Chinese letters: the font of the device, and lines that break where such a text may */
+:lang(ja) { --font-text: Figtree, "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif; --font-brand: var(--font-text); word-break: auto-phrase; }
+:lang(ko) { --font-text: Figtree, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; --font-brand: var(--font-text); word-break: keep-all; }
+:lang(zh-TW) { --font-text: Figtree, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif; --font-brand: var(--font-text); line-break: strict; }
+main { width: 100%; max-width: var(--width-form); margin: 0 auto; padding: var(--space-6) 0 var(--space-5); }
+#side { max-width: var(--width-wide); }
+h2 { font-size: var(--size-question); font-weight: var(--weight-strong); line-height: var(--leading-head); margin: 0 0 var(--space-2); }
+h2:focus { outline: none; }
+h3, h4 { font-size: var(--size-read); font-weight: var(--weight-strong); margin: 0 0 var(--space-2); }
+.lead { color: var(--muted); margin: 0 0 var(--space-5); }
+.card { display: block; padding: var(--space-4); margin: 0 0 var(--space-3); }
+@media (min-width: 561px) { .card { padding: var(--space-5); } }
+.card.second { margin-top: var(--space-4); }
+.card .card { background: transparent; border-radius: var(--radius-control); padding: var(--space-3); }
+.cards { display: grid; gap: var(--space-3); margin-bottom: var(--space-4); }
+.card > .btn { margin-top: var(--space-2); }
+.cards.two { grid-template-columns: 1fr; }
+@media (min-width: 561px) { .cards.two { grid-template-columns: 1fr 1fr; } }
+.cards > .card, .chips > .card { margin: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.chips > .card { min-height: var(--tap); padding: var(--space-2) var(--space-4); border-radius: var(--radius-control); }
+.choice { cursor: pointer; position: relative; }
+.choice input, .file-drop input, .file-folder input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; } /* design-ok: it only catches the press, nobody sees it */
+.choice .ct { display: block; font-weight: var(--weight-strong); }
+.choice .cx { display: block; color: var(--muted); }
+.choice, .card .choice { border-color: var(--field-line); border-radius: var(--radius-control); }
+.choice.on, .card .choice.on { background: var(--raised); border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
+.chips > .choice { flex: 1 1 110px; display: grid; place-items: center; min-height: var(--control); text-align: center; font-weight: var(--weight-medium); }
+.chips > .choice.on { font-weight: var(--weight-strong); }
+/* T83a: "coming soon" cards cannot be picked: a muted title, the plain arrow, no surface */
+.choice.soon, .choice.soon input { cursor: default; }
+.choice.soon { background: transparent; }
+.card.choice.soon { border-color: var(--line); }
+.choice.soon .ct { color: var(--muted); }
+.choice:focus-within, .file-drop:focus-within, .file-folder:focus-within { outline: var(--focus); outline-offset: var(--focus-gap); } /* design-ok: the real input lies over it and cannot be seen, so the box shows its outline */
+.tag { display: inline-block; font-style: normal; font-weight: var(--weight-medium); color: var(--muted); border: var(--stroke); border-radius: var(--radius-pill); padding: 0 var(--space-2); margin-left: var(--space-2); }
+.field { margin: 0 0 var(--space-5); border: 0; padding: 0; }
+.field > label, .field > legend, .field > h2 > label { display: block; font-weight: var(--weight-strong); margin-bottom: var(--space-2); padding: 0; }
+.field > h2 > label { font-weight: inherit; }
+.hint { margin: 0 0 var(--space-2); color: var(--muted); }
+.err, .problem { color: var(--error); margin: var(--space-2) 0 0; font-weight: var(--weight-strong); }
+/* T165: a red sentence or a heading keeps off the button or the card under it */
+:is(h2, h3, .err, .problem) + :is(.btn, .row, .card, .cards, .chips, .status) { margin-top: var(--space-3); }
+.ok { color: var(--ok); font-weight: var(--weight-strong); margin: var(--space-2) 0 0; }
+.ok + .row { margin-top: var(--space-3); }
+.checking { color: var(--muted); margin: var(--space-2) 0 0; }
+textarea { resize: vertical; }
+.signed { color: var(--muted); }
+.row { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3); }
+.nav { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-4); margin-top: var(--space-5); }
+.nav > .btn.quiet { margin-left: calc(-1 * var(--control-pad)); }
+.how { padding-left: var(--space-5); }
+.how li { margin-bottom: var(--space-2); }
+.progress { list-style: none; padding: 0; margin: 0 0 var(--space-5); }
+.progress li { display: flex; justify-content: space-between; gap: var(--space-3); min-height: var(--space-7); align-items: center; border-top: var(--stroke); }
+.progress li:first-child { border-top: 0; }
+.progress li span { font-weight: var(--weight-strong); }
+.progress li span::before { content: ""; box-sizing: border-box; display: inline-block; width: 14px; height: 14px; margin-right: var(--space-4); border: var(--stroke-field); border-radius: 50%; vertical-align: -2px; }
+.progress li.done span::before { border-color: var(--ok); background: var(--ok); }
+.progress li.running span::before { border-color: var(--bar); background: var(--bar); }
+.progress li.failed span::before { border-color: var(--error); background: var(--error); }
+.progress li b { font-weight: var(--weight-medium); color: var(--muted); }
+.progress li.done b { color: var(--ok); }
+.progress li.running b { color: var(--link); }
+.progress li.failed b { color: var(--error); }
+.failure { border-color: var(--error); }
+.noscript { padding: var(--space-4); }
+/* T50b: the placeholder shown until the first paint replaces it (no empty flash while the config and the catalog load) */
+.sk { background: var(--track); border-radius: var(--radius-control); margin: 0 0 var(--space-3); }
+.sk-bar { height: 3px; }
+.sk-title { height: var(--size-title); width: 60%; }
+.sk-line { height: 16px; width: 100%; }
+.sk-line.short { width: 45%; }
+.sk-card { height: 120px; border-radius: var(--radius-card); }
+.finish { display: flex; width: 100%; margin: var(--space-4) 0 var(--space-2); }
+.count-chars { text-align: right; }
+/* a line of a list that can be pressed, and the words that are a link: no look of a button (T156d) */
+.example { min-height: var(--control); font: inherit; font-weight: var(--weight-medium); text-align: left; color: var(--text); cursor: pointer; } /* design-ok: an example is a line of a list, not a button by its look */
+.example:hover { border-color: var(--field-line); }
+#mine { grid-template-columns: minmax(0, 1fr); }
+#mine > .card { overflow-wrap: anywhere; }
+.link-like { margin-left: 0; padding: 0; color: var(--link); font-weight: var(--weight-strong); } /* design-ok: it looks like a link and does something on this page */
+.row > .link-like { padding-inline: var(--space-4); }
+a.link { display: inline-flex; align-items: center; min-height: var(--tap); font-weight: var(--weight-strong); } /* design-ok: a link that stands on its own line, not a button */
+.help { margin: 0 0 var(--space-4); }
+.help > summary { cursor: pointer; }
+.help > summary.link { min-height: var(--tap); padding: var(--space-2) 0; color: var(--link); font-weight: var(--weight-strong); text-decoration: underline; }
+/* T78c: the closed block for IT on the last step; T71d: the "No token" section inside it */
+.for-it { margin-top: var(--space-5); }
+.for-it > summary, .notoken summary { font-weight: var(--weight-strong); cursor: pointer; min-height: var(--tap); }
+.notoken-text { margin: var(--space-2) 0; font-family: ui-monospace, monospace; } /* design-ok: a command or a token to copy, every letter has to be told apart */
+.notoken-jules { margin-top: var(--space-3); }
+.advanced { margin-top: var(--space-5); }
+@media (max-width: 560px) {
+  .btn.main { width: 100%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .btn { transition: transform var(--move); }
+  .btn:active { transform: scale(.98); }
+}
+/* T73e: the page for a file (soubor.html, in a frame of the wizard) */
+.file-frame { display: block; width: 100%; height: 85vh; height: 85dvh; border: 0; }
+.file-page main { max-width: none; padding: var(--space-2) var(--space-1); }
+.file-drop { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); padding: var(--space-4) var(--space-5); border: var(--stroke-field); border-style: dashed; border-radius: var(--radius-control); background: var(--panel); cursor: pointer; }
+.file-drop-text { flex: 1 1 200px; font-weight: var(--weight-strong); }
+.file-drop.on { background: var(--raised); }
+.file-page h3 { margin-top: var(--space-6); }
+.file-table { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0 0 var(--space-4); }
+.file-table th, .file-table td { padding: var(--space-2); text-align: left; vertical-align: middle; border-bottom: var(--stroke); overflow-wrap: anywhere; }
+.file-table th { font-weight: var(--weight-strong); }
+.file-table th:last-child { width: 84px; }
+.file-table .muted { color: var(--muted); }
+.file-show { display: flex; align-items: center; min-width: var(--tap); min-height: var(--tap); cursor: pointer; }
+.file-show input, .file-consent input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--link); cursor: pointer; } /* design-ok: a tick box has no shared look yet */
+.file-preview { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.file-rules { list-style: none; margin: 0; padding: 0; }
+pre.file-preview { margin: var(--space-3) 0 0; padding: var(--space-3); background: var(--raised); border-radius: var(--radius-control); font-family: ui-monospace, monospace; } /* design-ok: the code of a macro as it is written, with its columns */
+.file-consent { display: flex; align-items: center; gap: var(--space-3); min-height: var(--tap); margin: 0 0 var(--space-4); cursor: pointer; }
+/* T100c: the file in the first step, the same in the frame (soubor-prvni.js) and on the page (first-file.js) */
+.file-frame.first { height: 150px; }
+.file-page main.first { margin: 0; padding: var(--space-2); }
+#file-box { margin: 0 calc(-1 * var(--space-2)) var(--space-5); }
+#file-title { margin: 0; }
+.first .file-drop { justify-content: flex-start; gap: var(--space-4); margin: 0; }
+.first .file-drop .hint { display: block; margin: 0; font-weight: var(--weight-text); }
+.file-icon { position: relative; flex: none; width: 26px; height: 28px; }
+.file-icon::before, .file-icon::after { content: ""; position: absolute; box-sizing: border-box; border: 2px solid var(--link); } /* design-ok: two sheets of paper drawn with lines */
+.file-icon::before { inset: 5px 6px 0 0; border-width: 0 0 2px 2px; border-radius: 0 0 0 3px; } /* design-ok: the sheet behind, only two of its edges are seen */
+.file-icon::after { inset: 0 0 5px 6px; border-radius: 3px 8px 3px 3px; } /* design-ok: the sheet in front with its corner folded over */
+.file-list { list-style: none; margin: 0; padding: 0; border: var(--stroke); border-radius: var(--radius-control); }
+.file-list li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); }
+.file-list li + li { border-top: var(--stroke); }
+.file-list li > div { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.file-list b { font-weight: var(--weight-medium); }
+.file-list [tabindex="-1"]:focus { outline: none; }
+.file-list p { margin: 0; color: var(--muted); }
+.file-kind { flex: none; min-width: 50px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); background: var(--raised); color: var(--link); font-weight: var(--weight-strong); line-height: var(--leading-head); text-align: center; }
+.file-x { flex: none; width: var(--control); padding: 0; font-size: var(--size-card); }
+.first .link-like { text-decoration: underline; }
+.file-inside { margin: 0 0 var(--space-4); padding: var(--space-4); border-radius: var(--radius-control); background: var(--panel); }
+.file-inside[hidden] { display: none; }
+#macros { margin: var(--space-3) 0 0; }
+#macros:empty { display: none; }
+#macros p { margin: 0; font-weight: var(--weight-medium); }
+.first .file-consent { margin: var(--space-2) 0 0; }
+#file-look { margin-bottom: var(--space-5); }
+/* T100e: many files: the button for a folder, and the place that lies over the frame while something is dragged (soubor-ram.js) */
+.file-list + .file-drop { margin-top: var(--space-3); }
+.file-page:not(:has(.first)) .file-list { margin-bottom: var(--space-3); }
+.file-folder { position: relative; display: flex; width: fit-content; align-items: center; min-height: var(--tap); margin: 0; cursor: pointer; }
+.file-list .file-kind { min-width: 60px; }
+.file-over { position: absolute; z-index: var(--layer-over); border: var(--stroke-field); border-color: var(--link); border-style: dashed; border-radius: var(--radius-control); }
+.lost { align-items: center; margin: 0; }
+.or { margin: var(--space-3) 0 var(--space-2); }
+.help > .chips { margin-bottom: var(--space-4); }
+.ok + .btn { margin-top: var(--space-4); }
+/* T73f: what happened to the text is scrolled into view with a little air under it */
+#add-box > p, #add-box > div, #sent { scroll-margin: var(--space-3); }
+/* T100b: the three steps */
+.hint.after { margin: var(--space-2) 0 0; }
+.hint.after + .row { margin-top: var(--space-4); }
+.btn + #claude-apps { margin-top: var(--space-5); }
+.needs, .btn + .hint, .btn + .status { margin-top: var(--space-4); }
+/* T101a: the line of a person who is here for themselves */
+.owner { margin-top: var(--space-4); }
+.owner p { margin: 0; }
+.owner + .btn { margin-top: var(--space-3); }
+.asides { display: flex; flex-direction: column; align-items: flex-start; margin-top: var(--space-2); }
+.asides > details { width: 100%; margin: 0; }
+.card.soft { border-color: transparent; background: var(--panel); }
+.card.wait { border: var(--stroke-wait); background: var(--wait-bg); }
+.asks { list-style: none; margin: 0 0 var(--space-4); padding: 0; }
+.asks li { display: flex; gap: var(--space-3); padding: var(--space-3) 0; }
+.asks li + li { border-top: var(--stroke); }
+.asks b { font-weight: var(--weight-medium); }
+.asks p { margin: 0; color: var(--muted); }
+.asks .mark { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: var(--stroke-field); border-radius: 50%; color: var(--muted); font-size: var(--size-body); font-weight: var(--weight-strong); }
+.asks .now .mark { border-color: var(--link); color: var(--link); }
+.asks .done .mark { border-color: var(--ok); background: var(--ok); color: var(--bg); }
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); margin: 0 0 var(--space-4); padding: var(--space-4); border: var(--stroke); border-radius: var(--radius-card); }
+.status p { flex: 1 1 220px; margin: 0; }
+.linked { border-color: var(--ok); color: var(--ok); font-size: var(--size-card); font-weight: var(--weight-strong); }
+.plan li { align-items: flex-start; padding: var(--space-3) 0; }
+.plan li > div { flex: 1 1 0; min-width: 0; }
+.plan p, .plan details.help { margin: 0 0 0 calc(var(--space-2) + var(--space-5)); } /* 32px: under the words, past the mark (14px) and its space (18px) */
+.plan p { color: var(--muted); }
+.plan b { flex: none; max-width: 40%; text-align: right; }
+/* T102b: the plan of the app on the last page (plan.js): what it will do, who sees it, what happens to the data. */
+.the-plan ul, .the-plan ol { margin: 0 0 var(--space-4); padding-left: var(--space-5); }
+.plan details.help p { margin: 0; }
+.the-plan li { margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
+.the-plan dl { margin: 0 0 var(--space-4); }
+.the-plan dt { font-weight: var(--weight-strong); }
+.the-plan dd { margin: 0 0 var(--space-3); color: var(--muted); overflow-wrap: anywhere; }
+.the-plan h4 { margin-top: var(--space-5); }
+.look-picture { margin: var(--space-5) 0; }
+.look-picture svg { display: block; width: 100%; max-width: 15rem; height: auto; margin: 0 auto var(--space-3); }
+.look-frame { stroke: var(--field-line); stroke-width: 4; }
+:is(.look-picture, .look-top) .ink { fill: var(--app-text); }
+:is(.look-picture, .look-top) .quiet { fill: var(--app-quiet); }
+:is(.look-picture, .look-top) .line { fill: var(--app-line); }
+:is(.look-picture, .look-top) .edge { stroke: var(--app-line); }
+.the-plan .field:last-child { margin-bottom: 0; }
+/* T165: the plan for a colleague: a quiet link under the "yes" */
+.plan-share { margin: 0 0 var(--space-4); }
+.plan-share .btn + .hint, .plan-share .hint:empty { margin-top: 0; }
+.plan-share .hint:empty { margin-bottom: 0; }
+.plan-share .field { margin: var(--space-3) 0 0; }
+/* The picture of the chat (claude-steps.js): the message, the question of Claude, the button to press. */
+.chat-demo { margin: 0 0 var(--space-5); padding: var(--space-5); border-radius: var(--radius-card); background: var(--raised); }
+.chat-demo > div { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-control); background: var(--bg); }
+.cd-message { align-self: flex-end; max-width: 84%; padding: var(--space-3); border: var(--stroke); border-radius: var(--radius-card) var(--radius-card) 0 var(--radius-card); background: var(--panel); }
+.cd-question { align-self: flex-start; max-width: 84%; }
+.cd-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.cd-answer { padding: var(--space-2) var(--space-4); border: var(--stroke-field); border-color: var(--link); border-radius: var(--radius-control); color: var(--link); font-weight: var(--weight-strong); }
+@media (prefers-reduced-motion: no-preference) {
+  .cd-message, .cd-ask, .cd-answer { animation: cd-show 8s ease 3 both; } /* design-ok: the picture plays the talk slowly enough to be read */
+  .cd-ask { animation-name: cd-show-2; }
+  .cd-answer { animation-name: cd-show-3; }
+}
+@keyframes cd-show { 0% { opacity: .15; } 8%, 100% { opacity: 1; } }
+@keyframes cd-show-2 { 0%, 20% { opacity: .15; } 28%, 100% { opacity: 1; } }
+@keyframes cd-show-3 { 0%, 42% { opacity: .15; } 50%, 100% { opacity: 1; } }
+/* 0.14.0: "Create" and the sign-in: one thing and one wide button */
+.wide { width: 100%; min-height: var(--control-big); }
+/* 0.14.0: "My apps": a gallery. What waits for the person has an orange edge. */
+.app-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
+.app-head h2 { margin: 0; }
+.two-way { display: flex; gap: var(--space-2); }
+.two-way [aria-pressed="true"] { background: var(--raised); border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
+.app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--space-4); margin-bottom: var(--space-4); }
+.app-card { display: flex; flex-direction: column; min-width: 0; padding: 0; overflow: hidden; border: var(--stroke-field); border-radius: var(--radius-card); background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer; } /* design-ok: a card of the gallery that opens the app, not a button by its look */
+.app-card:hover { border-color: var(--link); }
+.app-card.waits { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); } /* design-ok: orange only where the person is waited for */
+.app-picture { display: block; aspect-ratio: 8 / 5; overflow: hidden; border-bottom: var(--stroke); background: var(--panel); }
+.app-picture > * { display: block; width: 100%; height: 100%; object-fit: cover; }
+.app-picture .plate { display: grid; place-items: center; padding: var(--space-4); color: var(--sky-text); font-size: var(--size-card); font-weight: var(--weight-strong); line-height: var(--leading-head); text-align: center; overflow-wrap: anywhere; }
+.tone0 { background: var(--sky-high); }
+.tone1 { background: var(--sky-low); }
+.tone2 { background: var(--sky-top); }
+.app-words { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-4) var(--space-4); overflow-wrap: anywhere; }
+.app-words b { font-weight: var(--weight-strong); }
+.app-words .hint { margin: 0; }
+.app-state { color: var(--muted); }
+.waits .app-state { color: var(--warn); font-weight: var(--weight-strong); }
+.app-card.fresh { align-items: center; justify-content: center; min-height: 200px; border-style: dashed; background: var(--panel); }
+.plus { font-size: var(--size-hero); line-height: 1; color: var(--link); } /* design-ok: a drawn plus, one sign */
+/* 0.14.0: "Settings": the parts on the left, on a phone first the parts and then one of them */
+.settings { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.set-menu > :is(h2, .lead), .set-menu .hint, .set-back { display: none; }
+.set-go { display: block; width: 100%; min-height: var(--tap); padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; } /* design-ok: a line of a menu, not a button by its look */
+.set-go b { font-weight: var(--weight-text); }
+.set-go[aria-current] { background: var(--raised); }
+.set-go[aria-current] b { font-weight: var(--weight-strong); }
+.set-lines { list-style: none; margin: 0 0 var(--space-4); padding: 0; }
+.set-lines li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3) 0; border-top: var(--stroke); }
+.set-lines li > div { flex: 1 1 260px; min-width: 0; }
+.set-lines h3, .set-lines p { margin: 0; }
+.set-lines p { color: var(--muted); }
+.state { padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--raised); color: var(--muted); font-size: var(--size-small); font-weight: var(--weight-strong); }
+.state:is(.works, .used) { color: var(--ok); }
+.state.tech { background: var(--wait-bg); color: var(--warn); }
+@media (max-width: 860px) {
+  .settings { display: block; }
+  .settings:not(.inside) .set-body, .settings.inside .set-menu { display: none; }
+  .set-menu > :is(h2, .lead), .set-menu .hint { display: block; }
+  .set-menu .hint { margin: 0; }
+  .set-go, .set-go[aria-current] { padding: var(--space-3) 0; border-radius: 0; border-top: var(--stroke); background: transparent; }
+  .set-go b, .set-go[aria-current] b { font-weight: var(--weight-strong); }
+  .set-back { display: inline-flex; margin-bottom: var(--space-3); }
+}

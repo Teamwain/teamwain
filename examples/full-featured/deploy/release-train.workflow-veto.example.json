@@ -1,0 +1,20 @@
+{
+  "$comment": "Fragment of riskB of deploy/release-train.json for the example-app project (T2v2). workflowVeto: only the exact boolean true enables the veto path of workflow PRs. workflowTapFiles: base names (regex /…/ or glob) of the workflows of the approval / veto / captain mechanism — always a tap; a missing or invalid list = every workflow is a tap. Values mirror the upstream train workflows @ 8de3c40 (AUDIT-BRANA-1A #2014: workflows with an identity / environment / secret / write permission are always a tap).",
+  "riskB": {
+    "workflowVeto": true,
+    "workflowTapFiles": [
+      "/^release-ship-workflows\\.ya?ml$/",
+      "/^release-ship-one\\.ya?ml$/",
+      "/-tap.*\\.ya?ml$/",
+      "/^release-captain.*\\.ya?ml$/",
+      "/^release-batch.*\\.ya?ml$/",
+      "/^release-(b-request|newfn-request|window)\\.ya?ml$/",
+      "/^review-record\\.ya?ml$/",
+      "/^deploy-/",
+      "/^hotfix-/",
+      "/^brake-/",
+      "/^release-unblock/",
+      "/^(branches-cleanup|canary|day-summary|docs-app-snapshot|docs-regenerate.*|master-health|night-summary|nightly-flake-hunt|pr-health|prompt-label-sync|security-probe)\\.ya?ml$/"
+    ]
+  }
+}

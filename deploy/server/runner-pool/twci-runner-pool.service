@@ -1,0 +1,41 @@
+# Template: install.sh fills in @PREFIX@, @STATE@, @CONFIG@, @NODE@. No secret in the unit (pool.mjs reads @CONFIG@/factory-token as root).
+# twci-runner-pool manager of one-shot runners for the pool labels of the factory repositories. It never runs PR code itself —
+# each job runs in its own transient unit twci-pool-<slot> (systemd-run --slice=twci.slice) as a one-shot user twjob-<slot>.
+[Unit]
+Description=twci-runner-pool — floating one-shot GitHub Actions runners
+Wants=network-online.target
+After=network-online.target twci-firewall.service
+# Job users go through the fixed-runner egress chains; without the firewall jit.sh prepare refuses (fail closed).
+Wants=twci-firewall.service
+StartLimitIntervalSec=600
+StartLimitBurst=10
+
+[Service]
+Type=simple
+# root: useradd/userdel of job users, iptables jumps, systemd-run. The manager runs no job code.
+User=root
+Environment=TEAMWAIN_POOL_STATE=@STATE@ TEAMWAIN_POOL_CONFIG=@CONFIG@
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=@NODE@ @PREFIX@/pool.mjs
+Restart=always
+RestartSec=10
+# Only the manager process: running job units are separate transient units and survive a manager restart
+# (on start the manager adopts them via reconcileOrphans and cleans user, dir and firewall jump after the job ends).
+KillMode=process
+TimeoutStopSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+RestrictRealtime=yes
+LockPersonality=yes
+UMask=0077
+# Small: polling + decisions; job runners are limited by twci.slice.
+CPUQuota=20%
+MemoryMax=256M
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

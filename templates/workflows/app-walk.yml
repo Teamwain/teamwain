@@ -1,0 +1,89 @@
+name: App walk
+
+# T196 (#1402): once a week a machine walks through the LIVE app on GitHub Pages and looks for what broke quietly. Installed only with `app.walk: true` in teamwain.config.json (off by default; needs
+# `adapters.deploy: pages` and the hourly task, `ai.mode: chat-task`). STANDALONE caller (no reusable workflow): the GITHUB_TOKEN of the run, no secret.
+#   walk  opens the first page and at most three addresses of the last merged changes (line `Screens:`) in the Chrome of the runner, at the size of a phone and of a computer: pictures, errors in the console, dead
+#         links inside the app. It only looks: no click, no form, no sign-in, and the browser may only read (GET, HEAD); everything else is stopped before it leaves (adapters/deploy-pages/lib/walk.mjs).
+#   save  runs only when something is wrong or changed since the last walk: keeps the pictures and the findings as `walk/` in the branch `teamwain-previews`, where the hourly task looks at them.
+#         A week without a change = one short job, no AI and no comment. It has the only right to write and opens nothing.
+# An app behind a sign-in is not walked through; the run says so.
+
+on:
+  schedule:
+    - cron: '17 8 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: app-walk
+  cancel-in-progress: false
+
+jobs:
+  walk:
+    if: ${{ github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    # GitHub-hosted: it needs the Chrome of the runner and runs the code of the app in it
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pages: read
+      pull-requests: read
+    outputs:
+      ok: ${{ steps.walk.outputs.ok }}
+    steps:
+      # actions/checkout v5.0.1 - only the config of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Walk through the live app (it only looks)
+        id: walk
+        timeout-minutes: 4
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: app-walk
+          args: --which=walk --github-output
+
+      # actions/upload-artifact v6.0.0 - pictures and findings only
+      - name: Hand over what was found
+        if: steps.walk.outputs.ok == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: app-walk
+          path: .teamwain-walk
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  save:
+    needs: walk
+    if: ${{ needs.walk.outputs.ok == 'true' && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    # the ONLY right to write: the branch `teamwain-previews` (no checkout here, so no credential is stored in a workspace)
+    permissions:
+      contents: write
+    steps:
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      # actions/download-artifact v7.0.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: app-walk
+          path: .teamwain-walk
+
+      - name: Keep it for the hourly task
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: app-walk
+          args: --which=save

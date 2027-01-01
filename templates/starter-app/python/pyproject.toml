@@ -1,0 +1,19 @@
+[project]
+name = "__APP_PACKAGE__"
+version = "0.1.0"
+description = "A small Python tool (starter)"
+requires-python = ">=3.12,<3.13"
+# The app uses the standard library only. Tools for checks and tests are pinned with hashes in requirements.txt.
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

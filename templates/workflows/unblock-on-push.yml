@@ -1,0 +1,32 @@
+name: Unblock after a push
+
+# Caller of the teamwain reusable workflow `teamwain-lib-unblock-on-push.yml` (upstream release-unblock-on-push.yml): after a push of a fix removes `ship-blocked` (set by the captain) and after a push that is
+# not derived from the approved head removes `ready-to-ship`. 🔴 `pull_request_target` runs with the rights of the BASE branch: this file and the reusable workflow NEVER check out, read or run PR code
+# (the checkout is the default branch, only the GitHub API). Do NOT add `actions/checkout` with `ref` of the PR head, a `run:` step or a value of the event into a command here - ship.test.mjs fails for it.
+# No secret and no environment. A push with the token of a run (update-branch of the captain, a push of a batch) triggers no event, so only a push of a session / a person unblocks.
+on:
+  pull_request_target:
+    types: [synchronize]
+
+permissions: {}
+
+concurrency:
+  group: release-unblock-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  unblock:
+    # a called workflow may not ask for more than this job grants; statuses + actions: read = the captain marker of the `ready` job (upstream PUSHWF-STITEK-1 #2113)
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      statuses: read
+      actions: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-unblock-on-push.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-light: '__RUNS_ON_LIGHT__'
+      default-branch: __DEFAULT_BRANCH__
+      blocked-label: '__BLOCKED_LABEL__'
+      ready-label: '__READY_LABEL__'

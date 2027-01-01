@@ -1,0 +1,10 @@
+rules:
+  - id: no-rls-off
+    languages: [regex]
+    severity: ERROR
+    message: Row level security of the database is switched off, so anyone with the public key can read and change the rows. Keep it on and write a policy.
+    # Skipped whole: a block comment, a line comment, and a text without these words (so a '/*' inside a text hides nothing).
+    pattern-regex: (?i)/\*[\s\S]*?\*/(*SKIP)(*FAIL)|--[^\n]*(*SKIP)(*FAIL)|'(?:(?!disable\s+row\s+level\s+security)[^'])*+'(*SKIP)(*FAIL)|\bdisable\s+row\s+level\s+security\b
+    paths:
+      include:
+        - "*.sql"
