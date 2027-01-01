@@ -1,0 +1,6 @@
+{
+  "summary.b": "Riziko B: {prs}",
+  "summary.wf": "#{n} mění workflow",
+  "summary.nf": "Nové funkce ({count}): {names}",
+  "summary.mr": "Mobilní appka: sestavit verzi {version} pro {platforms}?"
+}

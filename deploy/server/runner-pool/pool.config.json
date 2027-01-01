@@ -1,0 +1,49 @@
+{
+  "mode": "shadow",
+  "unitPrefix": "twci",
+  "jobUser": "twjob",
+  "slice": "twci.slice",
+  "ctlLabel": "twci-ctl",
+  "deployLabel": "twci-deploy",
+  "baseLabels": [
+    "self-hosted",
+    "Linux",
+    "ARM64"
+  ],
+  "deniedLabels": [],
+  "repos": [
+    {
+      "repo": "FilHerCZ/tovarna-dev",
+      "labels": [
+        "twci-arm64"
+      ]
+    }
+  ],
+  "priority": [],
+  "heavyWorkflows": [
+    "CI"
+  ],
+  "classes": {
+    "heavy": {
+      "max": 1,
+      "memAvailableMinGiB": 4
+    },
+    "light": {
+      "max": 0,
+      "memAvailableMinGiB": 2
+    }
+  },
+  "thresholds": {
+    "loadavg1Max": 4,
+    "psiCpuSomeAvg10Max": 40
+  },
+  "totalMax": 1,
+  "pollSec": 15,
+  "maxCallsPerHour": 3000,
+  "idleTimeoutSec": 900,
+  "runtimeMaxSec": 10800,
+  "readOnlyBinds": [],
+  "hiddenPaths": [
+    "/etc/twci-runner-pool"
+  ]
+}

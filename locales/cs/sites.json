@@ -1,0 +1,20 @@
+{
+  "none": "V tomhle projektu zatím nejsou žádné prověřené weby. AI se na weby ptá, jen pár dokumentací má povolených už od Teamwainu.",
+  "how": "Přidejte je do teamwain.config.json, trust.sites, třeba \"docs.example.com\", a pusťte `teamwain sync`.",
+  "list": "Prověřené weby: {count}",
+  "local": "Na vašem počítači je Claude po `teamwain sync` čte bez ptaní.",
+  "claude": "Claude v cloudu, váš vlastní účet: {url}, otevřít svoje prostředí, Network access: Limited, a seznam vložit do Allowed domains. „Allow package managers“ nechte zaškrtnuté.",
+  "claudeTeam": "Claude v cloudu pro celou firmu (Team nebo Enterprise): vlastník založí jedno společné prostředí se stejným seznamem na {url}.",
+  "copilot": "Copilot: {url}, Copilot, Internet access, Custom allowlist. Vlastník organizace to může nastavit jednou pro všechny projekty. U Copilotu platí každý web i se vším pod ním, proto je seznam bez hvězdiček.",
+  "codex": "Codex na vašem serveru pustí příkazy jen na tyhle weby. Když to na tom stroji nejde, a na strojích GitHubu vždycky, nemají síť vůbec.",
+  "gemini": "Gemini CLI, které spouští Teamwain, čte nástrojem na weby jen tyhle. Hledání na webu a příkazy, které si samo pustí, to neomezuje.",
+  "other": "Téhle AI neumí projekt nastavit, které weby smí číst. Seznam má ve svých pokynech (AGENTS.md), nic dalšího ji nezastaví.",
+  "again": "Služba změnu tady nevidí, po každé tam seznam vložte znovu.",
+  "open": "Pozor, tam může psát nebo nahrávat kdokoli, i ten, kdo chce AI něco podstrčit: {sites}",
+  "state": "Tohle je web státu: {sites}. Copilot čte web i se vším pod ním, tady tedy weby všech úřadů.",
+  "ok": "Dá se přidat jako {site}",
+  "why.shape": "Tohle není web. Napište ho jako docs.example.com, nebo *.example.com pro všechno pod ním.",
+  "why.inside": "Tohle vede do vnitřní sítě, ne na web.",
+  "why.wide": "Tím byste povolili půlku internetu. Napište ten jeden web, který myslíte.",
+  "limit": "Je to povolení a pokyn, ne zámek. AI tam má jen číst, ale co na povolený web pošle, tahle pojistka nezastaví."
+}

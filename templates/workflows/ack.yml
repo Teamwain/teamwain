@@ -1,0 +1,37 @@
+name: Instant acknowledgement (chat task)
+
+# Caller of the teamwain reusable workflow `teamwain-lib-ack.yml` (T50d, #529), installed with `ai.mode: chat-task` in teamwain.config.json (T50g: the template repository carries it for every mode, the task does nothing outside chat-task). No AI: a new idea, a ready task or an answer to a question
+# gets ONE comment within seconds - "Received. Claude will start by HH:MM" - because the hourly task of Claude may take up to an hour. HH:MM comes from `.teamwain/ai-schedule.json` (`minute`).
+# Permissions: `issues: write` + `contents: read`, no secret. `concurrency` is per issue: two events of one issue (opened + labeled) run one after the other, so the second finds the first comment.
+
+on:
+  issues:
+    types: [opened, labeled]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+concurrency:
+  group: teamwain-ack-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  ack:
+    # T50g, T83b (#1147): the task itself reads `ai.mode` of the default branch and writes only with `chat-task` or `person-start`; T281 (#1642): so no job of its own asks for it (a job costs a whole minute)
+    # T152 (#1338): in a private project every started job costs a whole minute, a skipped one costs nothing. So only the events `ackDecision` (core/dispatch/ack.mjs) can answer get a runner; both spellings of the ready label.
+    if: >-
+      (github.event_name == 'issues' && github.event.action == 'labeled'
+      && contains(fromJSON('["teamwain:idea","teamwain:ceka-na-info","prompt:pripraveno","prompt:ready"]'), github.event.label.name))
+      || (github.event_name == 'issues' && github.event.action == 'opened'
+      && (contains(github.event.issue.labels.*.name, 'teamwain:idea') || contains(github.event.issue.labels.*.name, 'prompt:pripraveno') || contains(github.event.issue.labels.*.name, 'prompt:ready')))
+      || (github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.comment.user.type != 'Bot'
+      && contains(github.event.issue.labels.*.name, 'teamwain:ceka-na-info') && !startsWith(github.event.comment.body, '<!-- teamwain-idea v1 done -->'))
+    permissions:
+      contents: read
+      issues: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-ack.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__

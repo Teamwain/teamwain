@@ -1,0 +1,217 @@
+{
+  "schemaVersion": 1,
+  "timezone": "UTC",
+  "labels": {
+    "prompt": "prompt",
+    "state": {
+      "navrh": "prompt:navrh",
+      "pripraveno": "prompt:pripraveno",
+      "bezi": "prompt:bezi",
+      "review": "prompt:review",
+      "slouceno": "prompt:slouceno",
+      "blokovano": "prompt:blokovano"
+    },
+    "needsChanges": "needs-changes",
+    "defaultColor": "ededed"
+  },
+  "meta": {
+    "version": "v1",
+    "required": [
+      "label",
+      "model",
+      "priority",
+      "risk",
+      "touches",
+      "budget"
+    ],
+    "optional": [
+      "depends",
+      "deadline",
+      "window",
+      "shared",
+      "modelReason",
+      "removes"
+    ],
+    "listFields": [
+      "depends",
+      "touches",
+      "shared",
+      "removes"
+    ],
+    "values": {
+      "model": [
+        "sonnet",
+        "opus",
+        "haiku"
+      ],
+      "priority": [
+        1,
+        2,
+        3
+      ],
+      "risk": [
+        "A",
+        "B"
+      ],
+      "window": [
+        "noon",
+        "evening",
+        "any"
+      ]
+    },
+    "deadlineFormat": "YYYY-MM-DD",
+    "budget": {
+      "min": 1,
+      "max": 90
+    },
+    "rules": {
+      "modelRequiresReason": [
+        "opus"
+      ]
+    },
+    "shared": "seznam cest „jeden soubor na záznam“ (např. záznam registru zapojení), které se do kolize touches nepočítají"
+  },
+  "sections": {
+    "required": [
+      "## KONTEXT",
+      "## KROK 0",
+      "## Kritéria přijetí",
+      "## Ověření v produkci",
+      "## STOP",
+      "## DO NOT",
+      "## REPORT"
+    ],
+    "modelLine": "MODEL:"
+  },
+  "priorityOrder": {
+    "order": [
+      "oprava-produkce",
+      "deadline",
+      "c8",
+      "ostatni"
+    ],
+    "classes": {
+      "oprava-produkce": "issue má GitHub štítek z deploy/release-train.json → labels.<match.oprava-produkce.releaseTrainLabel> (hotfix)",
+      "deadline": "hlavička má pole deadline",
+      "c8": "label v hlavičce odpovídá match.c8.labelPattern (C8, C8-rez1; ne C80)",
+      "ostatni": "všechno ostatní"
+    },
+    "match": {
+      "oprava-produkce": {
+        "releaseTrainLabel": "hotfix"
+      },
+      "c8": {
+        "labelPattern": "^C8($|[^A-Za-z0-9])"
+      }
+    }
+  },
+  "limits": {
+    "maxParallelSessions": 3,
+    "opravarMaxRunsPerIssue": 4,
+    "budgetMaxMinutes": 90,
+    "night": {
+      "start": "22:00",
+      "lastStart": "05:00",
+      "maxIssues": 3,
+      "models": [
+        "sonnet"
+      ],
+      "risks": [
+        "A"
+      ]
+    },
+    "stuckAfterHours": 4,
+    "reviewWaitAlertHours": 2,
+    "day": {
+      "start": "00:00",
+      "lastStart": "23:59",
+      "routineModels": {
+        "haiku": [
+          "haiku"
+        ],
+        "sonnet": [
+          "sonnet",
+          "haiku"
+        ],
+        "opus": [
+          "opus"
+        ]
+      },
+      "forbiddenTouches": [
+        ".github/**",
+        ".claude/**",
+        "core/queue/**",
+        "core/approval/**",
+        "core/merge/**",
+        "deploy/risk.json",
+        "deploy/work-queue.json",
+        "deploy/approval-tiers.json",
+        "deploy/release-train.json",
+        "package.json",
+        "CLAUDE.md",
+        "**/CLAUDE.md"
+      ],
+      "dispatchedRoutineModels": {
+        "sonnet": [
+          "sonnet",
+          "haiku",
+          "opus"
+        ],
+        "opus": [
+          "opus",
+          "sonnet",
+          "haiku"
+        ]
+      },
+      "opusOnlyTouches": [
+        ".github/workflows/*-tap.yml",
+        ".claude/settings*",
+        "core/approval/**",
+        "deploy/approval-tiers.json",
+        "CLAUDE.md"
+      ]
+    }
+  },
+  "nightShift": {
+    "authorAssociations": [
+      "OWNER"
+    ],
+    "reviewHeading": "## REVIZE ZADÁNÍ",
+    "reservationHeading": "## NOC rezervace",
+    "noteHeading": "## NOC",
+    "summary": {
+      "at": "06:45",
+      "toleranceMin": 30
+    }
+  },
+  "review": {
+    "commentHeading": "## Review",
+    "checks": [
+      "ci/test"
+    ]
+  },
+  "repoCheck": {
+    "newFileMarker": "+",
+    "haikuForbiddenTouches": [
+      ".github/workflows/**",
+      "core/**"
+    ],
+    "masterCommitPattern": "main must contain[^0-9a-fA-F]*([0-9a-f]{7,40})\\b",
+    "security": {
+      "paths": [
+        "api/auth/**"
+      ],
+      "codeFileExtensions": [
+        ".ts",
+        ".js",
+        ".mjs"
+      ],
+      "codePatterns": [
+        "\\bhandler\\s*\\("
+      ],
+      "criteriaHeading": "## Kritéria přijetí",
+      "criteriaPattern": "(ověř\\w*\\s+(volající|identit|autent)|volající|autentizac|autoriz|app check|z klienta|klientsk|limit\\w*\\s+vol|rate.?limit)"
+    }
+  },
+  "startPhrase": "Execute issue #{n} in acme/demo"
+}

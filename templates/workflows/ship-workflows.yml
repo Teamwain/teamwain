@@ -1,0 +1,71 @@
+name: Ship workflows PR (approved in the notification channel)
+
+# Caller of the teamwain reusable workflow `teamwain-lib-ship-workflows.yml` (upstream release-ship-workflows.yml): merges ONE PR that changes `.github/workflows/` after the owner approved it with
+# the button in the notification channel (or after the veto period, mode=veto, started by the captain). Started by the approval webhook of the project through `workflow_dispatch` from the
+# default branch; by hand only the owner with the inputs of the button (without a valid nonce nothing is merged). Installed together with the captain.
+# `nonce` is declared only so the webhook may send it: it is NOT passed on (the scripts read it from the event file, never from `env:` / `with:` - SHIP-B-2).
+# Own concurrency group per PR, NOT `release-train` (the group keeps one waiting run only: a newer captain run would CANCEL the waiting merge); a started run is never cancelled.
+# POUCENI(#1265): the group must contain the PR number and `cancel-in-progress: false` (pinned by ship.test.mjs).
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'PR number (changes workflows, waits for the approval)'
+        type: number
+        required: true
+      sha:
+        description: 'Head of the PR the gate saw (40 hex)'
+        type: string
+        required: true
+      nonce:
+        description: 'One-time nonce of the Approve button (22 characters); empty in the mode veto'
+        type: string
+        required: false
+        default: ''
+      mode:
+        description: 'tap = a tap in the notification channel (nonce), veto = a merge by veto after the period (started by the captain)'
+        type: choice
+        options:
+          - tap
+          - veto
+        default: tap
+
+permissions: {}
+
+concurrency:
+  group: release-ship-wf-${{ inputs.pr }}
+  cancel-in-progress: false
+
+run-name: Ship workflows PR #${{ inputs.pr }} (approved in the notification channel)
+
+jobs:
+  ship:
+    # a called workflow may not ask for more than this job grants: the union of its jobs
+    permissions:
+      contents: read
+      actions: read
+      statuses: write
+      pull-requests: write
+      issues: write
+      checks: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-ship-workflows.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-light: '__RUNS_ON_LIGHT__'
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      gate-runs-on: '__RUNS_ON_GATE__'
+      workflows-environment: '__WORKFLOWS_ENVIRONMENT__'
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      install-command: '__INSTALL_COMMAND__'
+      prepare-command: '__PREPARE_COMMAND__'
+      gate-node: '__GATE_NODE__'
+      pr: ${{ inputs.pr }}
+      sha: ${{ inputs.sha }}
+      mode: ${{ inputs.mode }}
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}
+      APPROVAL_HMAC_KEY: ${{ secrets.__APPROVAL_HMAC_SECRET__ }}
+      WORKFLOWS_TOKEN: ${{ secrets.__WORKFLOWS_TOKEN_SECRET__ }}
