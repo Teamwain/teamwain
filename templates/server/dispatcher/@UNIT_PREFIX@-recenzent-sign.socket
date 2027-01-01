@@ -1,0 +1,14 @@
+# Template: the socket of the signing daemon of the B reviewer. Only the group of the Dispatcher user may call it; installed ONLY by `install.sh --sign`.
+[Unit]
+Description=Factory - socket of the signing daemon of the B reviewer
+
+[Socket]
+ListenStream=@SIGN_SOCKET@
+SocketUser=@SIGN_USER@
+SocketGroup=@USER@
+SocketMode=0660
+DirectoryMode=0755
+Accept=no
+
+[Install]
+WantedBy=sockets.target

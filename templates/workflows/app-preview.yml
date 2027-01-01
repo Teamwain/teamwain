@@ -1,0 +1,166 @@
+name: App · Preview
+
+# Profile workflow (T14e, #319; design docs/rozhodnuti/2026-12-14-poradce-a-profily.md § 6): the preview of a mobile app (profile `expo`: Expo web export / EAS Update; profile `flutter`: Flutter web build).
+# The job `preview` exports the Expo web build as the artifact `web-preview` (T14h1, #345; level 1: free, no account). The job `profile` (the profile gate of T14d, the literal pattern `profileGateJob` of core/init/workflows.mjs)
+# reads `app.profile` from teamwain.config.json of the DEFAULT branch at run time; out of the profile `preview` is skipped and the run stays green.
+# Runs on a pull request that changes the app (paths below) and by hand. Fork guard: the payload repository must be this repository and not a fork, and a pull request must come
+# from a branch of this repository (a fork PR never gets a preview: the later levels need a token of an environment).
+
+on:
+  pull_request:
+    paths:
+      - 'app.json'
+      - 'src/**'
+      - 'pubspec.yaml'
+      - 'lib/**'
+  workflow_dispatch:
+
+permissions: {}
+
+# One preview per pull request (or ref); a newer push cancels the older preview.
+concurrency:
+  group: app-preview-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  profile:
+    # profile gate (T14d): the jobs below run only for the profiles expo, flutter; out of them the run is green and the jobs are skipped
+    if: ${{ vars.TEAMWAIN_PROFILE == '' || contains(fromJSON('["expo","flutter"]'), vars.TEAMWAIN_PROFILE) }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      'on': ${{ steps.gate.outputs.on }}
+      'profile': ${{ steps.gate.outputs.profile }}
+    steps:
+      # actions/checkout v5.0.1 - only the config of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Profile gate
+        id: gate
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        with:
+          task: profile-gate
+          args: --for=expo,flutter
+
+  preview:
+    # T14h1 (#345): level 1 of the mobile design (docs/rozhodnuti/2026-12-13-mobilni-appky.md § 1): the Expo web export as the artifact `web-preview`, free and without an account.
+    # No deploy to Pages and no comment with a link yet (a pull request from a fork must never get a token; T14h4 solves it); no EXPO_TOKEN, no secret, no environment here (level 2).
+    needs: profile
+    if: ${{ needs.profile.outputs.on == 'true' && needs.profile.outputs.profile == 'expo' && github.event.repository.full_name == github.repository && github.event.repository.fork == false && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    # the hosted image, not the light runner: the Metro bundler wants more than one core (the 1-core light runner caps a job at 15 minutes)
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 15
+    # contents: read only so checkout also works in a private repository; no secret, no environment, no token for anything else
+    permissions:
+      contents: read
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      # actions/checkout v5.0.1 - no credentials kept in the workspace
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      # actions/setup-node v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+
+      - name: Check the project
+        shell: bash
+        run: |
+          # fail early and in plain words (a missing file is a setup problem, not a code problem)
+          test -f app.json || { echo "::error::No app.json in the repository root. The expo profile expects the Expo starter (templates/starter-app/expo) at the root."; exit 1; }
+          test -f package-lock.json || { echo "::error::No package-lock.json: this workflow installs with npm ci. Run npm install once on your computer and commit the lock file."; exit 1; }
+
+      - name: Install (npm ci, no install scripts)
+        shell: bash
+        run: npm ci --ignore-scripts
+
+      - name: Export the web build
+        shell: bash
+        # --no-install: only the expo of package-lock.json runs, never a package fetched by npx
+        run: npx --no-install expo export -p web
+
+      # actions/upload-artifact v6.0.0 - the exported site only (no key, no node_modules); a missing export is an error, not an empty green run
+      - name: Upload the web preview
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: web-preview
+          path: dist
+          if-no-files-found: error
+          retention-days: 14
+
+  preview-flutter:
+    # T16b: the Flutter web build as the artifact `web-preview` (the same name and level as the expo preview: free, no account). The Flutter SDK is pinned by tag AND commit (see app-build.yml).
+    # The platform folder web/ is not part of the starter: `flutter create` generates it. No deploy, no comment with a link, no token, no secret, no environment here.
+    needs: profile
+    if: ${{ needs.profile.outputs.on == 'true' && needs.profile.outputs.profile == 'flutter' && github.event.repository.full_name == github.repository && github.event.repository.fork == false && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    # the hosted image, not the light runner: the web compiler wants more than one core (the 1-core light runner caps a job at 15 minutes)
+    runs-on: __RUNS_ON_HOSTED__
+    timeout-minutes: 20
+    # contents: read only so checkout also works in a private repository; no secret, no environment, no token for anything else
+    permissions:
+      contents: read
+    env:
+      CI: '1'
+      FLUTTER_VERSION: 3.50.3
+      FLUTTER_COMMIT: 493b58a7f990b9f69491a0116208c713946ece77
+    steps:
+      # actions/checkout v5.0.1 - no credentials kept in the workspace
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      - name: Check the project
+        shell: bash
+        run: |
+          # fail early and in plain words (a missing file is a setup problem, not a code problem)
+          test -f pubspec.yaml || { echo "::error::No pubspec.yaml in the repository root. The flutter profile expects the Flutter starter (templates/starter-app/flutter) at the root."; exit 1; }
+          test -f pubspec.lock || { echo "::error::No pubspec.lock: this workflow installs with --enforce-lockfile. Run flutter pub get once on your computer and commit the lock file."; exit 1; }
+
+      - name: Install the Flutter SDK (pinned tag, commit verified)
+        shell: bash
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          actual="$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)"
+          test "$actual" = "$FLUTTER_COMMIT" || { echo "::error::Flutter tag $FLUTTER_VERSION points to $actual, not to the pinned commit $FLUTTER_COMMIT. Nothing was run."; exit 1; }
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare the project
+        shell: bash
+        # no analytics; the web/ folder is generated when the project has none (an existing one is never overwritten); the lock file must already be right.
+        # POUCENI(#437): `flutter create` in the project overwrites pubspec.lock and adds test/widget_test.dart (it fails against the starter), so the folder is generated in a scratch directory and only web/ is copied.
+        run: |
+          flutter config --no-analytics
+          if [ ! -d web ]; then
+            name="$(sed -n 's/^name: *//p' pubspec.yaml | head -n 1)"
+            scratch="$RUNNER_TEMP/flutter-platform"
+            mkdir -p "$scratch"
+            (cd "$scratch" && flutter create --no-pub --platforms=web --project-name "$name" .)
+            cp -R "$scratch/web" web
+          fi
+          flutter pub get --enforce-lockfile
+
+      - name: Build the web preview
+        shell: bash
+        run: flutter build web
+
+      # actions/upload-artifact v6.0.0 - the built site only (no key, no SDK); a missing build is an error, not an empty green run
+      - name: Upload the web preview
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: web-preview
+          path: build/web
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "labels": {
+    "needsRebase": "needs-rebase",
+    "needsHuman": "needs-human",
+    "opravarAttempts": [
+      "opravar-1",
+      "opravar-2"
+    ],
+    "dorovnaniAttempts": [
+      "dorovnani-1",
+      "dorovnani-2"
+    ]
+  }
+}

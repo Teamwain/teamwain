@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "areas": {
+    "shared": [
+      "package.json",
+      "package-lock.json",
+      "**/package.json",
+      "**/package-lock.json",
+      "**/tsconfig*.json",
+      "**/jest.config.*",
+      "packages/**",
+      ".github/**",
+      "firebase.json",
+      "scripts/local-checks.mjs",
+      "scripts/lib/**",
+      "deploy/gate-risk.json",
+      "scripts/release/lib/gate-risk.mjs",
+      "scripts/release/gate-classify.mjs"
+    ],
+    "paths": {
+      "src": [
+        "src/**"
+      ],
+      "api": [
+        "api/**"
+      ],
+      "functions": [
+        "functions/**"
+      ],
+      "rules": [
+        "firestore.rules",
+        "storage.rules",
+        "firestore.indexes.json",
+        "test/**",
+        "scripts/test-rules.mjs"
+      ],
+      "admin": [
+        "console/**"
+      ],
+      "web": [
+        "site/**"
+      ],
+      "workers": [
+        "workers/**"
+      ],
+      "scripts": [
+        "scripts/**"
+      ],
+      "docs": [
+        "docs/**",
+        "ref_docs/**",
+        "*.md"
+      ]
+    },
+    "checks": {
+      "frontmatter": [
+        "*"
+      ],
+      "docs-verify": [
+        "*"
+      ],
+      "lint": [
+        "src",
+        "api"
+      ],
+      "unit tests": [
+        "*"
+      ],
+      "docs lint": [
+        "docs"
+      ],
+      "jest": [
+        "src",
+        "api",
+        "functions",
+        "rules",
+        "admin",
+        "web",
+        "workers",
+        "scripts"
+      ],
+      "test:rules": [
+        "rules"
+      ],
+      "admin typecheck": [
+        "admin",
+        "functions"
+      ],
+      "workers test": [
+        "workers"
+      ],
+      "secret-scan": [
+        "*"
+      ],
+      "build prep": [
+        "src",
+        "api",
+        "functions",
+        "rules",
+        "admin",
+        "web",
+        "workers",
+        "scripts"
+      ]
+    }
+  },
+  "docs": {
+    "prefixes": [
+      "docs/",
+      "ref_docs/"
+    ],
+    "mdOnlyPrefixes": [
+      ".claude/rules/"
+    ],
+    "extensions": [
+      ".md",
+      ".txt",
+      ".png",
+      ".jpg",
+      ".jpeg",
+      ".gif",
+      ".svg",
+      ".csv",
+      ".tsv",
+      ".json",
+      ".jsonl",
+      ".html",
+      ".log",
+      ".patch"
+    ],
+    "rootFiles": [
+      "claude.md",
+      "CLAUDE.md",
+      "README.md",
+      "DOCS-RULES.md",
+      "LICENSE"
+    ],
+    "codeCoupled": [
+      "docs/generated-map.md",
+      "docs/levels-map.md"
+    ]
+  }
+}

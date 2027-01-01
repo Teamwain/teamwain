@@ -1,0 +1,10 @@
+// The permanent address of the app on YOUR OWN Cloudflare account. Nothing happens until you connect this project there; until then the file is asleep.
+// Cloudflare then runs `npx wrangler deploy` after every merge into main; `build` makes the files first and adds the rules of this address (search engines stay away, no other page may show the app inside itself). Only finished files go out: no server code, no data.
+{
+  "name": "__APP_SLUG__",
+  "compatibility_date": "2026-12-31",
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "npm run build && node -e \"require('fs').writeFileSync('dist/_headers',['/*','X-Robots-Tag: noindex, nofollow','X-Content-Type-Options: nosniff','X-Frame-Options: DENY','Referrer-Policy: no-referrer',''].join('\\n  '))\"" },
+  "assets": { "directory": "./dist" }
+}
