@@ -1,0 +1,25 @@
+name: App error
+description: The app reported an error (opened from the "Report the error" button)
+title: "App error: "
+labels: ["teamwain:bug", "app-error"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form was opened by the app and filled with a short technical report. It holds no personal data: the address has no query or hash, e-mails and keys are removed.
+        Check the text, add a sentence about what you were doing if you like, and press **Submit new issue**. **Do not paste passwords or keys.**
+  - type: textarea
+    id: report
+    attributes:
+      label: Technical report
+      description: Filled in by the app. Leave it as it is.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What were you doing? (optional)
+      description: One or two sentences help to find the cause.
+    validations:
+      required: false

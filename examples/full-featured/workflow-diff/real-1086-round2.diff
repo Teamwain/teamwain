@@ -1,0 +1,43 @@
+diff --git a/.github/workflows/release-captain.yml b/.github/workflows/release-captain.yml
+index b43ace6..a7d08bc 100644
+--- a/.github/workflows/release-captain.yml
++++ b/.github/workflows/release-captain.yml
+@@ -72,15 +72,20 @@ jobs:
+   # GitHub-hosted runneru, NE na CTL_RUNS_ON: example-ctl je JIT runner s jedním jobem a čekají na něj i joby nasazení (smoke, after, notify) —
+   # spící guard by nasazení zablokoval. Jen čtení přes github.token, bez checkoutu a bez tajemství. Výsledek nic nerozhoduje:
+   # guard pak jednou zkontroluje stav jako dřív (běží-li nasazení dál nebo selže-li API → go=false, fail closed).
++  # Recenze #1086 (2. kolo): job NESMÍ mít `if:` a musí skončit vždy success — implicitní success() u `plan` hodnotí celý řetěz předků,
++  # přeskočený / selhaný deploy_wait by přeskočil plan i report (i dry-run). Dry-run řeší `if:` kroku, chyby `exit 0` + continue-on-error.
+   deploy_wait:
+     name: Počkat na běžící nasazení
+-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+     runs-on: ubuntu-24.04
+     timeout-minutes: 25
+     permissions:
+       actions: read
+     steps:
+       - name: Čekat, dokud běží nasazení (max 20 min)
++        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
++        # Pojistka „vždy success“: neočekávaná chyba nebo překročení času kroku job neshodí (rozhodne guard).
++        continue-on-error: true
++        timeout-minutes: 22
+         env:
+           GH_TOKEN: ${{ github.token }}
+         run: |
+@@ -90,6 +95,7 @@ jobs:
+             for wf in deploy-functions-example-arm64.yml deploy-example-arm64.yml; do
+               n=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs" -f per_page=50 -f created=">=$(date -u -d '2 days ago' +%F)" \
+                 --jq '[.workflow_runs[] | select(.status != "completed")] | length' 2>/dev/null) || { echo "výpis $wf selhal — rozhodne guard"; exit 0; }
++              case "$n" in ''|*[!0-9]*) echo "výpis $wf nečitelný — rozhodne guard"; exit 0 ;; esac
+               busy=$((busy + n))
+             done
+             if [ "$busy" -eq 0 ]; then echo "žádné běžící nasazení"; exit 0; fi
+@@ -100,7 +106,7 @@ jobs:
+   guard:
+     name: Okno (Praha)
+     needs: deploy_wait
+-    # DLUH-1A: běží i po přeskočeném (dry-run) nebo selhaném čekání; rozhoduje jen tenhle job.
++    # DLUH-1A: deploy_wait končí vždy success (výše); `!cancelled()` je jen pojistka, rozhoduje tenhle job.
+     if: ${{ !cancelled() }}
+     # WEB-007: řídicí job (kód z PR nespouští) → runner z proměnné CTL_RUNS_ON (example-ctl); nenastavená = ubuntu-24.04 jako dřív.
+     runs-on: ${{ fromJSON(vars.CTL_RUNS_ON || '"ubuntu-24.04"') }}
