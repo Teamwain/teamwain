@@ -1,0 +1,19 @@
+name: teamwain repomap
+description: >-
+  Writes `.teamwain/map.md` (a small deterministic map of this repository, T23d) with `teamwain repomap` from the pinned ref of this action and, when the roles of the
+  project read it there, pushes it to its own branch `teamwain-map` (T88d; only that file, needs `contents: write`). The working copy then holds the committed state again, so the caller has
+  nothing to commit. Older roles: the caller commits the file as before. No secret. The calling job needs a checkout of the repository (actions/checkout) with its credentials before this step.
+runs:
+  using: composite
+  steps:
+    # actions/setup-node v4.4.0
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '22'
+    # The code of teamwain is this very action's checkout (two levels up from actions/repomap); nothing to install.
+    - name: Write the map
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/../../bin/teamwain.mjs" repomap --dir "$GITHUB_WORKSPACE"
+    - name: Write the map to its own branch
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/../../core/repomap/publish.mjs" "$GITHUB_WORKSPACE"

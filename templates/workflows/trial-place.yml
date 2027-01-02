@@ -1,0 +1,119 @@
+name: Place for trials
+
+# T202 (#1413): a checked change goes to the place where it can be tried before anybody approves it. Installed only with `office.trial: true` in teamwain.config.json. STANDALONE caller (no reusable workflow): the GITHUB_TOKEN of the run, no secret.
+#   who   may only read: is the comment by a person whose word counts here? It stands outside the queue, so a comment of a stranger never pushes a waiting run out of it.
+#   move  puts exactly the version that a second AI has checked and whose tests passed into the branch `teamwain/zkouska`; its only right to write is `contents: write`. No code of the change is checked out, run or downloaded.
+#   mark  its only right to write is `issues: write`: reads the branch again and writes under the change which version is there and where it can be tried.
+# Started by an approving review, by "put this one there" from the page of the wizard, and by tests that finished after the review. What people write is read from the event file by the script (core/office/trial-push.mjs), which checks everything again.
+# One at a time in each job. GitHub keeps only the newest waiting run, so of three changes in one minute the middle one may not get there: the person can still ask for it.
+# While making trials is switched off in Teamwain (TRIALS_ON in core/office/trial.mjs), the run only says so and nothing is moved.
+
+on:
+  issue_comment:
+    types: [created]
+  workflow_run:
+    workflows: ['PR Tests']
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  who:
+    if: ${{ github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.state == 'open' && github.event.comment.user.type == 'User' && (startsWith(github.event.comment.body, '<!-- teamwain-trial v1 ') || startsWith(github.event.comment.body, '## RECENZE — schváleno') || startsWith(github.event.comment.body, '## REVIEW — approved') || startsWith(github.event.comment.body, '## RECENZE — OK') || startsWith(github.event.comment.body, '## REVIEW — OK')) }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    # no `concurrency` here on purpose: anybody may write a comment in a public project
+    permissions:
+      contents: read
+    outputs:
+      proceed: ${{ steps.who.outputs.proceed }}
+    steps:
+      # actions/checkout v5.0.1 - only the settings of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Look whether the word of this person counts here
+        id: who
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        with:
+          task: trial-push
+          args: --who
+
+  move:
+    # tests that finished need no person, so `who` is skipped for them and this job runs anyway
+    needs: who
+    if: ${{ !cancelled() && github.event.repository.full_name == github.repository && github.event.repository.fork == false && ((github.event_name == 'issue_comment' && needs.who.result == 'success' && needs.who.outputs.proceed == 'true') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch != '__DEFAULT_BRANCH__')) }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    concurrency:
+      group: teamwain-trial-move
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      # the review, the tests and the list of files of the change are read again
+      checks: read
+      issues: read
+      pull-requests: read
+      statuses: read
+    outputs:
+      issue: ${{ steps.move.outputs.issue }}
+      sha: ${{ steps.move.outputs.sha }}
+      result: ${{ steps.move.outputs.result }}
+    steps:
+      # actions/checkout v5.0.1 - only the settings of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Send the checked version to the trial
+        id: move
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: trial-push
+
+  mark:
+    needs: move
+    # `!cancelled()`: also when `who` was skipped, and when `move` failed after it had said which version: the branch may have moved, and this job reads it again
+    if: ${{ !cancelled() && needs.move.outputs.sha != '' && github.event.repository.full_name == github.repository && github.event.repository.fork == false }}
+    runs-on: __RUNS_ON_LIGHT__
+    timeout-minutes: 5
+    # one after the other, so the newest mark is always about the version that is there
+    concurrency:
+      group: teamwain-trial-mark
+      cancel-in-progress: false
+    permissions:
+      # the settings and the branch of the trials
+      contents: read
+      issues: write
+    steps:
+      # actions/checkout v5.0.1 - only the settings of the default branch, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          ref: '__DEFAULT_BRANCH__'
+          sparse-checkout: teamwain.config.json
+          sparse-checkout-cone-mode: false
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+
+      - name: Write under the change what is in the trial
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAL_NUMBER: ${{ needs.move.outputs.issue }}
+          TRIAL_SHA: ${{ needs.move.outputs.sha }}
+          TRIAL_BY: ${{ needs.move.outputs.result }}
+        with:
+          task: trial-push
+          args: --mark

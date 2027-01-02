@@ -1,0 +1,13 @@
+{
+  "at": "✓ Received. Claude will start on it by {time} at the latest.",
+  "listening": "✓ Received. Claude is already listening and turns to it as soon as it finishes what it is doing, usually within an hour. You do not have to do anything else.",
+  "building": "✓ Received. Claude is working on your app right now and gets to this step by itself. There is nothing for you to do now.",
+  "within": "✓ Received. Claude usually starts on it within an hour.",
+  "morning": "✓ Received. Claude will start on it at {time} ({zone}). It does not work before that.",
+  "tomorrow": "✓ Received. Claude will start on it tomorrow at {time} ({zone}). It does not work before that.",
+  "zone.utc": "UTC",
+  "zone.yours": "your time",
+  "now": "Want it now? Open {url} and press \"Run now\" on the task.",
+  "waits": "{who}**This waits for you.** The AI has written here what it needs from you: the plan of the app, or a question. Please answer in a new comment. Nothing is built here until you do.",
+  "notYours": "AI will not start on this by itself. Work is given and confirmed here only by {who}. Ask them to write it here themselves, or to add you among such people (`trust.actors` in `teamwain.config.json`)."
+}

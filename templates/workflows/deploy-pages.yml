@@ -1,0 +1,196 @@
+name: Deploy pages
+
+# Adapter `deploy-pages` (T10d): the static site of the project goes to GitHub Pages for FREE ("Open your app"). `build` and `deploy` use only the official Pages actions and the GITHUB_TOKEN of the run, no secret;
+# `after` (T281, #1642) calls the reusable workflow `teamwain-lib-after-push.yml`, the one small job after a push. Runs after every merge into the default branch (and by hand): `commands.build` -> the output folder (`adapterOptions.deploy-pages.dir`, default `dist`)
+# -> the artifact -> GitHub Pages. A project WITHOUT a web still publishes the dashboard (`teamwain/`) when it has one (T10j); without a web and without a dashboard the run is skipped with a message and stays green.
+# T263 (#1597): when the build makes no `index.html` but an app is already out there (the stage step looks at its address), the run fails and publishes nothing: the last working version stays.
+# The dashboard (T10E, #259) is a slot: the folder `adapterOptions.deploy-pages.uiDir` (default `.teamwain/ui`), when it exists, is copied into the site as `teamwain/`.
+# The task `ui-status` fills that folder in the CHECKOUT (page files + status.json: the checklist and what is going on, read with the token of the run; never committed, no secret).
+# T52b (#587): the site also carries the previews of open pull requests (`preview/pr-<N>/`, built by pr-preview.yml); pr-preview.yml and pr-preview-cleanup.yml start this workflow by `workflow_dispatch`.
+# The checklist workflow ("Setup checklist", a run that is not a push) re-publishes the site by `workflow_run`, so the page follows the checklist without a new commit.
+# T143 (#1306): a PRIVATE project without Pages (GitHub Free) publishes nothing and stays green: the stage step asks GitHub (`pages: read`), the built app is saved as ONE file and the job `after` writes the link under the merged PR.
+# Pages must be switched on once (Settings -> Pages -> Source: GitHub Actions); `teamwain doctor --online` warns when it is not.
+
+on:
+  push:
+    branches: ['__DEFAULT_BRANCH__']
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['Setup checklist']
+    types: [completed]
+    branches: ['__DEFAULT_BRANCH__']
+
+permissions: {}
+
+# One publication at a time; a started one is never cancelled by the next push. GitHub keeps only ONE waiting run: a newer one replaces it, also a waiting push. What such a push left is done by the run that replaced it
+# (step `left`, T281), and a checklist run with nothing to publish stands aside in a group of its own, so it never replaces anything.
+concurrency:
+  group: ${{ github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event == 'push') && format('pages-nothing-{0}', github.run_id) || 'pages' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # a push, a manual run, or a finished checklist run that was NOT a push (a push already starts this workflow itself); no config yet = nothing to build (step `installed`)
+    if: ${{ github.event.repository.fork == false && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'push')) }}
+    runs-on: __RUNS_ON_DEPLOY__
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      pages: read
+      # the earlier runs of this workflow (step `left`)
+      actions: read
+    outputs:
+      'on': ${{ steps.installed.outputs.on }}
+      deploy: ${{ steps.stage.outputs.deploy }}
+      web: ${{ steps.stage.outputs.ok }}
+      app: ${{ steps.stage.outputs.target }}
+      app_reason: ${{ steps.stage.outputs.reason }}
+      app_url: ${{ steps.app_file.outputs.artifact-url }}
+      left: ${{ steps.left.outputs.go }}
+    steps:
+      # actions/checkout v5.0.1 - the default branch only, no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+
+      # install gate (T28a #465, T281 #1642): a repository fresh from the template has no `teamwain.config.json` yet; the steps below are skipped and the run stays green. A step, not a job of its own: a job costs a minute.
+      - name: Install gate
+        id: installed
+        shell: bash
+        run: |
+          if [ -f teamwain.config.json ]; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::teamwain is not installed here yet (no teamwain.config.json): nothing to do yet. The run stays green."
+          fi
+
+      - uses: teamwain/teamwain/actions/setup@__TEAMWAIN_REF__
+        if: steps.installed.outputs.on == 'true'
+
+      # T281 (#1642): before any code of the project. Did a push lose its waiting run to a newer one, and has nobody done its small tasks since? Then this run does them. No job of its own: a job costs a minute.
+      - name: What a replaced push left
+        id: left
+        if: steps.installed.outputs.on == 'true' && github.event_name != 'push'
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: after-push-left
+
+      - name: Install
+        if: steps.installed.outputs.on == 'true'
+        run: __INSTALL_COMMAND__
+
+      # T14g5 (#410): the profile web-auth builds with the public Supabase values (repository VARIABLES, never secrets: both are public by design). The rendering is the same for
+      # every profile, so the profile is decided here at run time: an empty TEAMWAIN_PROFILE variable = "read from the config" = pass the values when they are set; any other profile
+      # than web-auth gets empty strings (an app that does not read them builds the same). Never a secret key.
+      - name: Build
+        if: steps.installed.outputs.on == 'true'
+        env:
+          VITE_SUPABASE_URL: ${{ (vars.TEAMWAIN_PROFILE == '' || vars.TEAMWAIN_PROFILE == 'web-auth') && vars.SUPABASE_URL || '' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ (vars.TEAMWAIN_PROFILE == '' || vars.TEAMWAIN_PROFILE == 'web-auth') && vars.SUPABASE_PUBLISHABLE_KEY || '' }}
+        run: __BUILD_COMMAND__
+
+      - name: Dashboard (page files and status.json, no secret; a failure only skips the fresh status)
+        if: steps.installed.outputs.on == 'true'
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          task: ui-status
+
+      - name: Stage the site (empty build = skipped, the dashboard slot is added)
+        id: stage
+        if: steps.installed.outputs.on == 'true'
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: deploy-pages
+          args: --which=stage --github-output
+
+      # T52b (#587): the built previews of open PRs (branch `teamwain-previews`, T52a) go into the SAME deploy as `preview/pr-<N>/`. Production is always the default branch; a preview only adds files below
+      # `preview/`. No branch = no change; `app.previews: false` = none bundled; a failure only warns (the token reads the repository, nothing else).
+      - name: Bundle the PR previews
+        if: steps.stage.outputs.deploy == 'true'
+        uses: teamwain/teamwain/actions/run-task@__TEAMWAIN_REF__
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: pr-preview
+          args: --which=bundle
+
+      # actions/upload-pages-artifact v3.0.1
+      - name: Upload the site
+        if: steps.stage.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        with:
+          path: ${{ steps.stage.outputs.dir }}
+
+      # actions/upload-artifact v7.0.2 - ONE file, not zipped: the browser opens it from the link; only people with access to the project can (T143, #1306). Full storage = no link, never a red run.
+      - name: Save the app as one file (a private project without Pages)
+        id: app_file
+        if: steps.stage.outputs.target != '' && (github.event_name != 'workflow_run' || steps.left.outputs.go == 'true')
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: .teamwain-app/app.html
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.deploy == 'true'
+    runs-on: __RUNS_ON_DEPLOY__
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # actions/deploy-pages v4.0.5
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
+
+  # T281 (#1642): everything small after a push in ONE job (GitHub bills every started job as a whole minute): the link under the merged PR, labels of the finished tasks, old previews, checklist, conflicts, map.
+  # No code of the project runs there; it is a machine of its own, after `build`. A failed small task never makes this run red (the app is out), the job and its summary name it.
+  after:
+    needs: [build, deploy]
+    # after a push always, also when the build failed (then there is no link); after a run by hand (that is how a merge by Teamwain starts this workflow) only when there is a link to write (T143, #1306);
+    # after any run that replaced a waiting push (`left`), so nothing of that push is lost
+    if: ${{ !cancelled() && needs.build.outputs.on == 'true' && (github.event_name == 'push' || needs.build.outputs.left == 'true' || (github.event_name != 'workflow_run' && (needs.build.outputs.app != '' || needs.build.outputs.app_reason != ''))) }}
+    # the union of the jobs it replaces (teamwain-lib-after-push.yml says which right is for what)
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+      pull-requests: write
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-after-push.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      runs-on-hosted: '__RUNS_ON_HOSTED__'
+      default-branch: __DEFAULT_BRANCH__
+      notify-environment: '__SECRETS_ENVIRONMENT__'
+      after-build: 'true'
+      catch-up: ${{ needs.build.outputs.left == 'true' && 'true' || 'false' }}
+      # the dashboard alone (a project without an app yet) = no app to open on a phone
+      page-url: ${{ needs.build.outputs.web != 'false' && needs.deploy.outputs.page_url || '' }}
+      site-live: ${{ needs.deploy.result == 'success' && 'true' || 'false' }}
+      app: ${{ needs.build.result == 'success' && needs.build.outputs.app || '' }}
+      app-reason: ${{ needs.build.result == 'success' && needs.build.outputs.app_reason || '' }}
+      app-url: ${{ needs.build.outputs.app_url }}
+    secrets:
+      NOTIFY_BOT_TOKEN: ${{ secrets.__NOTIFY_BOT_TOKEN_SECRET__ }}
+      NOTIFY_CHAT_ID: ${{ secrets.__NOTIFY_CHAT_ID_SECRET__ }}
+      EVENT_HMAC: ${{ secrets.__EVENT_HMAC_SECRET__ }}

@@ -1,0 +1,270 @@
+{
+  "withTests": {
+    "identita": {
+      "ostatni": 86,
+      "routines": 41,
+      "config": 18,
+      "workflows": 460,
+      "server": 39,
+      "deploy": 185,
+      "findings": 20,
+      "lib": 5,
+      "ops": 251,
+      "release": 199,
+      "security": 13
+    },
+    "infra": {
+      "ostatni": 210,
+      "routines": 2,
+      "config": 12,
+      "workflows": 214,
+      "server": 194,
+      "deploy": 247,
+      "lib": 11,
+      "ops": 72,
+      "release": 264,
+      "security": 14
+    },
+    "pm-data": {
+      "routines": 8,
+      "config": 115,
+      "workflows": 181,
+      "server": 6,
+      "ostatni": 98,
+      "deploy": 240,
+      "findings": 6,
+      "lib": 44,
+      "ops": 280,
+      "release": 490,
+      "security": 51
+    },
+    "telegram": {
+      "routines": 6,
+      "config": 23,
+      "ostatni": 167,
+      "workflows": 234,
+      "server": 79,
+      "deploy": 91,
+      "findings": 6,
+      "lib": 2,
+      "ops": 256,
+      "release": 627,
+      "security": 9
+    },
+    "gcp-firebase": {
+      "config": 5,
+      "workflows": 28,
+      "server": 9,
+      "ostatni": 61,
+      "deploy": 308,
+      "findings": 2,
+      "lib": 5,
+      "ops": 40,
+      "release": 11,
+      "security": 7
+    },
+    "pm-names": {
+      "config": 3,
+      "workflows": 81,
+      "server": 11,
+      "ostatni": 123,
+      "deploy": 850,
+      "ops": 46,
+      "release": 57
+    }
+  },
+  "withoutTests": {
+    "identita": {
+      "ostatni": 86,
+      "routines": 41,
+      "config": 18,
+      "workflows": 460,
+      "server": 39,
+      "deploy": 72,
+      "findings": 9,
+      "lib": 1,
+      "ops": 63,
+      "release": 19,
+      "security": 2
+    },
+    "infra": {
+      "ostatni": 210,
+      "routines": 2,
+      "config": 12,
+      "workflows": 214,
+      "server": 194,
+      "deploy": 167,
+      "lib": 2,
+      "ops": 12,
+      "release": 62,
+      "security": 8
+    },
+    "pm-data": {
+      "routines": 8,
+      "config": 115,
+      "workflows": 181,
+      "server": 6,
+      "ostatni": 98,
+      "deploy": 125,
+      "findings": 3,
+      "lib": 12,
+      "ops": 33,
+      "release": 27,
+      "security": 25
+    },
+    "telegram": {
+      "routines": 6,
+      "config": 23,
+      "ostatni": 167,
+      "workflows": 234,
+      "server": 79,
+      "deploy": 53,
+      "findings": 2,
+      "lib": 1,
+      "ops": 127,
+      "release": 271,
+      "security": 8
+    },
+    "gcp-firebase": {
+      "config": 5,
+      "workflows": 28,
+      "server": 9,
+      "ostatni": 61,
+      "deploy": 139,
+      "findings": 1,
+      "lib": 5,
+      "ops": 24,
+      "release": 3,
+      "security": 3
+    },
+    "pm-names": {
+      "config": 3,
+      "workflows": 81,
+      "server": 11,
+      "ostatni": 123,
+      "deploy": 569,
+      "ops": 22,
+      "release": 12
+    }
+  },
+  "core": {
+    "identita": {
+      "ostatni": 0
+    },
+    "infra": {
+      "ostatni": 0
+    },
+    "gcp-firebase": {
+      "ostatni": 0
+    },
+    "telegram": {
+      "ostatni": 0
+    },
+    "pm-data": {
+      "ostatni": 0
+    },
+    "pm-names": {
+      "ostatni": 0
+    }
+  },
+  "adapters": {
+    "identita": {
+      "ostatni": 0
+    },
+    "infra": {
+      "ostatni": 0
+    },
+    "gcp-firebase": {
+      "ostatni": 0
+    },
+    "telegram": {
+      "ostatni": 0
+    },
+    "pm-data": {
+      "ostatni": 0
+    },
+    "pm-names": {
+      "ostatni": 0
+    }
+  },
+  "adapters-firebase": {
+    "identita": {
+      "ostatni": 0
+    },
+    "infra": {
+      "ostatni": 0
+    },
+    "telegram": {
+      "ostatni": 0
+    },
+    "pm-data": {
+      "ostatni": 0
+    },
+    "pm-names": {
+      "ostatni": 0
+    },
+    "gcp-firebase": {
+      "ostatni": 61
+    }
+  },
+  "adapters-telegram": {
+    "identita": {
+      "ostatni": 0
+    },
+    "infra": {
+      "ostatni": 0
+    },
+    "gcp-firebase": {
+      "ostatni": 0
+    },
+    "telegram": {
+      "ostatni": 91
+    },
+    "pm-data": {
+      "ostatni": 0
+    },
+    "pm-names": {
+      "ostatni": 0
+    }
+  },
+  "bin": {
+    "identita": {
+      "ostatni": 0
+    },
+    "infra": {
+      "ostatni": 0
+    },
+    "gcp-firebase": {
+      "ostatni": 0
+    },
+    "telegram": {
+      "ostatni": 0
+    },
+    "pm-data": {
+      "ostatni": 0
+    },
+    "pm-names": {
+      "ostatni": 0
+    }
+  },
+  "locales": {
+    "identita": {
+      "ostatni": 0
+    },
+    "infra": {
+      "ostatni": 0
+    },
+    "gcp-firebase": {
+      "ostatni": 0
+    },
+    "telegram": {
+      "ostatni": 0
+    },
+    "pm-data": {
+      "ostatni": 0
+    },
+    "pm-names": {
+      "ostatni": 0
+    }
+  }
+}

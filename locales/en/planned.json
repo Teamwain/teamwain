@@ -1,0 +1,7 @@
+{
+  "versionPinned": "{at}.agentVersion must be empty for {agent} (the workflow holds the exact version and its checksum)",
+  "soon": "agent \"{agent}\" (Muse Code of Meta): coming soon. It only does the work of the Implementer on tasks of risk A and refuses tasks of risk B. It has not run with a real account of Meta yet.",
+  "roles": "{agent} may only build, but these settings would give it other roles too, and it would refuse them. In the data of the Dispatcher (`files.dispatch`) put another AI, such as Claude, first in `accounts`, and do not point `roles.reviewerB` or `roles.fixer` at an account with the adapter agent-cli.",
+  "onlyBuilder": "{agent} only does the work of the Implementer for now. Writing tasks, reviews and fixes must go to another AI (`accounts` and `roles` in the data of the Dispatcher).",
+  "keyEnvFixed": "{at}.apiKeyEnv must be {name} for {agent}: it reads no other variable and would not hide another one from the commands it runs"
+}
