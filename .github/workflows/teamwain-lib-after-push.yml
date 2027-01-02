@@ -1,0 +1,269 @@
+name: teamwain after push
+
+# Reusable workflow (workflow_call), T281 (#1642): everything small after a push to the default branch in ONE job. GitHub bills every started job as a whole minute, so seven jobs with a few seconds of work each cost seven minutes.
+# Called from templates/workflows/deploy-pages.yml (job `after`, behind the build: it writes the link to the app) and, in a project without `adapters.deploy: pages`, from templates/workflows/after-push.yml.
+# Steps: the link to the app under the merged PR, labels of the finished tasks, previews of closed PRs, checklist of the installation, conflicts of ready PRs, map of the repository. The same tasks as the workflows they
+# come from (prompt-label-sync.yml, pr-preview-cleanup.yml, setup-check.yml, pr-health.yml, repomap.yml). THE FILE OF EACH STAYS ITS SWITCH: the step `plan` (scripts/workflows/after-push-plan.mjs) leaves out what a person
+# disabled, deleted or what still starts after the push itself (an edited file, a taken-over project).
+# Every step looks at the state of the repository, not at one event, so a push replaced by a newer push loses nothing; a push replaced by a run started otherwise (by hand, a preview, the checklist) is done by that run (`catch-up`, scripts/workflows/after-push-left.mjs). Every step may fail alone (`continue-on-error`): the others still run and the last step names the failed ones.
+# Security: NO code of the project and no pull request runs here (checkout of the default branch as data, scripts of the pinned teamwain ref); the build and the gate, which run it, are jobs of their own. The outputs of the
+# build are data: the tasks accept only an address of this very run / an https address. The permissions are the union of the replaced jobs, nothing new. The notification secrets are read only by the step `health`.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on-hosted: { description: 'JSON of the runner label(s) of the GitHub-hosted job (runners.hosted; hosted only, doctor refuses a self-hosted label).', type: string, required: false, default: '"ubuntu-24.04"' }
+      repo:
+        description: Repository this workflow may run in (project.repo).
+        type: string
+        required: true
+      default-branch:
+        description: Default branch (project.defaultBranch).
+        type: string
+        required: true
+      notify-environment:
+        description: GitHub environment of the notification secrets (names.notifyEnvironment).
+        type: string
+        required: true
+      after-build:
+        description: "'true' = the job of a run that puts the app out: a failed small task is named, but the run stays green."
+        type: string
+        required: false
+        default: 'false'
+      catch-up:
+        description: "'true' = this run replaced a waiting push, so it does the small tasks of that push whatever started it."
+        type: string
+        required: false
+        default: 'false'
+      page-url:
+        description: Address of the site just published (GitHub Pages); empty = nothing to announce.
+        type: string
+        required: false
+        default: ''
+      site-live:
+        description: "'true' = this run published the site, so removed previews need one more deploy."
+        type: string
+        required: false
+        default: 'false'
+      app:
+        description: The app saved as one file by the build (a private project without Pages); empty = none.
+        type: string
+        required: false
+        default: ''
+      app-url:
+        description: Address of that file.
+        type: string
+        required: false
+        default: ''
+      app-reason:
+        description: Why there is no such file (an ID of the build step).
+        type: string
+        required: false
+        default: ''
+    secrets:
+      NOTIFY_BOT_TOKEN:
+        required: false
+      NOTIFY_CHAT_ID:
+        required: false
+      EVENT_HMAC:
+        required: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  after:
+    name: After a push
+    # explicit events of the CALLER; only the default branch of this repository. `!cancelled()`: a skipped job the caller waits for (`deploy` in a project without Pages) must not skip this one
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && inputs.catch-up == 'true')) && github.repository == inputs.repo && github.event.repository.full_name == github.repository && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', inputs.default-branch) }}
+    runs-on: ${{ fromJSON(inputs.runs-on-hosted) }}
+    environment: ${{ inputs.notify-environment }}
+    timeout-minutes: 10
+    continue-on-error: ${{ inputs.after-build == 'true' }}
+    permissions:
+      # which workflows are switched off (read); one more deploy after a preview was removed (write, as pr-preview-cleanup.yml)
+      actions: write
+      # previews and the map are branches (as pr-preview-cleanup.yml, repomap.yml); convertPullRequestToDraft (as pr-health.yml)
+      contents: write
+      # labels and comments (as prompt-label-sync.yml, setup-check.yml, pr-health.yml, the link to the app)
+      issues: write
+      pull-requests: write
+    steps:
+      # the default branch as data; no credentials kept
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          ref: ${{ inputs.default-branch }}
+          persist-credentials: false
+
+      # T28a (#465): a repository fresh from the template has no `teamwain.config.json` yet; the steps below are skipped and the run stays green.
+      - name: Install gate
+        id: installed
+        run: |
+          if [ -f teamwain.config.json ]; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::teamwain is not installed here yet (no teamwain.config.json): nothing to do yet. The run stays green."
+          fi
+
+      - uses: teamwain/teamwain/actions/setup@v0.15.0
+        if: ${{ steps.installed.outputs.on == 'true' }}
+
+      # a person waits for the link, so it is first
+      - name: Open your app (comment under the merged PR)
+        id: announce
+        if: ${{ steps.installed.outputs.on == 'true' && (github.event_name == 'push' || inputs.catch-up == 'true') && inputs.page-url != '' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: teamwain/teamwain/actions/run-task@v0.15.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_URL: ${{ inputs.page-url }}
+        with:
+          task: deploy-pages
+          args: --which=comment
+
+      # T143 (#1306): the link to the saved app, or why there is none. One comment per pull request.
+      - name: Open the app (comment under the merged PR)
+        id: open
+        if: ${{ steps.installed.outputs.on == 'true' && (inputs.app != '' || inputs.app-reason != '') }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: teamwain/teamwain/actions/run-task@v0.15.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_URL: ${{ inputs.app-url }}
+          APP_REASON: ${{ inputs.app-reason }}
+        with:
+          task: deploy-pages
+          args: --which=open
+
+      - name: What runs after this push
+        id: plan
+        if: ${{ steps.installed.outputs.on == 'true' && (github.event_name == 'push' || inputs.catch-up == 'true') }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: teamwain/teamwain/actions/run-task@v0.15.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        with:
+          task: after-push-plan
+
+      - name: Labels of the finished tasks (prompt:slouceno)
+        id: labels
+        if: ${{ contains(steps.plan.outputs.steps, ' labels ') }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: teamwain/teamwain/actions/run-task@v0.15.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        with:
+          task: label-sync
+          args: --pushed
+
+      - name: Remove the previews of pull requests that are not open
+        id: previews
+        if: ${{ contains(steps.plan.outputs.steps, ' previews ') }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: teamwain/teamwain/actions/run-task@v0.15.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: pr-preview
+          args: --which=sweep --github-output
+
+      - name: Start the Pages deploy again (without the removed previews)
+        id: redeploy
+        if: ${{ steps.previews.outputs.changed == 'true' && inputs.site-live == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: teamwain/teamwain/actions/run-task@v0.15.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          task: pr-preview
+          args: --which=dispatch --ref=${{ inputs.default-branch }}
+
+      - name: Verify the checklist of the installation
+        id: setup
+        if: ${{ contains(steps.plan.outputs.steps, ' setup ') }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: teamwain/teamwain/actions/run-task@v0.15.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          task: setup-check
+
+      - name: Find PRs in conflict and mark them with the conflict label
+        id: health
+        if: ${{ contains(steps.plan.outputs.steps, ' health ') }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: teamwain/teamwain/actions/run-task@v0.15.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DRY_RUN: 'false'
+          TELEGRAM_BOT_TOKEN: ${{ secrets.NOTIFY_BOT_TOKEN }}
+          FACTORY_EVENT_HMAC: ${{ secrets.EVENT_HMAC }}
+          TELEGRAM_CHAT_ID: ${{ secrets.NOTIFY_CHAT_ID }}
+        with:
+          task: pr-health
+
+      # The push of the map gets the token of the run only in the environment of these two steps; it is never stored in the checkout.
+      - name: Map of the repository
+        id: map
+        if: ${{ contains(steps.plan.outputs.steps, ' map ') }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: teamwain/teamwain/actions/repomap@v0.15.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+
+      # only for older roles (actions/repomap writes the map to its own branch otherwise and leaves nothing here)
+      - name: Commit the map when it differs
+        id: mapcommit
+        if: ${{ steps.map.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+        run: |
+          if [ -z "$(git status --porcelain -- .teamwain/map.md)" ]; then echo "the map is current"; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- .teamwain/map.md
+          git commit -m 'chore: repo map (generated)'
+          git push || echo "::warning::the push of .teamwain/map.md was refused (protected branch?); run 'teamwain repomap' by hand"
+
+      # `outcome` = the real result of the step before `continue-on-error`.
+      - name: Result
+        if: ${{ !cancelled() && steps.installed.outputs.on == 'true' }}
+        env:
+          RESULTS: >-
+            announce=${{ steps.announce.outcome }} open=${{ steps.open.outcome }} plan=${{ steps.plan.outcome }} labels=${{ steps.labels.outcome }} previews=${{ steps.previews.outcome }} redeploy=${{ steps.redeploy.outcome }}
+            setup=${{ steps.setup.outcome }} health=${{ steps.health.outcome }} map=${{ steps.map.outcome }} mapcommit=${{ steps.mapcommit.outcome }}
+        run: |
+          failed=
+          for r in $RESULTS; do
+            echo "- $r" >> "$GITHUB_STEP_SUMMARY"
+            case "$r" in *=failure|*=cancelled) failed="$failed ${r%%=*}" ;; esac
+          done
+          # without the plan none of its five tasks started, and behind the build the run is green: say it on the page of the run
+          case " $RESULTS " in *" plan=failure "*|*" plan=cancelled "*) echo "::warning title=Small tasks after a push did not run::what to do could not be decided, so labels, previews, setup, health and map were left out; the nightly run and the next push do them" ;; esac
+          if [ -n "$failed" ]; then echo "::error::after a push: failed:$failed (the other steps ran)"; exit 1; fi

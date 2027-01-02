@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="open_count">Noch zu erledigen: %1$d</string>
+    <string name="new_item">Neuer Eintrag</string>
+    <string name="add">Hinzufügen</string>
+    <string name="remove">Löschen</string>
+</resources>

@@ -1,0 +1,26 @@
+# Keeps the pins of Teamwain (uses: teamwain/teamwain/...@vX.Y.Z) up to date: one weekly pull request.
+# Libraries of the project: security fixes only (no version updates), grouped into one pull request. Needs "Dependabot security updates" switched on in the repository settings.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: "teamwain/teamwain*"
+    groups:
+      teamwain:
+        patterns:
+          - "teamwain/teamwain*"
+    commit-message:
+      prefix: "chore(teamwain)"
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      security:
+        applies-to: security-updates
+        patterns:
+          - "*"

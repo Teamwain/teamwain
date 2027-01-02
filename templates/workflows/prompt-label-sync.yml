@@ -1,0 +1,33 @@
+name: Prompt labels after merge
+
+# Caller of the teamwain reusable workflow: a manual run of the sweep (dry_run defaults to yes). The labels after a merge are a step of the one small job after a push (teamwain-lib-after-push.yml, T281).
+# The weekly sweep is a step of the nightly run (teamwain-nightly.yml, Sunday); Disable workflow here stops both.
+on:
+  # OWN-PUSH-BEGIN (only in a taken-over project and where the one job after a push cannot stand, T281)
+  pull_request:
+    types: [closed]
+    branches: [__DEFAULT_BRANCH__]
+  # OWN-PUSH-END
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'yes = list only, no = write'
+        type: choice
+        options: ['yes', 'no']
+        default: 'yes'
+
+permissions: {}
+
+jobs:
+  labels:
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: read
+    uses: teamwain/teamwain/.github/workflows/teamwain-lib-prompt-label-sync.yml@__TEAMWAIN_REF__
+    with:
+      repo: __REPO__
+      default-branch: __DEFAULT_BRANCH__
+      runs-on: '__RUNS_ON_CONTROL__'
+      # manual = the chosen input (default yes = dry run)
+      dry-run: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run == 'no' && 'false' || 'true' }}

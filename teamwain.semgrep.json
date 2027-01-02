@@ -1,0 +1,11 @@
+{
+  "$comment": "T88o (#1062): the code rules of the customer projects (templates/code-rules, #824) over this repository. Tests are left out: they run eval and made-up keys on purpose.",
+  "scanDirs": ["."],
+  "scanExclude": ["node_modules", "__tests__", "/templates/code-rules", "/site/dist"],
+  "configDir": ".semgrep",
+  "fixturesDir": ".semgrep/fixtures",
+  "expectedRuleCount": 6,
+  "preinstallDir": "/opt/teamwain-tools",
+  "installHint": "the commands are in docs/vydani.md, step 1",
+  "selfHostedMissing": "warn"
+}

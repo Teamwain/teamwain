@@ -1,0 +1,18 @@
+{
+  "issue.titleFiles": "Ungenutzter Code: {files} Dateien",
+  "issue.titleFilesOne": "Ungenutzter Code: 1 Datei",
+  "issue.titleDeps": "Ungenutzter Code: {deps} Abhängigkeiten",
+  "issue.titleDepsOne": "Ungenutzter Code: 1 Abhängigkeit",
+  "issue.intro": "Der wöchentliche Scan hat Code gefunden, den nichts mehr benutzt (Reste eines Umbaus, ungenutzte Abhängigkeiten). Das ist nur ein Hinweis: Nichts wird automatisch gelöscht und nichts blockiert. Eine Datei, die auf eine für den Scan unsichtbare Weise geladen wird, gehört als Einstiegspunkt in die Konfiguration.",
+  "issue.files": "Dateien, die niemand benutzt ({n}):",
+  "issue.deps": "Abhängigkeiten, die niemand benutzt ({n}):",
+  "issue.more": "... und {n} weitere (die Liste ist gekürzt).",
+  "issue.run": "Scan: {url}",
+  "issue.after": "Sobald die Funde verschwunden sind (Code löschen oder einen Einstiegspunkt in die Konfiguration eintragen), schließt sich diese Aufgabe beim nächsten wöchentlichen Scan selbst.",
+  "issue.closed": "Der Scan findet keinen ungenutzten Code mehr, ich schließe.",
+  "summary.found": "Ungenutzter Code: {files} Dateien, {deps} Abhängigkeiten (knip {version}, {seconds} s).",
+  "summary.clean": "Kein ungenutzter Code gefunden (knip {version}, {seconds} s).",
+  "summary.skipped": "Übersprungen: {reason}.",
+  "skip.noPackage": "das Projekt hat keine package.json",
+  "skip.python": "das Python-Profil wird noch nicht gescannt"
+}
